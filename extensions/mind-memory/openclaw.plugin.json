@@ -1,0 +1,31 @@
+{
+  "id": "mind-memory",
+  "name": "MIND memory",
+  "description": "Lets the persona record lessons and decisions and read the agent ledger.",
+  "version": "0.1.0",
+  "configSchema": {
+    "type": "object",
+    "required": [
+      "mindHome"
+    ],
+    "properties": {
+      "mindHome": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Absolute path of the MIND home directory."
+      }
+    }
+  },
+  "activation": {
+    "onStartup": true
+  },
+  "contracts": {
+    "tools": [
+      "mind_learn",
+      "mind_lessons",
+      "mind_decide",
+      "mind_decisions",
+      "mind_ledger"
+    ]
+  }
+}
