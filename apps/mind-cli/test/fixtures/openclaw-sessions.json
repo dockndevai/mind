@@ -1,0 +1,188 @@
+{
+  "path": null,
+  "stores": [
+    {
+      "agentId": "main",
+      "path": "/home/user/.openclaw/agents/main/agent/openclaw-agent.sqlite"
+    }
+  ],
+  "allAgents": true,
+  "count": 6,
+  "totalCount": 6,
+  "limitApplied": 100,
+  "hasMore": false,
+  "activeMinutes": null,
+  "sessions": [
+    {
+      "key": "agent:main:whatsapp:direct:+10000000000",
+      "updatedAt": 1796163094700,
+      "ageMs": 1404820,
+      "sessionId": "00000000-0000-4000-8000-000000000001",
+      "sessionStartedAt": 1776489299002,
+      "lastInteractionAt": 1796163072211,
+      "status": "done",
+      "visibility": "shared",
+      "participants": [
+        {
+          "identity": {
+            "type": "observation",
+            "pluginId": "whatsapp",
+            "accountId": "default",
+            "senderKind": "unknown",
+            "id": "+10000000000"
+          }
+        }
+      ],
+      "participantCount": 1,
+      "systemSent": true,
+      "abortedLastRun": false,
+      "inputTokens": 67,
+      "usageReport": {
+        "state": "available"
+      },
+      "outputTokens": 1390,
+      "totalTokens": 37007,
+      "totalTokensFresh": true,
+      "totalTokensVersion": 2,
+      "model": "claude-haiku-4-5-20251001",
+      "modelProvider": "anthropic",
+      "contextTokens": 200000,
+      "agentId": "main",
+      "acpRuntime": false,
+      "agentRuntime": {
+        "id": "openclaw",
+        "source": "implicit"
+      },
+      "kind": "direct"
+    },
+    {
+      "key": "agent:main:dashboard:00000000-0000-4000-8000-0000000000aa",
+      "updatedAt": 1796162438901,
+      "ageMs": 2060619,
+      "sessionId": "00000000-0000-4000-8000-000000000002",
+      "spawnDepth": 0,
+      "sessionStartedAt": 1796162397852,
+      "lastInteractionAt": 1796162429351,
+      "status": "done",
+      "visibility": "shared",
+      "createdActor": {
+        "type": "human",
+        "source": "profile",
+        "id": "gateway-owner"
+      },
+      "participants": [
+        {
+          "identity": {
+            "type": "profile",
+            "id": "gateway-owner"
+          }
+        }
+      ],
+      "participantCount": 1,
+      "systemSent": true,
+      "abortedLastRun": false,
+      "inputTokens": 27,
+      "usageReport": {
+        "state": "available"
+      },
+      "outputTokens": 577,
+      "totalTokens": 24224,
+      "totalTokensFresh": true,
+      "totalTokensVersion": 2,
+      "model": "claude-haiku-4-5-20251001",
+      "modelProvider": "anthropic",
+      "contextTokens": 200000,
+      "agentId": "main",
+      "acpRuntime": false,
+      "agentRuntime": {
+        "id": "openclaw",
+        "source": "implicit"
+      },
+      "kind": "direct"
+    },
+    {
+      "key": "agent:main:main",
+      "updatedAt": 1796160135039,
+      "ageMs": 4364481,
+      "sessionId": "00000000-0000-4000-8000-000000000003",
+      "status": "failed",
+      "visibility": "shared",
+      "systemSent": true,
+      "abortedLastRun": false,
+      "totalTokens": null,
+      "totalTokensFresh": false,
+      "model": "claude-haiku-4-5-20251001",
+      "modelProvider": "anthropic",
+      "contextTokens": 200000,
+      "agentId": "main",
+      "acpRuntime": false,
+      "agentRuntime": {
+        "id": "openclaw",
+        "source": "implicit"
+      },
+      "kind": "direct"
+    },
+    {
+      "key": "agent:main:recovered:00000000-0000-4000-8000-0000000000aa",
+      "updatedAt": 1794990188557,
+      "ageMs": 1174310963,
+      "sessionId": "00000000-0000-4000-8000-000000000004",
+      "visibility": "shared",
+      "totalTokens": null,
+      "totalTokensFresh": false,
+      "model": "claude-haiku-4-5-20251001",
+      "modelProvider": "anthropic",
+      "contextTokens": 200000,
+      "agentId": "main",
+      "acpRuntime": false,
+      "agentRuntime": {
+        "id": "openclaw",
+        "source": "implicit"
+      },
+      "kind": "direct"
+    },
+    {
+      "key": "agent:main:whatsapp:group:1000000000-1000000000@g.us",
+      "updatedAt": 1776580719166,
+      "ageMs": 19583780354,
+      "sessionId": "00000000-0000-4000-8000-000000000005",
+      "visibility": "shared",
+      "totalTokens": null,
+      "totalTokensFresh": false,
+      "model": "claude-haiku-4-5-20251001",
+      "modelProvider": "anthropic",
+      "contextTokens": 200000,
+      "agentId": "main",
+      "acpRuntime": false,
+      "agentRuntime": {
+        "id": "openclaw",
+        "source": "implicit"
+      },
+      "kind": "group"
+    },
+    {
+      "key": "agent:main:whatsapp:direct:+10000000000",
+      "updatedAt": 1775156229622,
+      "ageMs": 21008269898,
+      "sessionId": "00000000-0000-4000-8000-000000000006",
+      "status": "done",
+      "visibility": "shared",
+      "systemSent": true,
+      "abortedLastRun": false,
+      "inputTokens": 3,
+      "outputTokens": 185,
+      "totalTokens": 14566,
+      "totalTokensFresh": false,
+      "model": "claude-haiku-4-5-20251001",
+      "modelProvider": "anthropic",
+      "contextTokens": 200000,
+      "agentId": "main",
+      "acpRuntime": false,
+      "agentRuntime": {
+        "id": "openclaw",
+        "source": "implicit"
+      },
+      "kind": "direct"
+    }
+  ]
+}

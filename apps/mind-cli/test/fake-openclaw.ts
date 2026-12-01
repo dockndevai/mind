@@ -1,5 +1,5 @@
 import { rm } from 'node:fs/promises';
-import type { AgentInfo, AgentModel, Binding, ConfigOp, ExecPolicy, OpenClaw } from '../src/openclaw/port.js';
+import type { AgentInfo, AgentModel, Binding, ConfigOp, ExecPolicy, OpenClaw, SessionInfo } from '../src/openclaw/port.js';
 
 /** In-memory OpenClaw. `mutations` records every call that changes state. */
 export class FakeOpenClaw implements OpenClaw {
@@ -16,6 +16,7 @@ export class FakeOpenClaw implements OpenClaw {
   telegramAccounts = new Set<string>();
   tokens: string[] = [];
   mutations: string[] = [];
+  sessions: SessionInfo[] = [];
 
   constructor(version: string | null = '2026.11.13') {
     this.installed = version;
@@ -33,6 +34,9 @@ export class FakeOpenClaw implements OpenClaw {
   }
   async listAgents() {
     return [...this.agents.values()];
+  }
+  async listSessions() {
+    return this.sessions;
   }
   async addAgent(id: string, workspace: string) {
     this.mutate(`addAgent ${id}`);

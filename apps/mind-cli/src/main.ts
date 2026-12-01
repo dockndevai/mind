@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
 import { OpenClawCli } from './openclaw/cli.js';
+import { DEFAULT_OFFICE_PORT, runOffice } from './commands/office.js';
 import { runDoctor } from './commands/doctor.js';
 import { runSetup } from './commands/setup.js';
 import { runUninstall } from './commands/uninstall.js';
@@ -15,6 +16,7 @@ const USAGE = `Usage:
   mind setup [--config <file>] [--profile <name>] [--yes]
   mind doctor [--profile <name>] [--home <dir>]
   mind uninstall [--purge] [--profile <name>] [--home <dir>]
+  mind office [--port 4600] [--demo] [--profile <name>] [--home <dir>]
 
 --home defaults to $MIND_HOME, then ~/mind-home. --profile selects an OpenClaw profile.`;
 
@@ -41,6 +43,8 @@ async function main(argv: string[]): Promise<number> {
       home: { type: 'string' },
       yes: { type: 'boolean', default: false },
       purge: { type: 'boolean', default: false },
+      port: { type: 'string' },
+      demo: { type: 'boolean', default: false },
       help: { type: 'boolean', default: false },
     },
   });
@@ -56,6 +60,18 @@ async function main(argv: string[]): Promise<number> {
       return runDoctor({ home, profile: values.profile }, deps);
     case 'uninstall':
       return runUninstall({ home, profile: values.profile, purge: values.purge }, deps);
+    case 'office': {
+      const port = values.port === undefined ? DEFAULT_OFFICE_PORT : Number(values.port);
+      if (!Number.isInteger(port) || port < 0 || port > 65535) {
+        console.error(`--port must be a number from 0 to 65535, got "${values.port}"`);
+        return 2;
+      }
+      const server = await runOffice({ port, demo: values.demo, profile: values.profile }, deps);
+      const stop = (): void => void server.close().then(() => process.exit(0));
+      process.once('SIGINT', stop);
+      process.once('SIGTERM', stop);
+      return new Promise<number>(() => undefined);
+    }
     default:
       console.log(USAGE);
       return command === undefined || command === 'help' ? 0 : 2;
