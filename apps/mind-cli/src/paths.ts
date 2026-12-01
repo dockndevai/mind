@@ -1,0 +1,15 @@
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/** apps/mind-cli/{src,dist}/paths.* sits three levels below the repository root. */
+const here = dirname(fileURLToPath(import.meta.url));
+export const repoRoot = resolve(here, '../../..');
+export const templatesDir = join(repoRoot, 'templates', 'workspace');
+export const allowlistFile = join(repoRoot, 'apps', 'mind-cli', 'data', 'exec-allowlist.json');
+
+export const defaultMindHome = (): string => join(homedir(), 'mind-home');
+
+export function expandHome(p: string): string {
+  return p === '~' ? homedir() : p.startsWith('~/') ? join(homedir(), p.slice(2)) : p;
+}

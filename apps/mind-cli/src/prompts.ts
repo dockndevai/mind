@@ -1,0 +1,51 @@
+import * as p from '@clack/prompts';
+import type { Prompts } from './deps.js';
+
+/** Interactive prompts. Every one returns null when the user cancels. */
+export const clackPrompts: Prompts = {
+  async askAnswers(defaults) {
+    p.intro('MIND setup');
+    const answers = await p.group(
+      {
+        name: () => p.text({ message: 'What do you want to name your agent?', placeholder: 'Jarvis', validate: required }),
+        role: () =>
+          p.text({
+            message: 'What is its role?',
+            placeholder: 'chief of staff for my engineering work',
+            validate: required,
+          }),
+        mindHome: () => p.text({ message: 'Where should MIND keep its files?', initialValue: defaults.mindHome }),
+        channel: () =>
+          p.select({
+            message: 'How will you talk to it?',
+            options: [
+              { value: 'telegram', label: 'Telegram' },
+              { value: 'none', label: 'Not yet (OpenClaw Control UI only)' },
+            ],
+          }),
+      },
+      { onCancel: () => p.cancel('Setup cancelled.') },
+    ).catch(() => null);
+    if (!answers || typeof answers.channel === 'symbol') return null;
+    return {
+      persona: { name: answers.name, role: answers.role },
+      mindHome: answers.mindHome,
+      channel: answers.channel,
+    };
+  },
+
+  async askToken() {
+    p.note('Open Telegram, message @BotFather, send /newbot, and copy the token it gives you.', 'Telegram bot');
+    const token = await p.password({ message: 'Paste the bot token (hidden)', validate: required });
+    return typeof token === 'string' ? token : null;
+  },
+
+  async confirm(question) {
+    const ok = await p.confirm({ message: question });
+    return ok === true;
+  },
+};
+
+function required(value: string | undefined): string | undefined {
+  return value && value.trim() ? undefined : 'Required';
+}

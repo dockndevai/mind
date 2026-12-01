@@ -1,0 +1,139 @@
+import { z } from 'zod';
+import { extractOpenClawVersion } from '@openclaw-mind/contracts';
+import { execCapture } from '../exec.js';
+import type { AgentInfo, Binding, ExecPolicy, OpenClaw } from './port.js';
+
+const agentsSchema = z.array(
+  z.object({ id: z.string(), name: z.string().optional(), identityName: z.string().optional(), workspace: z.string() }),
+);
+
+const scope = z.object({
+  agentId: z.string(),
+  security: z.object({ effective: z.string() }),
+  ask: z.object({ effective: z.string() }),
+  askFallback: z.object({ effective: z.string() }),
+});
+const approvalsSchema = z.object({
+  file: z.object({ agents: z.record(z.string(), z.object({ allowlist: z.array(z.object({ pattern: z.string() })).default([]) })) }),
+  effectivePolicy: z.object({ scopes: z.array(scope) }),
+});
+
+const bindingsSchema = z.array(z.object({ match: z.object({ channel: z.string(), accountId: z.string().optional() }) }));
+const gatewaySchema = z.object({ rpc: z.object({ ok: z.boolean() }) });
+
+export class OpenClawError extends Error {}
+
+/** `--json` output can follow log lines. Parse from the first line where valid JSON begins. */
+export function parseJsonOutput(stdout: string): unknown {
+  const lines = stdout.split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^[[{]/.test(lines[i] ?? '')) continue;
+    try {
+      return JSON.parse(lines.slice(i).join('\n'));
+    } catch {
+      // a log line that merely starts with a bracket
+    }
+  }
+  throw new OpenClawError(`Expected JSON from openclaw, got: ${stdout.slice(0, 200)}`);
+}
+
+export class OpenClawCli implements OpenClaw {
+  constructor(private readonly profile?: string | undefined) {}
+
+  private async run(args: string[], secrets: string[] = []): Promise<string> {
+    const full = this.profile ? ['--profile', this.profile, ...args] : args;
+    const r = await execCapture('openclaw', full);
+    if (r.status !== 0) {
+      const redact = (s: string) => secrets.reduce((acc, secret) => acc.split(secret).join('<redacted>'), s);
+      const detail = redact((r.stderr || r.stdout).trim().split('\n').slice(-6).join('\n'));
+      throw new OpenClawError(`openclaw ${redact(full.join(' '))} failed (${r.status}): ${detail}`);
+    }
+    return r.stdout;
+  }
+
+  async version(): Promise<string | null> {
+    const r = await execCapture('openclaw', ['--version']);
+    if (r.status === 'missing') return null;
+    return extractOpenClawVersion(r.stdout);
+  }
+
+  async gatewayRunning(): Promise<boolean> {
+    try {
+      return gatewaySchema.parse(parseJsonOutput(await this.run(['gateway', 'status', '--json']))).rpc.ok;
+    } catch {
+      return false;
+    }
+  }
+
+  async listAgents(): Promise<AgentInfo[]> {
+    const list = agentsSchema.parse(parseJsonOutput(await this.run(['agents', 'list', '--json'])));
+    return list.map((a) => ({ id: a.id, name: a.identityName ?? a.name, workspace: a.workspace }));
+  }
+
+  async addAgent(id: string, workspace: string): Promise<void> {
+    await this.run(['agents', 'add', id, '--workspace', workspace, '--non-interactive', '--json']);
+  }
+
+  async setAgentName(id: string, name: string): Promise<void> {
+    await this.run(['agents', 'set-identity', '--agent', id, '--name', name, '--json']);
+  }
+
+  async deleteAgent(id: string): Promise<void> {
+    await this.run(['agents', 'delete', id, '--force', '--json']);
+  }
+
+  private async approvals() {
+    return approvalsSchema.parse(parseJsonOutput(await this.run(['approvals', 'get', '--json'])));
+  }
+
+  async execPolicy(agentId: string): Promise<ExecPolicy | null> {
+    const s = (await this.approvals()).effectivePolicy.scopes.find((x) => x.agentId === agentId);
+    return s ? { security: s.security.effective, ask: s.ask.effective, askFallback: s.askFallback.effective } : null;
+  }
+
+  async setAgentExec(agentId: string, policy: { security: 'allowlist'; ask: 'on-miss' }): Promise<void> {
+    const base = `agents.entries.${agentId}.tools.exec`;
+    await this.run(['config', 'set', `${base}.security`, policy.security]);
+    await this.run(['config', 'set', `${base}.ask`, policy.ask]);
+  }
+
+  async clearAgentExec(agentId: string): Promise<void> {
+    await this.run(['config', 'unset', `agents.entries.${agentId}.tools.exec`]);
+  }
+
+  async allowlist(agentId: string): Promise<string[]> {
+    return ((await this.approvals()).file.agents[agentId]?.allowlist ?? []).map((e) => e.pattern);
+  }
+
+  async allowCommand(agentId: string, pattern: string): Promise<void> {
+    await this.run(['approvals', 'allowlist', 'add', '--agent', agentId, pattern, '--json']);
+  }
+
+  async disallowCommand(agentId: string, pattern: string): Promise<void> {
+    await this.run(['approvals', 'allowlist', 'remove', '--agent', agentId, pattern, '--json']);
+  }
+
+  async bindings(agentId: string): Promise<Binding[]> {
+    const list = bindingsSchema.parse(parseJsonOutput(await this.run(['agents', 'bindings', '--agent', agentId, '--json'])));
+    return list.map((b) => ({ channel: b.match.channel, accountId: b.match.accountId }));
+  }
+
+  async addTelegramAccount(input: { accountId: string; agentId: string; token: string }): Promise<void> {
+    await this.run(
+      ['channels', 'add', '--channel', 'telegram', '--account', input.accountId, '--token', input.token, '--agent', input.agentId],
+      [input.token],
+    );
+  }
+
+  async removeTelegramAccount(accountId: string): Promise<void> {
+    await this.run(['channels', 'remove', '--channel', 'telegram', '--account', accountId, '--delete']);
+  }
+
+  async bind(agentId: string, channel: string, accountId: string): Promise<void> {
+    await this.run(['agents', 'bind', '--agent', agentId, '--bind', `${channel}:${accountId}`, '--json']);
+  }
+
+  async unbind(agentId: string, channel: string, accountId: string): Promise<void> {
+    await this.run(['agents', 'unbind', '--agent', agentId, '--bind', `${channel}:${accountId}`, '--json']);
+  }
+}
