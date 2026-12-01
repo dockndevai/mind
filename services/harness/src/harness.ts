@@ -436,12 +436,13 @@ export function openHarness(deps: HarnessDeps) {
   }
 
   /** Advances the job until it ends, parks, or waits in the queue. Returns the job as it then stands. */
-  async function run(id: string): Promise<Job> {
+  async function run(id: string, onStep?: (job: Job) => void): Promise<Job> {
     let job = await jobs.read(id);
     for (let step = 0; step < MAX_STEPS; step++) {
       if (isTerminal(job.phase) || job.phase === 'need_human') return job;
       const before = `${job.phase}:${job.updatedAt}`;
       job = await advance(id);
+      onStep?.(job);
       if (job.phase === 'queued' || job.phase === 'intake') return job;
       if (`${job.phase}:${job.updatedAt}` === before) return job;
     }
