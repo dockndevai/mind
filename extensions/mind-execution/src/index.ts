@@ -1,0 +1,74 @@
+import { JOB_TYPES } from '@openclaw-mind/contracts';
+import { defaultRunners, openHarness } from '@openclaw-mind/harness';
+import { defineToolPlugin } from 'openclaw/plugin-sdk/tool-plugin';
+import { Type } from 'typebox';
+import { detachedRunner } from './runner.js';
+import { jobAnswer, jobCancel, jobNew, jobStatus, type Execution } from './tools.js';
+
+const open = (config: { mindHome: string; mindCli: string }): Execution => ({
+  home: config.mindHome,
+  harness: openHarness({ home: config.mindHome, runners: defaultRunners() }),
+  runner: detachedRunner({ mindCli: config.mindCli, home: config.mindHome }),
+});
+
+const jobIdParam = (description: string) => Type.String({ minLength: 1, maxLength: 128, description });
+
+/**
+ * Thin adapter between OpenClaw's plugin interface and the harness service (ADR-0004).
+ * The manifest `openclaw.plugin.json` is generated from this declaration by `openclaw plugins build`.
+ * Jobs run in a detached `mind job run`, so they outlive the tool call (ADR-0006, ADR-0011).
+ */
+export default defineToolPlugin({
+  id: 'mind-execution',
+  name: 'MIND execution',
+  description: 'Lets the persona start, follow, answer and cancel MIND jobs.',
+  configSchema: Type.Object({
+    mindHome: Type.String({ minLength: 1, description: 'Absolute path of the MIND home directory.' }),
+    mindCli: Type.String({ minLength: 1, description: 'Absolute path of the built mind CLI (apps/mind-cli/dist/main.js), which runs jobs in the background.' }),
+  }),
+  tools: (tool) => [
+    tool({
+      name: 'mind_job_new',
+      label: 'Start a job',
+      description:
+        'Start a MIND job: agents plan, build, test and review a change in a local git repository, in the background. Use it when the user asks you to build or fix something in a repo. The repo must be the absolute path of an existing local git repository. Returns the job id at once. With planFirst the job holds after planning for the user\'s approval.',
+      parameters: Type.Object({
+        repo: Type.String({ minLength: 1, maxLength: 1024, description: 'Absolute path of a local git repository.' }),
+        title: Type.String({ minLength: 1, maxLength: 200, description: 'What the job should achieve, in one sentence.' }),
+        type: Type.Optional(Type.Union(JOB_TYPES.map((t) => Type.Literal(t)), { description: 'feature (default), review or cleanup.' })),
+        tags: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 32 }), { maxItems: 10, description: 'Tags such as ui or e2e, which add phases.' })),
+        planFirst: Type.Optional(Type.Boolean({ description: 'Hold after the plan until the user approves it.' })),
+      }),
+      workspaceAccess: false,
+      execute: (params, config) => jobNew(open(config), params),
+    }),
+    tool({
+      name: 'mind_job_status',
+      label: 'Job status',
+      description: 'Report on one job by id, or on the newest jobs when no id is given. Says which jobs are waiting for the user and why. Use it when the user asks how a job is going.',
+      parameters: Type.Object({ id: Type.Optional(jobIdParam('The job id. Omit to list jobs.')) }),
+      workspaceAccess: false,
+      execute: (params, config) => jobStatus(open(config), params),
+    }),
+    tool({
+      name: 'mind_job_answer',
+      label: 'Answer a job',
+      description:
+        'Give a parked job the user\'s answer: an approval word such as yes, go or lgtm, or feedback in their own words. Only relay what the user said. Never answer on the user\'s behalf. The job then continues in the background.',
+      parameters: Type.Object({
+        id: jobIdParam('The id of the job that is waiting for the user.'),
+        text: Type.String({ minLength: 1, maxLength: 5000, description: 'The user\'s answer.' }),
+      }),
+      workspaceAccess: false,
+      execute: (params, config) => jobAnswer(open(config), params),
+    }),
+    tool({
+      name: 'mind_job_cancel',
+      label: 'Cancel a job',
+      description: 'Cancel a job and stop its agents. Use it only when the user asks. Its branches and files stay.',
+      parameters: Type.Object({ id: jobIdParam('The job id.') }),
+      workspaceAccess: false,
+      execute: (params, config) => jobCancel(open(config), params),
+    }),
+  ],
+});

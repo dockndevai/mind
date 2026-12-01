@@ -1,0 +1,161 @@
+import { execFileSync } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createStubRunner, openHarness } from '@openclaw-mind/harness';
+import { describe, expect, it } from 'vitest';
+import type { JobRunner } from '../src/runner.js';
+import { jobAnswer, jobCancel, jobNew, jobStatus, type Execution } from '../src/tools.js';
+
+const git = (cwd: string, ...args: string[]): string =>
+  execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf8' }).trim();
+
+async function fixture() {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'mind-exec-ext-')));
+  const repo = join(root, 'repo');
+  await mkdir(repo);
+  git(repo, 'init', '-q', '-b', 'main');
+  await writeFile(join(repo, 'a.txt'), 'a\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-q', '-m', 'init');
+  const home = join(root, 'home');
+  const started: { id: string; log: string }[] = [];
+  const runner: JobRunner = { ensureAvailable: async () => undefined, start: async (id, log) => void started.push({ id, log }) };
+  const harness = openHarness({ home, runners: { stub: createStubRunner(), claude: createStubRunner() } });
+  const ex: Execution = { home, harness, runner };
+  return { root, repo, home, started, harness, ex };
+}
+
+describe('mind_job_new', () => {
+  it('creates a claude job and starts it in the background with its log in the job directory', async () => {
+    const { ex, repo, started, harness, home } = await fixture();
+    const r = await jobNew(ex, { repo, title: 'Add a thing', tags: ['ui'], planFirst: true });
+    expect(r).toMatchObject({ phase: 'plan', project: 'repo', type: 'feature', needsYou: false });
+    expect(r.message).toContain('runs in the background');
+    expect(r.message).toContain('holds after the plan');
+    const job = await harness.jobs.read(r.id);
+    expect(job).toMatchObject({ runner: 'claude', planFirst: true, tags: ['ui'], title: 'Add a thing', repo });
+    expect(started).toEqual([{ id: r.id, log: join(home, 'state', 'jobs', r.id, 'run.log') }]);
+  });
+
+  it('queues a second job in the same project without starting it', async () => {
+    const { ex, repo, started } = await fixture();
+    await jobNew(ex, { repo, title: 'First' });
+    const second = await jobNew(ex, { repo, title: 'Second' });
+    expect(second.phase).toBe('queued');
+    expect(second.message).toContain('queued behind another repo job');
+    expect(started).toHaveLength(1);
+  });
+
+  it('refuses anything but an absolute path to an existing git repository, and creates nothing', async () => {
+    const { ex, root, started, harness } = await fixture();
+    const notGit = join(root, 'plain');
+    await mkdir(notGit);
+    await expect(jobNew(ex, { repo: 'relative/repo', title: 't' })).rejects.toThrow(/absolute path/);
+    await expect(jobNew(ex, { repo: 'https://github.com/x/y', title: 't' })).rejects.toThrow(/absolute path/);
+    await expect(jobNew(ex, { repo: join(root, 'missing'), title: 't' })).rejects.toThrow(/not a directory/);
+    await expect(jobNew(ex, { repo: notGit, title: 't' })).rejects.toThrow(/local git repository/);
+    expect(started).toEqual([]);
+    expect((await harness.jobs.list()).jobs).toEqual([]);
+  });
+
+  it('accepts no shell, no runner and no other field', async () => {
+    const { ex, repo, started } = await fixture();
+    await expect(jobNew(ex, { repo, title: 't', command: 'rm -rf /' })).rejects.toThrow(/Invalid input/);
+    await expect(jobNew(ex, { repo, title: 't', runner: 'stub' })).rejects.toThrow(/Invalid input/);
+    await expect(jobNew(ex, { repo, title: 't', type: 'deploy' })).rejects.toThrow(/type/);
+    await expect(jobNew(ex, { repo, title: '  ' })).rejects.toThrow(/title/);
+    expect(started).toEqual([]);
+  });
+
+  it('does not create a job when the mind CLI is missing', async () => {
+    const { ex, repo, harness } = await fixture();
+    const broken: Execution = { ...ex, runner: { ...ex.runner, ensureAvailable: async () => { throw new Error('The mind CLI is not at /x.'); } } };
+    await expect(jobNew(broken, { repo, title: 't' })).rejects.toThrow(/mind CLI/);
+    expect((await harness.jobs.list()).jobs).toEqual([]);
+  });
+});
+
+describe('mind_job_status', () => {
+  it('says nothing is there yet, then lists jobs and counts those waiting for the user', async () => {
+    const { ex, repo, harness } = await fixture();
+    expect((await jobStatus(ex, {})).message).toBe('No jobs yet.');
+    const a = await jobNew(ex, { repo, title: 'Parked one' });
+    await harness.jobs.apply(a.id, { type: 'timeout' });
+    const list = await jobStatus(ex, {});
+    expect(list.message).toBe('1 job: 0 working, 1 waiting for you.');
+    expect(list.jobs?.[0]).toMatchObject({ id: a.id, needsYou: true, park: { kind: 'timeout' } });
+  });
+
+  it('reports one job, with the reason when it needs the user', async () => {
+    const { ex, repo, harness } = await fixture();
+    const a = await jobNew(ex, { repo, title: 'Parked one' });
+    expect((await jobStatus(ex, { id: a.id })).message).toBe(`Job ${a.id} (Parked one) is working, in the plan phase.`);
+    await harness.jobs.apply(a.id, { type: 'timeout' });
+    const r = await jobStatus(ex, { id: a.id });
+    expect(r.message).toContain('needs you: the phase ran past its time limit');
+    expect(r).toMatchObject({ timeline: expect.arrayContaining([expect.objectContaining({ to: 'need_human' })]) });
+  });
+
+  it('names an unknown job and refuses a path-like id', async () => {
+    const { ex } = await fixture();
+    await expect(jobStatus(ex, { id: 'nope' })).rejects.toThrow(/no job nope/);
+    await expect(jobStatus(ex, { id: '../../etc' })).rejects.toThrow(/Invalid input/);
+  });
+});
+
+describe('mind_job_answer', () => {
+  it('passes the answer on and runs the job again', async () => {
+    const { ex, repo, harness, started } = await fixture();
+    const a = await jobNew(ex, { repo, title: 'Parked one' });
+    await harness.jobs.apply(a.id, { type: 'timeout' });
+    started.length = 0;
+    const r = await jobAnswer(ex, { id: a.id, text: 'go ahead, use the retry' });
+    expect(r).toMatchObject({ phase: 'plan', needsYou: false });
+    expect(r.message).toBe(`Answer recorded. Job ${a.id} is running again in the plan phase.`);
+    expect(started.map((s) => s.id)).toEqual([a.id]);
+  });
+
+  it('refuses a job that is not waiting, and an empty answer', async () => {
+    const { ex, repo } = await fixture();
+    const a = await jobNew(ex, { repo, title: 'Busy' });
+    await expect(jobAnswer(ex, { id: a.id, text: 'yes' })).rejects.toThrow();
+    await expect(jobAnswer(ex, { id: a.id, text: ' ' })).rejects.toThrow(/text/);
+  });
+});
+
+describe('mind_job_cancel', () => {
+  it('cancels a job and starts nothing', async () => {
+    const { ex, repo, started } = await fixture();
+    const a = await jobNew(ex, { repo, title: 'Doomed' });
+    started.length = 0;
+    const r = await jobCancel(ex, { id: a.id });
+    expect(r).toMatchObject({ phase: 'cancelled', message: `Job ${a.id} is cancelled.` });
+    expect(started).toEqual([]);
+    await expect(jobCancel(ex, { id: a.id })).rejects.toThrow();
+  });
+});
+
+describe('the mind CLI in the background', () => {
+  it('is run detached as `job run <id> --home <home>` with its output in the log', async () => {
+    const { detachedRunner } = await import('../src/runner.js');
+    const dir = await realpath(await mkdtemp(join(tmpdir(), 'mind-exec-ext-cli-')));
+    const cli = join(dir, 'fake-mind.js');
+    await writeFile(cli, `require('fs').writeFileSync(${JSON.stringify(join(dir, 'argv.json'))}, JSON.stringify(process.argv.slice(2))); console.log('ran');\n`);
+    const runner = detachedRunner({ mindCli: cli, home: '/h/mind-home' });
+    await runner.ensureAvailable();
+    await runner.start('job-1', join(dir, 'logs', 'run.log'));
+    const argvFile = join(dir, 'argv.json');
+    const deadline = Date.now() + 10_000;
+    let argv = '';
+    while (Date.now() < deadline && argv === '') argv = await readFile(argvFile, 'utf8').catch(() => '');
+    expect(JSON.parse(argv)).toEqual(['job', 'run', 'job-1', '--home', '/h/mind-home']);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(await readFile(join(dir, 'logs', 'run.log'), 'utf8')).toContain('ran');
+  });
+
+  it('reports a missing CLI with the fix', async () => {
+    const { detachedRunner } = await import('../src/runner.js');
+    await expect(detachedRunner({ mindCli: '/nonexistent/main.js', home: '/h' }).ensureAvailable()).rejects.toThrow(/pnpm build/);
+  });
+});
