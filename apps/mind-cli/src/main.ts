@@ -2,7 +2,10 @@
 import { parseArgs } from 'node:util';
 import { OpenClawCli } from './openclaw/cli.js';
 import { DEFAULT_OFFICE_PORT, runOffice } from './commands/office.js';
+import { runDecide, runDecisions } from './commands/decide.js';
 import { runDoctor } from './commands/doctor.js';
+import { runLearn, runLessons } from './commands/learn.js';
+import { runLedger } from './commands/ledger.js';
 import { runSetup } from './commands/setup.js';
 import { runUninstall } from './commands/uninstall.js';
 import type { Deps } from './deps.js';
@@ -17,6 +20,11 @@ const USAGE = `Usage:
   mind doctor [--profile <name>] [--home <dir>]
   mind uninstall [--purge] [--profile <name>] [--home <dir>]
   mind office [--port 4600] [--demo] [--profile <name>] [--home <dir>]
+  mind learn "<lesson>" [--home <dir>]
+  mind lessons [--home <dir>]
+  mind decide "<title>" --decision "<text>" --why "<rationale>" [--project <p>] [--home <dir>]
+  mind decisions [--project <p>] [--home <dir>]
+  mind ledger [--role <r>] [--skills a,b] [--failing] [--home <dir>]
 
 --home defaults to $MIND_HOME, then ~/mind-home. --profile selects an OpenClaw profile.`;
 
@@ -35,8 +43,9 @@ const deps: Deps = {
 
 async function main(argv: string[]): Promise<number> {
   const [command, ...rest] = argv;
-  const { values } = parseArgs({
+  const { values, positionals } = parseArgs({
     args: rest,
+    allowPositionals: true,
     options: {
       config: { type: 'string' },
       profile: { type: 'string' },
@@ -45,6 +54,12 @@ async function main(argv: string[]): Promise<number> {
       purge: { type: 'boolean', default: false },
       port: { type: 'string' },
       demo: { type: 'boolean', default: false },
+      decision: { type: 'string' },
+      why: { type: 'string' },
+      project: { type: 'string' },
+      role: { type: 'string' },
+      skills: { type: 'string' },
+      failing: { type: 'boolean', default: false },
       help: { type: 'boolean', default: false },
     },
   });
@@ -60,6 +75,16 @@ async function main(argv: string[]): Promise<number> {
       return runDoctor({ home, profile: values.profile }, deps);
     case 'uninstall':
       return runUninstall({ home, profile: values.profile, purge: values.purge }, deps);
+    case 'learn':
+      return runLearn({ home, text: positionals.join(' ') }, deps.print);
+    case 'lessons':
+      return runLessons({ home }, deps.print);
+    case 'decide':
+      return runDecide({ home, title: positionals.join(' '), decision: values.decision, why: values.why, project: values.project }, deps.print);
+    case 'decisions':
+      return runDecisions({ home, project: values.project }, deps.print);
+    case 'ledger':
+      return runLedger({ home, role: values.role, skills: values.skills, failing: values.failing }, deps.print);
     case 'office': {
       const port = values.port === undefined ? DEFAULT_OFFICE_PORT : Number(values.port);
       if (!Number.isInteger(port) || port < 0 || port > 65535) {

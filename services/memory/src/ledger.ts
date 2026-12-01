@@ -5,7 +5,7 @@ import { appendJsonl, readJsonl, type MalformedLine } from './files.js';
 const failed = (e: LedgerEntry): boolean => e.outcome !== 'completed';
 
 /** Newest first. Ties keep file order, so a later line counts as newer. */
-function newestFirst(entries: readonly LedgerEntry[]): LedgerEntry[] {
+export function newestFirst(entries: readonly LedgerEntry[]): LedgerEntry[] {
   return entries
     .map((e, i) => ({ e, i }))
     .sort((a, b) => (a.e.ts < b.e.ts ? 1 : a.e.ts > b.e.ts ? -1 : b.i - a.i))
