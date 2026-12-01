@@ -1,0 +1,151 @@
+import { isActive, type Job, type WatcherConfig } from '@openclaw-mind/contracts';
+import { failingRoles, openMemory, type Failing } from '@openclaw-mind/memory';
+import { mkdir, stat, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { paths, readHarnessConfig } from './files.js';
+import type { Harness } from './harness.js';
+
+/** What the sweep saw about one job's agents. Gathered by the adapter, so `detect` stays pure. */
+export interface Observation {
+  job: Job;
+  /** Whether each running agent's pid answers. */
+  alive: Record<string, boolean>;
+  /** Milliseconds since the epoch of each running agent's last sign of life: its log, or its start. */
+  lastActivity: Record<string, number>;
+}
+
+export interface Finding {
+  /** A job id, or `role:<name>`. */
+  subject: string;
+  kind: string;
+  message: string;
+  job?: string;
+  /** For `dead_agent`: the agent to mark lost. */
+  agentId?: string;
+}
+
+const minutes = (ms: number): number => Math.floor(ms / 60_000);
+
+/** When the job entered its present phase. */
+export const phaseSince = (job: Job): number => Date.parse(job.history.findLast((h) => h.to === job.phase)?.at ?? job.createdAt);
+
+/**
+ * ARCHITECTURE: The watcher. Every check the sweep makes, as a function of what it observed and the clock.
+ * Stalls need an active phase: a job parked for the user or waiting in the queue is not stalled.
+ */
+export function detect(input: { observations: readonly Observation[]; failing: readonly Failing[]; now: number; config: WatcherConfig }): Finding[] {
+  const { now, config } = input;
+  const out: Finding[] = [];
+  for (const { job, alive, lastActivity } of input.observations) {
+    if (!isActive(job.phase) || job.phase === 'intake') continue;
+    const stalled = minutes(now - phaseSince(job));
+    const where = `job ${job.id} (${job.title}) has been in ${job.phase} for ${stalled} minutes`;
+    if (stalled >= config.stallWarnMinutes) out.push({ subject: job.id, kind: 'stall_warn', message: where, job: job.id });
+    if (stalled >= config.stallEscalateMinutes) out.push({ subject: job.id, kind: 'stall_escalate', message: `${where}. It needs a person to look at it.`, job: job.id });
+    for (const a of job.agents.filter((x) => x.status === 'running' && x.pid !== undefined)) {
+      const quiet = now - (lastActivity[a.id] ?? Date.parse(a.startedAt ?? job.updatedAt));
+      if (alive[a.id] === false && quiet >= config.deadPidGraceMinutes * 60_000) {
+        out.push({ subject: job.id, kind: `dead_agent:${a.id}`, message: `${a.id} on job ${job.id} is gone: its process ${a.pid} no longer runs and its log has been quiet for ${minutes(quiet)} minutes`, job: job.id, agentId: a.id });
+      }
+    }
+  }
+  for (const f of input.failing) {
+    out.push({ subject: `role:${f.name}`, kind: 'failing_role', message: `role ${f.name} failed ${f.failed} of its last ${f.total} jobs (${Math.round(f.rate * 100)}%)` });
+  }
+  return out;
+}
+
+/** Whether a process exists. EPERM means it exists but belongs to someone else. */
+export function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EPERM';
+  }
+}
+
+export interface SweepReport {
+  at: string;
+  /** Alerts raised by this sweep. */
+  raised: Finding[];
+  /** Jobs the sweep started from the queue. */
+  promoted: string[];
+  /** Agents the sweep marked lost. */
+  lost: string[];
+  text: string;
+}
+
+/** The watcher's detecting half (ADR-0012): code, no tokens, nothing to argue with. */
+export function openWatcher(opts: { home: string; harness: Harness; now?: () => Date; isAlive?: (pid: number) => boolean }) {
+  const { home, harness } = opts;
+  const now = opts.now ?? ((): Date => new Date());
+  const isAlive = opts.isAlive ?? pidAlive;
+  const p = paths(home);
+
+  async function observe(job: Job): Promise<Observation> {
+    const alive: Record<string, boolean> = {};
+    const lastActivity: Record<string, number> = {};
+    for (const a of job.agents.filter((x) => x.status === 'running' && x.pid !== undefined)) {
+      alive[a.id] = isAlive(a.pid as number);
+      const log = await stat(join(p.jobDir(job.id), 'logs', `${a.id}.log`)).then((s) => s.mtimeMs, () => 0);
+      lastActivity[a.id] = Math.max(log, Date.parse(a.startedAt ?? job.updatedAt));
+    }
+    return { job, alive, lastActivity };
+  }
+
+  async function sweep(at: Date = now()): Promise<SweepReport> {
+    const config = (await readHarnessConfig(home)).watcher;
+    const { jobs: all } = await harness.jobs.list();
+    const { entries } = await openMemory(home).ledger.read();
+    const live = all.filter((j) => isActive(j.phase) && j.phase !== 'intake');
+    const found = detect({ observations: await Promise.all(live.map(observe)), failing: failingRoles(entries), now: at.getTime(), config });
+
+    const lost: string[] = [];
+    for (const f of found.filter((x) => x.agentId !== undefined && x.job !== undefined)) {
+      await harness.commit(f.job as string, { type: 'agent_lost', agentId: f.agentId as string });
+      lost.push(`${f.job}/${f.agentId}`);
+    }
+    const raised: Finding[] = [];
+    for (const f of found) if (await harness.alerts.raise({ subject: f.subject, kind: f.kind, message: f.message, ...(f.job === undefined ? {} : { job: f.job }) })) raised.push(f);
+
+    const open = await harness.alerts.active();
+    const present = new Set(found.map((f) => `${f.subject}\u0000${f.kind}`));
+    const phaseOf = new Map(all.map((j) => [j.id, j.phase]));
+    for (const a of open) {
+      const phase = phaseOf.get(a.subject);
+      const ended = phase === 'done' || phase === 'cancelled';
+      // A stall or a failing role clears when the condition ends. Everything else waits for the job to end.
+      const conditional = a.kind.startsWith('stall_') || a.kind === 'failing_role';
+      if (ended || (conditional && !present.has(`${a.subject}\u0000${a.kind}`))) await harness.alerts.clear(a.subject, [a.kind]);
+    }
+
+    const promoted: string[] = [];
+    for (const project of new Set(all.filter((j) => j.phase === 'queued' || j.phase === 'intake').map((j) => j.project))) promoted.push(...(await harness.promote(project)));
+
+    const after = (await harness.jobs.list()).jobs;
+    const text = renderReport({ at, jobs: after, raised, promoted, lost, open: await harness.alerts.active() });
+    await mkdir(dirname(p.report), { recursive: true });
+    await writeFile(p.report, text);
+    return { at: at.toISOString(), raised, promoted, lost, text };
+  }
+
+  return { sweep };
+}
+export type Watcher = ReturnType<typeof openWatcher>;
+
+function renderReport(r: { at: Date; jobs: readonly Job[]; raised: readonly Finding[]; promoted: readonly string[]; lost: readonly string[]; open: readonly { subject: string; kind: string; message: string }[] }): string {
+  const count = (f: (j: Job) => boolean): number => r.jobs.filter(f).length;
+  const lines = [
+    `MIND watcher sweep at ${r.at.toISOString()}`,
+    `Jobs: ${count((j) => isActive(j.phase))} active, ${count((j) => j.phase === 'queued')} queued, ${count((j) => j.phase === 'need_human')} waiting for you`,
+  ];
+  for (const j of r.jobs.filter((x) => isActive(x.phase))) lines.push(`  ${j.id} ${j.phase}: ${j.title} (${minutes(r.at.getTime() - phaseSince(j))} minutes in phase)`);
+  for (const j of r.jobs.filter((x) => x.phase === 'need_human')) lines.push(`  ${j.id} needs you: ${j.park?.reason ?? 'unknown'}`);
+  if (r.promoted.length > 0) lines.push('', `Started from the queue: ${r.promoted.join(', ')}`);
+  if (r.lost.length > 0) lines.push('', `Marked lost: ${r.lost.join(', ')}`);
+  lines.push('', r.raised.length === 0 ? 'No new alerts.' : 'New alerts:', ...r.raised.map((a) => `  [${a.kind}] ${a.message}`));
+  const known = r.open.filter((o) => !r.raised.some((n) => n.subject === o.subject && n.kind === o.kind));
+  if (known.length > 0) lines.push('', 'Still open:', ...known.map((a) => `  [${a.kind}] ${a.message}`));
+  return `${lines.join('\n')}\n`;
+}

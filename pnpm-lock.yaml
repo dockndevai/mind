@@ -35,6 +35,9 @@ importers:
       '@openclaw-mind/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@openclaw-mind/harness':
+        specifier: workspace:*
+        version: link:../../services/harness
       '@openclaw-mind/memory':
         specifier: workspace:*
         version: link:../../services/memory
@@ -69,6 +72,21 @@ importers:
 
   services/agents:
     dependencies:
+      '@openclaw-mind/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@openclaw-mind/memory':
+        specifier: workspace:*
+        version: link:../memory
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
+  services/harness:
+    dependencies:
+      '@openclaw-mind/agents':
+        specifier: workspace:*
+        version: link:../agents
       '@openclaw-mind/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts

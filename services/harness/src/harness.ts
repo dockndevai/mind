@@ -1,0 +1,516 @@
+import { fillSeats, openAgents, parseAgentsNeeded, renderHireInstructions, buildManifest, renderTeamProtocol, withLock, AgentsNeededError } from '@openclaw-mind/agents';
+import { hiringHistory, openMemory, priorExperience, renderHiringHistory, renderLessons, renderPriorExperience } from '@openclaw-mind/memory';
+import {
+  PHASE_SPECS,
+  isActive,
+  isTerminal,
+  jobId as jobIdSchema,
+  type AgentPhase,
+  type AgentRecord,
+  type Job,
+  type JobType,
+  type Phase,
+  type Resident,
+  type RunnerId,
+  type TemporaryHire,
+} from '@openclaw-mind/contracts';
+import { randomBytes } from 'node:crypto';
+import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { helperSpec, helperSpecFromRecord, phaseSpec, type AgentSpec } from './agent-specs.js';
+import { openAlerts } from './alerts.js';
+import { check } from './checks.js';
+import { paths, readHarnessConfig, readProjectConfig, readTiers } from './files.js';
+import { changedLines, commitLeftovers } from './git.js';
+import { assemblePrompt, readRoleTemplate, renderHelperOutputs, renderJobContext, SAFETY_RULES } from './instructions.js';
+import { ledgerEntries } from './ledger.js';
+import { phasesOf } from './machine.js';
+import type { AgentRun, RunHandle, RunnerRegistry } from './runner.js';
+import { openJobs, TransitionError, type NewEvent } from './store.js';
+import { toolScope } from './tools.js';
+import { ensureWorktree, removeWorktree, repoRoot, resolveCommit } from './worktrees.js';
+
+export interface HarnessDeps {
+  home: string;
+  runners: RunnerRegistry;
+  now?: () => Date;
+  /** Where the role templates are. Defaults to `templates/roles` in this repository. */
+  rolesDir?: string;
+}
+
+export interface NewJob {
+  repo: string;
+  title: string;
+  type?: JobType;
+  project?: string;
+  tags?: string[];
+  planFirst?: boolean;
+  runner?: RunnerId;
+  issue?: string;
+  /** A branch, tag or commit in the repository. Defaults to HEAD. */
+  baseRef?: string;
+}
+
+const defaultRolesDir = fileURLToPath(new URL('../../../templates/roles/', import.meta.url));
+/** Longest `run` will loop before it gives up, as a guard against a job that never settles. */
+const MAX_STEPS = 40;
+
+const isAgentPhase = (p: Phase): p is AgentPhase => p in PHASE_SPECS;
+const lineCount = (text: string): number => text.split('\n').filter((l) => l.trim() !== '').length;
+const readText = (file: string): Promise<string | undefined> => readFile(file, 'utf8').catch(() => undefined);
+const slugify = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'job';
+
+/** The harness of one MIND home: it creates jobs, starts agents, checks what they produce and moves jobs on. */
+export function openHarness(deps: HarnessDeps) {
+  const { home, runners } = deps;
+  const now = deps.now ?? ((): Date => new Date());
+  const rolesDir = deps.rolesDir ?? defaultRolesDir;
+  const p = paths(home);
+  const jobs = openJobs(home, now);
+  const memory = openMemory(home, now);
+  const community = openAgents(home, now);
+  const alerts = openAlerts(home, now);
+
+  /** Applies an event, then does what follows from the new state. Returns undefined when the machine refused it, such as after a cancel. */
+  async function commit(id: string, event: NewEvent): Promise<Job | undefined> {
+    try {
+      const { before, after } = await jobs.apply(id, event);
+      await settle(before, after);
+      return after;
+    } catch (e) {
+      if (e instanceof TransitionError) {
+        await jobs.note(id, `refused ${event.type}: ${e.message}`);
+        return undefined;
+      }
+      throw e;
+    }
+  }
+
+  async function settle(before: Job, after: Job): Promise<void> {
+    if (isTerminal(after.phase)) return finish(after);
+    if (after.phase === 'need_human') await promote(after.project);
+    else if (before.phase !== after.phase) await tell(after, { type: 'PhaseChange', payload: { phase: after.phase } }, (a) => a.status === 'standing');
+  }
+
+  /** Messages to agents still on the team. A job with no team yet, or an agent not on it, is skipped. */
+  async function tell(job: Job, message: { type: 'PhaseChange' | 'Teardown'; payload: { phase: string } | { reason: string } }, who: (a: AgentRecord) => boolean): Promise<void> {
+    const bus = community.bus(job.id);
+    for (const a of job.agents.filter(who)) {
+      try {
+        await bus.send({ ...message, from: 'harness', to: a.id } as never);
+      } catch (e) {
+        await jobs.note(job.id, `could not send ${message.type} to ${a.id}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+  }
+
+  async function finish(job: Job): Promise<void> {
+    await tell(job, { type: 'Teardown', payload: { reason: `the job is ${job.phase}` } }, (a) => a.status === 'standing' || a.status === 'running');
+    const { entries } = await memory.ledger.read();
+    const filed = new Set(entries.filter((e) => e.job === job.id).map((e) => e.role));
+    const at = now().toISOString();
+    for (const e of ledgerEntries(job, at).filter((x) => !filed.has(x.role))) await memory.ledger.append(e);
+    await jobs.note(job.id, `ledger: ${job.agents.length} entr${job.agents.length === 1 ? 'y' : 'ies'} written`);
+    await alerts.clear(job.id);
+    await promote(job.project);
+  }
+
+  /**
+   * Gives free slots in a project to waiting jobs, oldest first. A new job is admitted or queued here too.
+   * Runs under a lock per project, so two commands cannot both take the last slot.
+   */
+  async function promote(project: string): Promise<string[]> {
+    return withLock(p.lock(project), async () => {
+      const { maxActiveJobs } = await readProjectConfig(home, project);
+      const mine = (await jobs.list()).jobs.filter((j) => j.project === project);
+      let free = maxActiveJobs - mine.filter((j) => isActive(j.phase) && j.phase !== 'intake').length;
+      const waiting = mine.filter((j) => j.phase === 'intake' || j.phase === 'queued').sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      const started: string[] = [];
+      for (const j of waiting) {
+        const granted = free > 0;
+        if (granted) free--;
+        if (!granted && j.phase === 'queued') continue;
+        await jobs.apply(j.id, { type: 'slot', granted });
+        if (granted) started.push(j.id);
+      }
+      return started;
+    });
+  }
+
+  async function create(input: NewJob): Promise<Job> {
+    const repo = await repoRoot(input.repo);
+    const baseRef = await resolveCommit(repo, input.baseRef ?? 'HEAD');
+    const project = input.project ?? basename(repo);
+    const parsedProject = jobIdSchema.safeParse(project);
+    if (!parsedProject.success) throw new Error(`"${project}" cannot be a project name: use letters, digits and . _ -. Pass --project.`);
+    if (input.title.trim() === '') throw new Error('A job needs a title.');
+    const at = now();
+    const id = `${at.toISOString().slice(0, 10).replaceAll('-', '')}-${slugify(input.title)}-${randomBytes(2).toString('hex')}`;
+    await jobs.create({
+      id,
+      type: input.type ?? 'feature',
+      project,
+      title: input.title.trim(),
+      ...(input.issue === undefined ? {} : { issue: input.issue }),
+      tags: input.tags ?? [],
+      phase: 'intake',
+      planRounds: 0,
+      planRejections: 0,
+      planFirst: input.planFirst ?? false,
+      runner: input.runner ?? 'claude',
+      repo,
+      baseRef,
+      createdAt: at.toISOString(),
+      updatedAt: at.toISOString(),
+      agents: [],
+      history: [],
+    });
+    await promote(project);
+    return jobs.read(id);
+  }
+
+  // ---- running a phase -------------------------------------------------------------------------------------------
+
+  interface Context {
+    residents: Resident[];
+    cfg: Awaited<ReturnType<typeof readHarnessConfig>>;
+  }
+
+  /** Moves a deliverable that already exists aside as `<name>.round<N>`, so a new run cannot pass on the old file. */
+  async function archive(jobDir: string, file: string): Promise<string | undefined> {
+    const from = join(jobDir, file);
+    if ((await readText(from)) === undefined) return undefined;
+    const dot = file.lastIndexOf('.');
+    const [stem, ext] = [file.slice(0, dot), file.slice(dot)];
+    const n = (await readdir(jobDir)).filter((f) => f.startsWith(`${stem}.round`)).length + 1;
+    const to = join(jobDir, `${stem}.round${n}${ext}`);
+    await rename(from, to);
+    return to;
+  }
+
+  async function helperOutputs(jobDir: string, except: string): Promise<{ id: string; text: string }[]> {
+    const dir = join(jobDir, 'helpers');
+    const files = (await readdir(dir).catch(() => [] as string[])).filter((f) => f.endsWith('.md') && f !== `${except}.md`).sort();
+    const out: { id: string; text: string }[] = [];
+    for (const f of files) {
+      const text = (await readText(join(dir, f))) ?? '';
+      if (text.trim() !== '') out.push({ id: f.slice(0, -3), text });
+    }
+    return out;
+  }
+
+  async function buildPrompt(job: Job, spec: AgentSpec, attempts: number, notes: string[]): Promise<string> {
+    const jobDir = p.jobDir(job.id);
+    const bus = community.bus(job.id);
+    const manifest = await bus.team().catch(() => undefined);
+    const { entries } = await memory.ledger.read();
+    const record: Pick<AgentRecord, 'id' | 'role' | 'kind' | 'phase' | 'attempts'> = { id: spec.id, role: spec.role, kind: spec.kind, phase: spec.phase, attempts };
+    const hire: TemporaryHire = { id: spec.id, jobId: job.id, skills: spec.skills, tier: spec.tier, model: spec.model, scope: spec.scope, kind: 'hire' };
+    const role =
+      spec.kind === 'phase'
+        ? await readRoleTemplate(rolesDir, spec.role)
+        : spec.resident === undefined
+          ? renderHireInstructions(hire)
+          : `You are ${spec.resident.name}, a resident ${spec.resident.role}, helping on job ${job.id}. Your skills: ${spec.skills.join(', ')}.\n- Follow the lead's assignments.\n- Stay inside your skills.\n- Escalate design forks to the lead instead of choosing alone.`;
+    const planText = spec.role === 'planner' ? undefined : await readText(join(jobDir, 'plan.md'));
+    const builder = job.agents.find((a) => a.role === 'builder');
+    const layers = {
+      role,
+      persona: spec.resident === undefined ? '' : ((await readText(spec.resident.persona)) ?? ''),
+      job: renderJobContext({
+        job,
+        agent: record,
+        jobDir,
+        worktree: spec.worktree,
+        branch: spec.branch,
+        deliverables: spec.deliverables,
+        ...(planText === undefined ? {} : { planText }),
+        ...((spec.phase === 'test' || spec.phase === 'review') && builder !== undefined ? { builderBranch: builder.branch } : {}),
+        notes,
+      }),
+      helpers: renderHelperOutputs(await helperOutputs(jobDir, spec.id)),
+      team: manifest === undefined ? 'You work alone in this phase. There is no team to message and no inbox to read.' : renderTeamProtocol(manifest, spec.id),
+      safety: SAFETY_RULES,
+      lessons: renderLessons(await memory.lessons.top(5)),
+      experience: renderPriorExperience(priorExperience(entries, spec.kind === 'helper' ? spec.id : spec.role, spec.skills, 5)),
+      ...(spec.role === 'planner' ? { hiring: renderHiringHistory(hiringHistory(entries)) } : {}),
+    };
+    return assemblePrompt(layers);
+  }
+
+  interface Live {
+    spec: AgentSpec;
+    handle: RunHandle;
+  }
+
+  /** Starts one agent: worktree, saved prompt, the run itself, then the record of it. */
+  async function launch(job: Job, spec: AgentSpec, ctx: Context): Promise<Live | undefined> {
+    const jobDir = p.jobDir(job.id);
+    await ensureWorktree({ repo: job.repo, path: spec.worktree, branch: spec.branch, base: spec.baseFrom });
+    const notes: string[] = [];
+    const deliverable = spec.deliverables[0];
+    if (spec.kind === 'phase' && deliverable !== undefined) {
+      const moved = await archive(jobDir, basename(deliverable));
+      if (moved !== undefined) notes.push(`An earlier attempt at ${basename(deliverable)} is kept at ${moved}. Write a new one at ${deliverable}.`);
+    }
+    if (spec.role === 'planner') {
+      const critique = (await readdir(jobDir)).filter((f) => f.startsWith('plan-review.round')).sort().at(-1);
+      if (critique !== undefined) notes.push(`The plan reviewer's full critique of the last plan is in ${join(jobDir, critique)}.`);
+    }
+    const attempts = (job.agents.find((a) => a.id === spec.id)?.attempts ?? 0) + 1;
+    const promptFile = join(jobDir, 'agents', `${spec.id}.prompt.md`);
+    await mkdir(join(jobDir, 'agents'), { recursive: true });
+    if ((await readText(promptFile)) !== undefined) await rename(promptFile, join(jobDir, 'agents', `${spec.id}.prompt.${attempts - 1}.md`));
+    await writeFile(promptFile, await buildPrompt(job, spec, attempts, notes));
+    const run: AgentRun = {
+      jobId: job.id,
+      agentId: spec.id,
+      role: spec.role,
+      phase: spec.phase,
+      attempt: attempts,
+      round: job.planRounds,
+      title: job.title,
+      cwd: spec.worktree,
+      jobDir,
+      promptFile,
+      logFile: join(jobDir, 'logs', `${spec.id}.log`),
+      pidFile: join(jobDir, 'logs', `${spec.id}.pid`),
+      model: spec.model,
+      timeoutMs: ctx.cfg.phaseTimeoutMinutes * 60_000,
+      maxBudgetUsd: ctx.cfg.maxBudgetUsdPerAgent,
+      scope: toolScope({ role: spec.role, worktree: spec.worktree, jobDir, deliverables: spec.deliverables, team: (await community.bus(job.id).team().catch(() => undefined)) !== undefined }),
+      deliverables: spec.deliverables,
+    };
+    const handle = await runners[job.runner].start(run);
+    const record: AgentRecord = {
+      id: spec.id,
+      role: spec.role,
+      kind: spec.kind,
+      phase: spec.phase,
+      tier: spec.tier,
+      model: spec.model,
+      ...(spec.modelNote === undefined ? {} : { modelNote: spec.modelNote }),
+      scope: spec.scope,
+      skills: spec.skills,
+      skillsUsed: spec.skillsUsed,
+      ...(spec.feeds === undefined ? {} : { feeds: spec.feeds }),
+      resident: spec.resident !== undefined,
+      status: 'running',
+      attempts,
+      ...(handle.pid === undefined ? {} : { pid: handle.pid }),
+      branch: spec.branch,
+      worktree: spec.worktree,
+      startedAt: now().toISOString(),
+    };
+    if ((await commit(job.id, { type: 'agent_started', agent: record })) === undefined) {
+      handle.stop();
+      return undefined;
+    }
+    if (spec.modelNote !== undefined) await jobs.note(job.id, `${spec.id}: ${spec.modelNote}`);
+    try {
+      await community.bus(job.id).send({ type: 'Assign', from: 'harness', to: spec.id, payload: { phase: spec.phase, instructions: `Read ${promptFile}` } });
+    } catch {
+      // not on a team: phases before build have none
+    }
+    return { spec, handle };
+  }
+
+  const CHANGES_CODE = new Set(['builder', 'test-author', 'executor', 'helper']);
+
+  /** Runs these agents side by side and records how each ended. Returns whether the phase timed out or the job was cancelled. */
+  async function execute(job: Job, specs: readonly AgentSpec[], ctx: Context): Promise<{ timedOut: boolean; cancelled: boolean }> {
+    const live = (await Promise.all(specs.map((s) => launch(job, s, ctx)))).filter((l): l is Live => l !== undefined);
+    let timedOut = false;
+    let cancelled = live.length < specs.length;
+    await Promise.all(
+      live.map(async ({ spec, handle }) => {
+        const result = await handle.done;
+        if (result.timedOut) {
+          timedOut = true;
+          for (const other of live) other.handle.stop();
+        }
+        if (timedOut) return;
+        if (CHANGES_CODE.has(spec.role) && (await commitLeftovers(spec.worktree, `mind: uncommitted work of ${spec.id}`).catch(() => false))) {
+          await jobs.note(job.id, `${spec.id} left uncommitted changes; the harness committed them`);
+        }
+        const file = spec.deliverables[0];
+        const text = file === undefined ? undefined : await readText(file);
+        const outputLines = text !== undefined ? lineCount(text) : spec.role === 'builder' ? await changedLines(spec.worktree, job.baseRef) : 0;
+        const after = await commit(job.id, { type: 'agent_exited', agentId: spec.id, code: result.code, outputLines, ...(result.costUsd === undefined ? {} : { costUsd: result.costUsd }) });
+        if (after === undefined) cancelled = true;
+      }),
+    );
+    return { timedOut, cancelled };
+  }
+
+  async function ensureTeam(job: Job, helpers: readonly AgentSpec[]): Promise<void> {
+    const bus = community.bus(job.id);
+    if ((await bus.team().catch(() => undefined)) !== undefined) return;
+    const later = phasesOf(job).filter((x) => x === 'test' || x === 'review').map((x) => ({ id: PHASE_SPECS[x].role, role: PHASE_SPECS[x].role }));
+    const members = [{ id: 'builder', role: 'builder' }, ...helpers.map((h) => ({ id: h.id, role: 'helper' })), ...later];
+    await bus.createTeam(buildManifest(job.id, members, now(), 'builder'));
+  }
+
+  /** The agents of a build phase, in the order they must start. A helper that feeds the builder goes first. */
+  async function buildStages(job: Job, ctx: Context, tiers: Awaited<ReturnType<typeof readTiers>>): Promise<AgentSpec[][] | { missing: string[] }> {
+    const builder = phaseSpec({ home, job, phase: 'build', tiers, residents: ctx.residents });
+    let helpers: AgentSpec[];
+    const hired = job.agents.filter((a) => a.kind === 'helper');
+    if (hired.length > 0) helpers = hired.map((r) => helperSpecFromRecord(home, job, r, ctx.residents));
+    else {
+      try {
+        const seats = parseAgentsNeeded((await readText(join(p.jobDir(job.id), 'plan.md'))) ?? '');
+        const { entries } = await memory.ledger.read();
+        const decisions = fillSeats(job.id, seats, ctx.residents, entries);
+        helpers = decisions.map((decision) => helperSpec({ home, job, decision, tiers }));
+        await jobs.note(job.id, decisions.length === 0 ? 'hiring: the plan needs no helpers' : `hiring: ${decisions.map((d) => `${d.seat.id} -> ${d.agent.id} (${d.reason})`).join('; ')}`);
+      } catch (e) {
+        if (e instanceof AgentsNeededError) return { missing: e.problems.map((x) => `plan.md: Agents needed: ${x}`) };
+        throw e;
+      }
+    }
+    await ensureTeam(job, helpers);
+    const todo = (s: AgentSpec): Promise<boolean> =>
+      s.kind === 'helper' ? readText(s.deliverables[0] ?? '').then((t) => (t ?? '').trim() === '') : Promise.resolve(true);
+    const pending = (await Promise.all(helpers.map(async (h) => ((await todo(h)) ? h : undefined)))).filter((h): h is AgentSpec => h !== undefined);
+    const feeders = pending.filter((h) => h.feeds === 'builder');
+    const alongside = pending.filter((h) => h.feeds !== 'builder');
+    return feeders.length > 0 ? [feeders, [builder, ...alongside]] : [[builder, ...alongside]];
+  }
+
+  /** Runs one phase of a job from start to the next state: agents, then the deliverable check, then the transition. */
+  async function advance(id: string): Promise<Job> {
+    const job = await jobs.read(id);
+    if (job.phase === 'intake' || job.phase === 'queued') {
+      await promote(job.project);
+      return jobs.read(id);
+    }
+    if (!isAgentPhase(job.phase)) return job;
+    const phase = job.phase;
+    const ctx: Context = { residents: await community.roster.list(), cfg: await readHarnessConfig(home) };
+    const tiers = await readTiers(home);
+    const jobDir = p.jobDir(id);
+
+    const stages: AgentSpec[][] | { missing: string[] } =
+      phase === 'build' ? await buildStages(job, ctx, tiers) : [[phaseSpec({ home, job, phase, tiers, residents: ctx.residents })]];
+    if (!Array.isArray(stages)) return (await commit(id, { type: 'outputs_missing', missing: stages.missing })) ?? (await jobs.read(id));
+
+    for (const [i, stage] of stages.entries()) {
+      const { timedOut, cancelled } = await execute(await jobs.read(id), stage, ctx);
+      if (cancelled) return jobs.read(id);
+      if (timedOut) return (await commit(id, { type: 'timeout' })) ?? (await jobs.read(id));
+      const current = await jobs.read(id);
+      if (current.phase !== phase) return current;
+      if (i < stages.length - 1) {
+        const missing = (await check(jobDir, 'build')).missing.filter((m) => m.startsWith('helpers/') && stage.some((s) => m === `helpers/${s.id}.md`));
+        if (missing.length > 0) return (await commit(id, { type: 'outputs_missing', missing, blame: stage.map((s) => s.id) })) ?? (await jobs.read(id));
+      }
+    }
+
+    const asked = await pendingQuestion(await jobs.read(id));
+    if (asked !== undefined) return (await commit(id, { type: 'question', ...asked })) ?? (await jobs.read(id));
+
+    const result = await check(jobDir, phase);
+    const event: NewEvent = !result.ok
+      ? { type: 'outputs_missing', missing: result.missing, ...(result.noVerdict === true ? { noVerdict: true } : {}), ...(result.blame === undefined ? {} : { blame: result.blame }) }
+      : result.verdict !== undefined
+        ? { type: 'verdict', verdict: result.verdict, ...(result.critique === undefined ? {} : { critique: result.critique }) }
+        : { type: 'outputs_ok' };
+    const after = await commit(id, event);
+    if (after !== undefined && phase === 'plan_review' && after.phase === 'plan') {
+      const moved = await archive(jobDir, 'plan-review.md');
+      if (moved !== undefined) await jobs.note(id, `plan-review.md archived to ${basename(moved)}`);
+    }
+    return after ?? jobs.read(id);
+  }
+
+  async function pendingQuestion(job: Job): Promise<{ asker: string; question: string; messageId: string } | undefined> {
+    try {
+      const { messages } = await community.bus(job.id).read('harness', job.inboxCursor === undefined ? {} : { since: job.inboxCursor });
+      const m = messages.find((x) => x.type === 'NeedHuman');
+      return m?.type === 'NeedHuman' ? { asker: m.from, question: m.payload.question, messageId: m.id } : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Advances the job until it ends, parks, or waits in the queue. Returns the job as it then stands. */
+  async function run(id: string, onStep?: (job: Job) => void): Promise<Job> {
+    let job = await jobs.read(id);
+    for (let step = 0; step < MAX_STEPS; step++) {
+      if (isTerminal(job.phase) || job.phase === 'need_human') return job;
+      const before = `${job.phase}:${job.updatedAt}`;
+      job = await advance(id);
+      onStep?.(job);
+      if (job.phase === 'queued' || job.phase === 'intake') return job;
+      if (`${job.phase}:${job.updatedAt}` === before) return job;
+    }
+    throw new Error(`job ${id} did not settle after ${MAX_STEPS} steps`);
+  }
+
+  async function answer(id: string, text: string): Promise<Job> {
+    const before = await jobs.read(id);
+    const park = before.park;
+    const { after } = await jobs.apply(id, { type: 'human_answer', answer: text }).catch((e: unknown) => {
+      throw e instanceof TransitionError ? new Error(e.message) : e;
+    });
+    if (park?.kind === 'agent_question' && park.asker !== undefined) {
+      await community.bus(id).send({ type: 'HumanAnswer', from: 'harness', to: park.asker, payload: { answer: text } }).catch(() => undefined);
+    }
+    await settle(before, after);
+    await promote(after.project);
+    return jobs.read(id);
+  }
+
+  /** Stops a job. Agents the harness started through `claude` are signalled; a stub runs in the caller's process and is left alone. */
+  async function cancel(id: string): Promise<Job> {
+    const before = await jobs.read(id);
+    const { after } = await jobs.apply(id, { type: 'cancel' }).catch((e: unknown) => {
+      throw e instanceof TransitionError ? new Error(e.message) : e;
+    });
+    if (before.runner === 'claude') {
+      for (const a of before.agents.filter((x) => x.status === 'running' && x.pid !== undefined)) {
+        try {
+          process.kill(-(a.pid as number), 'SIGTERM');
+        } catch {
+          // already gone
+        }
+      }
+    }
+    await settle(before, after);
+    return after;
+  }
+
+  /**
+   * Removes the worktrees of jobs that ended more than `olderThanDays` ago. Branches and job directories stay.
+   * Without `apply` it only lists what it would remove.
+   */
+  async function prune(opts: { olderThanDays: number; apply: boolean }): Promise<{ job: string; worktrees: string[] }[]> {
+    const cutoff = now().getTime() - opts.olderThanDays * 86_400_000;
+    const found: { job: string; worktrees: string[] }[] = [];
+    for (const job of (await jobs.list()).jobs) {
+      if (!isTerminal(job.phase) || Date.parse(job.updatedAt) > cutoff) continue;
+      const present = (
+        await Promise.all(job.agents.map(async (a) => ((await readdir(a.worktree).then(() => true, () => false)) ? a.worktree : undefined)))
+      ).filter((w): w is string => w !== undefined);
+      if (present.length === 0) continue;
+      found.push({ job: job.id, worktrees: present });
+      if (opts.apply) {
+        for (const w of present) await removeWorktree(job.repo, w);
+        await jobs.note(job.id, `pruned ${present.length} worktree(s); branches kept`);
+      }
+    }
+    return found;
+  }
+
+  return { jobs, alerts, create, promote, advance, run, answer, cancel, prune, commit };
+}
+export type Harness = ReturnType<typeof openHarness>;
+
+/** What `mind job run` reports through its exit code. */
+export function exitCodeFor(job: Job): number {
+  if (job.phase !== 'need_human') return 0;
+  const kind = job.park?.kind;
+  return kind === 'no_verdict' ? 2 : kind === 'timeout' ? 4 : 3;
+}

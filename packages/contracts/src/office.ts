@@ -4,7 +4,7 @@ import type { ParseResult } from './answers.js';
 /** Who is in the office. A resident is a standing OpenClaw agent, a hire exists for one job, the watcher oversees the rest. */
 export const OFFICE_AGENT_KINDS = ['resident', 'hire', 'watcher'] as const;
 export const OFFICE_AGENT_STATUSES = ['working', 'idle', 'waiting-human', 'done'] as const;
-export const OFFICE_SOURCES = ['openclaw', 'demo'] as const;
+export const OFFICE_SOURCES = ['openclaw', 'demo', 'mind'] as const;
 
 const isoTime = z.iso.datetime({ offset: true });
 

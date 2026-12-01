@@ -1,0 +1,24 @@
+export * from './agent-specs.js';
+export * from './alerts.js';
+export * from './checks.js';
+export * from './files.js';
+export * from './git.js';
+export * from './harness.js';
+export * from './instructions.js';
+export * from './ledger.js';
+export * from './machine.js';
+export * from './runner.js';
+export * from './runners/claude.js';
+export * from './runners/stub.js';
+export * from './store.js';
+export * from './tiers.js';
+export * from './tools.js';
+export * from './watcher.js';
+export * from './worktrees.js';
+
+import { createClaudeRunner } from './runners/claude.js';
+import { createStubRunner } from './runners/stub.js';
+import type { RunnerRegistry } from './runner.js';
+
+/** The runners `mind job` chooses between. */
+export const defaultRunners = (): RunnerRegistry => ({ stub: createStubRunner(), claude: createClaudeRunner() });

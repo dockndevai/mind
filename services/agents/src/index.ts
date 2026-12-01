@@ -12,6 +12,7 @@ export * from './library.js';
 export * from './protocol.js';
 export * from './roster.js';
 export * from './skills.js';
+export { parse, updateJson, withLock } from './store.js';
 
 /** A library skill that keeps appearing in failed jobs, with the residents who have it equipped. */
 export interface FlaggedSkill extends Failing {

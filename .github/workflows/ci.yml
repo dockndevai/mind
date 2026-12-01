@@ -22,5 +22,7 @@ jobs:
       - run: pnpm check
       # The extension manifest is generated from the plugin code. Fail when it is stale or the SDK rejects it.
       - run: pnpm plugin:validate
+      # The job harness end to end with the stub runner: queueing, hiring, plan review, plan-first, the office.
+      - run: bash scripts/dry-run.sh
       # Installs, loads and removes every extension under extensions/ on a throwaway OpenClaw profile.
       - run: pnpm e2e

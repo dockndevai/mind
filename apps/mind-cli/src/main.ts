@@ -5,6 +5,8 @@ import { DEFAULT_OFFICE_PORT, runOffice } from './commands/office.js';
 import { runDecide, runDecisions } from './commands/decide.js';
 import { runDoctor } from './commands/doctor.js';
 import { runHire } from './commands/hire.js';
+import { runJob } from './commands/job.js';
+import { runWatch } from './commands/watch.js';
 import { runLearn, runLessons } from './commands/learn.js';
 import { runLedger } from './commands/ledger.js';
 import { runMoveIn, runMoveOut, runResidents } from './commands/residents.js';
@@ -23,7 +25,7 @@ const USAGE = `Usage:
   mind setup [--config <file>] [--profile <name>] [--yes]
   mind doctor [--profile <name>] [--home <dir>]
   mind uninstall [--purge] [--profile <name>] [--home <dir>]
-  mind office [--port 4600] [--demo] [--profile <name>] [--home <dir>]
+  mind office [--port 4600] [--demo] [--source openclaw|mind] [--no-openclaw] [--profile <name>] [--home <dir>]
   mind learn "<lesson>" [--home <dir>]
   mind lessons [--home <dir>]
   mind decide "<title>" --decision "<text>" --why "<rationale>" [--project <p>] [--home <dir>]
@@ -35,6 +37,8 @@ const USAGE = `Usage:
   mind skills [--home <dir>]
   mind skill propose|review|approve|accept|equip ...   (mind skill for details)
   mind hire --plan <plan.md> [--job <id>] [--home <dir>]   dry run
+  mind job new|advance|run|status|answer|cancel|prune ...   (mind job for details)
+  mind watch [--once] [--home <dir>]   sweep running jobs for stalls, dead agents and free queue slots
 
 --home defaults to $MIND_HOME, then ~/mind-home. --profile selects an OpenClaw profile.`;
 
@@ -81,6 +85,19 @@ async function main(argv: string[]): Promise<number> {
       notes: { type: 'string' },
       plan: { type: 'string' },
       job: { type: 'string' },
+      repo: { type: 'string' },
+      title: { type: 'string' },
+      type: { type: 'string' },
+      tags: { type: 'string' },
+      'plan-first': { type: 'boolean', default: false },
+      runner: { type: 'string' },
+      issue: { type: 'string' },
+      base: { type: 'string' },
+      'older-than': { type: 'string' },
+      apply: { type: 'boolean', default: false },
+      once: { type: 'boolean', default: false },
+      source: { type: 'string' },
+      'no-openclaw': { type: 'boolean', default: false },
       help: { type: 'boolean', default: false },
     },
   });
@@ -123,13 +140,31 @@ async function main(argv: string[]): Promise<number> {
     }
     case 'hire':
       return runHire({ home, plan: values.plan, job: values.job }, deps.print);
+    case 'job': {
+      const [action, ...args] = positionals;
+      return runJob(
+        { home, action, args, repo: values.repo, title: values.title, type: values.type, project: values.project, tags: values.tags, planFirst: values['plan-first'], runner: values.runner, issue: values.issue, base: values.base, olderThan: values['older-than'], apply: values.apply },
+        deps.print,
+      );
+    }
+    case 'watch': {
+      const stop = new AbortController();
+      process.once('SIGINT', () => stop.abort());
+      process.once('SIGTERM', () => stop.abort());
+      return runWatch({ home, once: values.once, signal: stop.signal }, deps.print);
+    }
     case 'office': {
       const port = values.port === undefined ? DEFAULT_OFFICE_PORT : Number(values.port);
       if (!Number.isInteger(port) || port < 0 || port > 65535) {
         console.error(`--port must be a number from 0 to 65535, got "${values.port}"`);
         return 2;
       }
-      const server = await runOffice({ port, demo: values.demo, profile: values.profile }, deps);
+      const source = values.source;
+      if (source !== undefined && source !== 'openclaw' && source !== 'mind') {
+        console.error(`--source must be openclaw or mind, got "${source}"`);
+        return 2;
+      }
+      const server = await runOffice({ port, demo: values.demo, profile: values.profile, home, noOpenclaw: values['no-openclaw'], ...(source === undefined ? {} : { source }) }, deps);
       const stop = (): void => void server.close().then(() => process.exit(0));
       process.once('SIGINT', stop);
       process.once('SIGTERM', stop);
