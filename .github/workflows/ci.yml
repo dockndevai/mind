@@ -5,20 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+# One job: macOS runners queue for a long time, so the checks and the install test share a runner.
 jobs:
-  check:
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm check
-
-  e2e-install:
+  check-and-install:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,5 +19,5 @@ jobs:
       # Pinned to the version in packages/contracts. Raise it together with TESTED_OPENCLAW_VERSION.
       - run: npm install -g openclaw@2026.11.13
       - run: pnpm install --frozen-lockfile
-      - run: pnpm build
+      - run: pnpm check
       - run: pnpm e2e
