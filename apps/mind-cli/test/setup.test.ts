@@ -1,0 +1,252 @@
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { parseSetupAnswers } from '@openclaw-mind/contracts';
+import { runDoctor } from '../src/commands/doctor.js';
+import { runSetup } from '../src/commands/setup.js';
+import { runUninstall } from '../src/commands/uninstall.js';
+import { buildPlan } from '../src/plan.js';
+import { renderTemplate } from '../src/steps/persona-workspace.js';
+import { templatesDir } from '../src/paths.js';
+import { readdir } from 'node:fs/promises';
+import { answersFor, makeHarness } from './harness.js';
+import { FakeOpenClaw } from './fake-openclaw.js';
+
+async function writeAnswers(home: string, extra: Record<string, unknown> = {}): Promise<string> {
+  await mkdir(join(home, '..'), { recursive: true });
+  const file = join(home, '..', 'answers.json');
+  await writeFile(file, JSON.stringify(answersFor(home, extra)));
+  return file;
+}
+
+const setup = (config: string) => ({ config, profile: undefined, yes: false });
+const exists = (p: string) => stat(p).then(() => true, () => false);
+
+describe('setup', () => {
+  it('registers the persona, writes its workspace and config, and leaves other agents alone', async () => {
+    const h = await makeHarness();
+    const code = await runSetup(setup(await writeAnswers(h.home)), h.deps);
+
+    expect(code).toBe(0);
+    const agent = h.fake.agents.get('jarvis');
+    expect(agent).toMatchObject({ name: 'Jarvis', workspace: join(h.home, 'agents', 'jarvis') });
+    expect(h.fake.agents.get('main')).toEqual({ id: 'main', name: undefined, workspace: '/fake/main' });
+    for (const f of ['AGENTS.md', 'SOUL.md', 'IDENTITY.md', 'USER.md', 'MEMORY.md']) {
+      expect(await exists(join(h.home, 'agents', 'jarvis', f))).toBe(true);
+    }
+    expect(await readFile(join(h.home, 'agents', 'jarvis', 'SOUL.md'), 'utf8')).toContain('Jarvis');
+    expect(await readFile(join(h.home, 'agents', 'jarvis', 'IDENTITY.md'), 'utf8')).toContain('chief of staff for engineering');
+    expect(await exists(join(h.home, 'projects'))).toBe(true);
+    expect(await exists(join(h.home, 'state'))).toBe(true);
+    expect(h.fake.exec.get('jarvis')).toEqual({ security: 'allowlist', ask: 'on-miss' });
+    expect(h.fake.allow.get('jarvis')?.has('/usr/bin/git')).toBe(true);
+    expect(h.fake.allow.has('main')).toBe(false);
+
+    const config = JSON.parse(await readFile(join(h.home, 'mind.config.json'), 'utf8'));
+    expect(config.applied).toEqual(['mind-home', 'persona-workspace', 'openclaw-agent', 'exec-allowlist', 'mind-config']);
+  });
+
+  it('applies nothing on a second run and keeps a file the user edited', async () => {
+    const h = await makeHarness();
+    const file = await writeAnswers(h.home);
+    await runSetup(setup(file), h.deps);
+    const soul = join(h.home, 'agents', 'jarvis', 'SOUL.md');
+    await writeFile(soul, 'my own soul');
+    h.fake.mutations.length = 0;
+    const configBefore = await readFile(join(h.home, 'mind.config.json'), 'utf8');
+    h.out.length = 0;
+
+    expect(await runSetup(setup(file), h.deps)).toBe(0);
+
+    expect(h.fake.mutations).toEqual([]);
+    expect(await readFile(soul, 'utf8')).toBe('my own soul');
+    expect(await readFile(join(h.home, 'mind.config.json'), 'utf8')).toBe(configBefore);
+    expect(h.out.join('\n')).not.toContain('applied');
+  });
+
+  it('repairs a partial install by applying only what is missing', async () => {
+    const h = await makeHarness();
+    const file = await writeAnswers(h.home);
+    await runSetup(setup(file), h.deps);
+    h.fake.allow.get('jarvis')?.delete('/usr/bin/git');
+    h.fake.mutations.length = 0;
+
+    expect(await runSetup(setup(file), h.deps)).toBe(0);
+    expect(h.fake.mutations.filter((m) => !m.startsWith('setAgentExec'))).toEqual(['allowCommand jarvis']);
+  });
+
+  it('refuses to take over an OpenClaw agent it did not create', async () => {
+    const h = await makeHarness();
+    h.fake.agents.set('jarvis', { id: 'jarvis', name: 'Jarvis', workspace: '/somewhere/else' });
+    const code = await runSetup(setup(await writeAnswers(h.home)), h.deps);
+
+    expect(code).toBe(1);
+    expect(h.out.join('\n')).toContain('did not create');
+    expect(h.fake.mutations).toEqual([]);
+    expect(h.fake.allow.has('jarvis')).toBe(false);
+  });
+
+  it('stops before asking or changing anything when OpenClaw is older than the minimum', async () => {
+    const h = await makeHarness({ fake: new FakeOpenClaw('2026.11.12') });
+    const code = await runSetup({ config: undefined, profile: undefined, yes: false }, h.deps);
+
+    expect(code).toBe(1);
+    expect(h.promptCalls).toEqual([]);
+    expect(h.fake.mutations).toEqual([]);
+    expect(h.out.join('\n')).toMatch(/older than the minimum 2026\.11\.13[\s\S]*npm install -g openclaw@latest/);
+  });
+
+  it('honours the test-only minimum override', async () => {
+    const h = await makeHarness({ env: { MIND_TEST_MIN_OPENCLAW_VERSION: '2099.1.1' } });
+    expect(await runSetup(setup(await writeAnswers(h.home)), h.deps)).toBe(1);
+    expect(h.out.join('\n')).toContain('older than the minimum 2099.1.1');
+    expect(h.fake.mutations).toEqual([]);
+  });
+
+  it('stops with the install command when OpenClaw is missing', async () => {
+    const h = await makeHarness({ fake: new FakeOpenClaw(null) });
+    expect(await runSetup(setup(await writeAnswers(h.home)), h.deps)).toBe(1);
+    expect(h.out.join('\n')).toContain('npm install -g openclaw@latest');
+  });
+
+  it('rejects answers that contain a token', async () => {
+    const h = await makeHarness();
+    const file = await writeAnswers(h.home, { telegramToken: '123456:SECRET' });
+    expect(await runSetup(setup(file), h.deps)).toBe(2);
+    expect(h.out.join('\n')).not.toContain('SECRET');
+    expect(h.fake.mutations).toEqual([]);
+  });
+});
+
+describe('telegram', () => {
+  it('reports it needs a token, finishes the other steps, and exits non-zero', async () => {
+    const h = await makeHarness();
+    const code = await runSetup(setup(await writeAnswers(h.home, { channel: 'telegram' })), h.deps);
+
+    expect(code).toBe(1);
+    expect(h.fake.agents.has('jarvis')).toBe(true);
+    expect(h.fake.telegramAccounts.size).toBe(0);
+    expect(h.out.join('\n')).toMatch(/needs a bot token[\s\S]*MIND_TELEGRAM_TOKEN/);
+  });
+
+  it('hands the token from the environment to OpenClaw and never stores or prints it', async () => {
+    const token = '987654:ENV-TOKEN-VALUE';
+    const h = await makeHarness({ env: { MIND_TELEGRAM_TOKEN: token } });
+    const code = await runSetup(setup(await writeAnswers(h.home, { channel: 'telegram' })), h.deps);
+
+    expect(code).toBe(0);
+    expect(h.fake.tokens).toEqual([token]);
+    expect(h.fake.bound).toEqual([{ agentId: 'jarvis', channel: 'telegram', accountId: 'jarvis' }]);
+    expect(h.out.join('\n')).not.toContain(token);
+    expect(await readFile(join(h.home, 'mind.config.json'), 'utf8')).not.toContain(token);
+
+    h.fake.mutations.length = 0;
+    expect(await runSetup(setup(await writeAnswers(h.home, { channel: 'telegram' })), h.deps)).toBe(0);
+    expect(h.fake.mutations).toEqual([]);
+  });
+});
+
+describe('plan', () => {
+  const machine = {
+    node: { kind: 'ok', version: 'v24.23.0' },
+    openclaw: { kind: 'ok', version: '2026.11.13' },
+    claudeCode: { kind: 'logged-in' },
+    gateway: { kind: 'stopped' },
+  } as const;
+  const parse = (extra: Record<string, unknown> = {}) => {
+    const r = parseSetupAnswers(answersFor('/tmp/mh', extra));
+    if (!r.ok) throw new Error(r.errors.join());
+    return r.value;
+  };
+  const ids = (p: ReturnType<typeof buildPlan>) => (p.kind === 'ready' ? p.steps.map((s) => s.id) : p.blockers.map((b) => b.message));
+
+  it('orders the steps and includes Telegram only when asked for', () => {
+    expect(ids(buildPlan(machine, { kind: 'absent' }, parse()))).toEqual([
+      'mind-home', 'persona-workspace', 'openclaw-agent', 'exec-allowlist', 'mind-config',
+    ]);
+    expect(ids(buildPlan(machine, { kind: 'absent' }, parse({ channel: 'telegram' })))).toContain('telegram-channel');
+  });
+
+  it('builds the same plan from the same answers however they arrive', () => {
+    const fromFile = parse();
+    const fromPrompts = parse({ persona: { name: 'Jarvis', role: 'chief of staff for engineering' } });
+    expect(ids(buildPlan(machine, { kind: 'absent' }, fromFile))).toEqual(ids(buildPlan(machine, { kind: 'absent' }, fromPrompts)));
+  });
+
+  it('blocks on a missing or old OpenClaw, an unsupported Node, and a home owned by another persona', () => {
+    const blocked = (m: object, h: object = { kind: 'absent' }) => buildPlan({ ...machine, ...m } as never, h as never, parse());
+    expect(blocked({ openclaw: { kind: 'missing' } }).kind).toBe('blocked');
+    expect(blocked({ openclaw: { kind: 'too-old', version: '2026.1.1', minimum: '2026.11.13' } }).kind).toBe('blocked');
+    expect(blocked({ node: { kind: 'unsupported', version: 'v22.0.0' } }).kind).toBe('blocked');
+    expect(blocked({}, { kind: 'configured', personaId: 'someone-else' }).kind).toBe('blocked');
+    expect(blocked({}, { kind: 'configured', personaId: 'jarvis' }).kind).toBe('ready');
+  });
+});
+
+describe('doctor', () => {
+  it('passes after setup, applies nothing, and fails on the one broken check', async () => {
+    const h = await makeHarness();
+    await runSetup(setup(await writeAnswers(h.home)), h.deps);
+    h.fake.mutations.length = 0;
+    h.out.length = 0;
+
+    expect(await runDoctor({ home: h.home, profile: undefined }, h.deps)).toBe(0);
+    expect(h.fake.mutations).toEqual([]);
+
+    h.fake.allow.get('jarvis')?.delete('/usr/bin/git');
+    h.out.length = 0;
+    expect(await runDoctor({ home: h.home, profile: undefined }, h.deps)).toBe(1);
+    const failures = h.out.filter((l) => l.startsWith('FAIL'));
+    expect(failures).toEqual(['FAIL  Command allowlist for the persona']);
+    expect(h.out.join('\n')).toContain('mind setup');
+  });
+
+  it('fails when there is no config', async () => {
+    const h = await makeHarness();
+    expect(await runDoctor({ home: h.home, profile: undefined }, h.deps)).toBe(1);
+  });
+});
+
+describe('uninstall', () => {
+  it('removes the agent and its allowlist, keeps MIND home and the workspace, and leaves other agents', async () => {
+    const h = await makeHarness({ env: { MIND_TELEGRAM_TOKEN: '1:t' } });
+    await runSetup(setup(await writeAnswers(h.home, { channel: 'telegram' })), h.deps);
+    h.fake.allow.set('main', new Set(['/usr/bin/uname']));
+
+    expect(await runUninstall({ home: h.home, profile: undefined, purge: false }, h.deps)).toBe(0);
+
+    expect(h.fake.agents.has('jarvis')).toBe(false);
+    expect(h.fake.agents.has('main')).toBe(true);
+    expect([...(h.fake.allow.get('main') ?? [])]).toEqual(['/usr/bin/uname']);
+    expect(h.fake.bound).toEqual([]);
+    expect(h.fake.telegramAccounts.size).toBe(0);
+    expect(await exists(join(h.home, 'agents', 'jarvis', 'SOUL.md'))).toBe(true);
+    expect(await exists(join(h.home, 'agents', 'jarvis.mind-keep'))).toBe(false);
+    expect(JSON.parse(await readFile(join(h.home, 'mind.config.json'), 'utf8')).applied).toEqual(['mind-home', 'persona-workspace', 'mind-config']);
+
+    h.fake.mutations.length = 0;
+    expect(await runUninstall({ home: h.home, profile: undefined, purge: false }, h.deps)).toBe(0);
+    expect(h.fake.mutations).toEqual([]);
+  });
+
+  it('deletes MIND home only with --purge', async () => {
+    const h = await makeHarness();
+    await runSetup(setup(await writeAnswers(h.home)), h.deps);
+    expect(await runUninstall({ home: h.home, profile: undefined, purge: true }, h.deps)).toBe(0);
+    expect(await exists(h.home)).toBe(false);
+  });
+});
+
+describe('templates', () => {
+  it('hardcode no persona name and use only known placeholders', async () => {
+    for (const f of await readdir(templatesDir)) {
+      const text = await readFile(join(templatesDir, f), 'utf8');
+      expect(text, f).not.toMatch(/banner|jarvis|vision|friday/i);
+      expect(() => renderTemplate(text, { id: 'x' as never, name: 'X', role: 'y' })).not.toThrow();
+    }
+  });
+
+  it('rejects an unknown placeholder', () => {
+    expect(() => renderTemplate('hi {{persona.mood}}', { id: 'x' as never, name: 'X', role: 'y' })).toThrow(/placeholder/);
+  });
+});

@@ -1,0 +1,22 @@
+{
+  "comment": "Starter allowlist for the persona agent (ADR-0007). OpenClaw matches the resolved binary path, not arguments, so a pattern allows every use of that program. Keep this to programs whose routine use is safe and let everything else ask.",
+  "patterns": [
+    "/bin/ls",
+    "/bin/cat",
+    "/bin/pwd",
+    "/bin/echo",
+    "/bin/date",
+    "/usr/bin/head",
+    "/usr/bin/tail",
+    "/usr/bin/wc",
+    "/usr/bin/grep",
+    "/usr/bin/find",
+    "/usr/bin/which",
+    "/usr/bin/git",
+    "/opt/homebrew/bin/git",
+    "/opt/homebrew/bin/rg",
+    "/opt/homebrew/bin/node",
+    "/opt/homebrew/bin/npm",
+    "/opt/homebrew/bin/pnpm"
+  ]
+}
