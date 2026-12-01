@@ -7,6 +7,7 @@ import { runDoctor } from '../src/commands/doctor.js';
 import { runSetup } from '../src/commands/setup.js';
 import { runUninstall } from '../src/commands/uninstall.js';
 import { MIND_EXTENSIONS, expectedVersion, type MindExtension } from '../src/extensions.js';
+import { templatesDir } from '../src/paths.js';
 import { answersFor, makeHarness, type Harness } from './harness.js';
 
 const setup = (config: string) => ({ config, profile: undefined, yes: false });
@@ -61,6 +62,17 @@ describe('the extension registry', () => {
     const config = Object.keys(ext.configFor(parsedAnswers())).sort();
     expect(config).toEqual(Object.keys(manifest.configSchema.properties).sort());
     expect(manifest.configSchema.required.sort()).toEqual(config);
+  });
+});
+
+describe('the persona workspace template', () => {
+  it('tells the persona about every tool the extensions register, and names no persona', async () => {
+    const template = await readFile(join(templatesDir, 'AGENTS.md'), 'utf8');
+    for (const ext of MIND_EXTENSIONS) {
+      const manifest = JSON.parse(await readFile(join(ext.path, 'openclaw.plugin.json'), 'utf8')) as { contracts: { tools: string[] } };
+      for (const tool of manifest.contracts.tools) expect(template, `${tool} is missing from templates/workspace/AGENTS.md`).toContain(`\`${tool}\``);
+    }
+    expect(template).not.toMatch(/banner/i);
   });
 });
 
