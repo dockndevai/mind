@@ -1,0 +1,45 @@
+- generic [active] [ref=f2e1]:
+  - banner [ref=f2e2]:
+    - heading "MIND Office" [level=1] [ref=f2e5]
+    - paragraph [ref=f2e6]: Demo, scripted simulation
+    - generic "Agent counts" [ref=f2e7]:
+      - generic [ref=f2e8]:
+        - term [ref=f2e9]: Working
+        - definition [ref=f2e10]: "2"
+      - generic [ref=f2e11]:
+        - term [ref=f2e12]: Waiting on you
+        - definition [ref=f2e13]: "1"
+      - generic [ref=f2e14]:
+        - term [ref=f2e15]: Idle
+        - definition [ref=f2e16]: "1"
+    - paragraph [ref=f2e17]: Connected
+  - main [ref=f2e18]:
+    - region "The office" [ref=f2e19]:
+      - 'img "Office with 4 agents: 2 working, 1 waiting on you, 1 idle." [ref=f2e95] [cursor=pointer]'
+    - complementary "People in the office" [ref=f2e21]:
+      - heading "People" [level=2] [ref=f2e22]
+      - list [ref=f2e23]:
+        - listitem [ref=f2e96]:
+          - button "Otto Needs you Migrate the schema now or after release?" [ref=f2e97] [cursor=pointer]:
+            - generic [ref=f2e98]:
+              - generic [ref=f2e100]: Otto
+              - generic [ref=f2e101]: Needs you
+            - generic [ref=f2e102]: Migrate the schema now or after release?
+        - listitem [ref=f2e103]:
+          - button "Docs Scribe Working Updating the CLI reference" [ref=f2e104] [cursor=pointer]:
+            - generic [ref=f2e105]:
+              - generic [ref=f2e107]: Docs Scribe
+              - generic [ref=f2e108]: Working
+            - generic [ref=f2e109]: Updating the CLI reference
+        - listitem [ref=f2e110]:
+          - button "E2E Scout Working Running the e2e suite, 14 of 32" [ref=f2e111] [cursor=pointer]:
+            - generic [ref=f2e112]:
+              - generic [ref=f2e114]: E2E Scout
+              - generic [ref=f2e115]: Working
+            - generic [ref=f2e116]: Running the e2e suite, 14 of 32
+        - listitem [ref=f2e117]:
+          - button "Argus Idle All phases moving, nothing stuck" [ref=f2e118] [cursor=pointer]:
+            - generic [ref=f2e119]:
+              - generic [ref=f2e121]: Argus
+              - generic [ref=f2e122]: Idle
+            - generic [ref=f2e123]: All phases moving, nothing stuck

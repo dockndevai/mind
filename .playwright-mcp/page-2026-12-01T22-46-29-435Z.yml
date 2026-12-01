@@ -1,0 +1,45 @@
+- generic [active] [ref=e1]:
+  - banner [ref=e2]:
+    - heading "MIND Office" [level=1] [ref=e5]
+    - paragraph [ref=e6]: Demo, scripted simulation
+    - generic "Agent counts" [ref=e7]:
+      - generic [ref=e8]:
+        - term [ref=e9]: Working
+        - definition [ref=e10]: "3"
+      - generic [ref=e11]:
+        - term [ref=e12]: Waiting on you
+        - definition [ref=e13]: "0"
+      - generic [ref=e14]:
+        - term [ref=e15]: Idle
+        - definition [ref=e16]: "1"
+    - paragraph [ref=e17]: Connected
+  - main [ref=e18]:
+    - region "The office" [ref=e19]:
+      - 'img "Office with 4 agents: 3 working, 0 waiting on you, 1 idle." [ref=e20] [cursor=pointer]'
+    - complementary "People in the office" [ref=e21]:
+      - heading "People" [level=2] [ref=e22]
+      - list [ref=e23]:
+        - listitem [ref=e24]:
+          - button "Argus Working Sweeping job phases" [ref=e25] [cursor=pointer]:
+            - generic [ref=e26]:
+              - generic [ref=e28]: Argus
+              - generic [ref=e29]: Working
+            - generic [ref=e30]: Sweeping job phases
+        - listitem [ref=e31]:
+          - button "E2E Scout Working Triaging 2 flaky tests" [ref=e32] [cursor=pointer]:
+            - generic [ref=e33]:
+              - generic [ref=e35]: E2E Scout
+              - generic [ref=e36]: Working
+            - generic [ref=e37]: Triaging 2 flaky tests
+        - listitem [ref=e38]:
+          - button "Otto Working Applying your decision, migrating schema" [ref=e39] [cursor=pointer]:
+            - generic [ref=e40]:
+              - generic [ref=e42]: Otto
+              - generic [ref=e43]: Working
+            - generic [ref=e44]: Applying your decision, migrating schema
+        - listitem [ref=e45]:
+          - button "Docs Scribe Idle Waiting for the merge" [ref=e46] [cursor=pointer]:
+            - generic [ref=e47]:
+              - generic [ref=e49]: Docs Scribe
+              - generic [ref=e50]: Idle
+            - generic [ref=e51]: Waiting for the merge

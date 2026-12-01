@@ -39,6 +39,14 @@ describe('whatsapp channel', () => {
     expect((await readConfig(h)).restore).toEqual({});
   });
 
+  it('removes a wildcard route held by another agent', async () => {
+    const h = await makeHarness();
+    h.fake.chat.set('whatsapp', ['default']);
+    h.fake.bound.push({ agentId: 'main', channel: 'whatsapp', accountId: '*' });
+    expect(await runSetup(setup(await writeAnswers(h.home, { channel: 'whatsapp' })), h.deps)).toBe(0);
+    expect(h.fake.bound).toEqual([{ agentId: 'jarvis', channel: 'whatsapp', accountId: 'default' }]);
+  });
+
   it('is blocked with the link command when WhatsApp is not linked', async () => {
     const h = await makeHarness();
     expect(await runSetup(setup(await writeAnswers(h.home, { channel: 'whatsapp' })), h.deps)).toBe(1);

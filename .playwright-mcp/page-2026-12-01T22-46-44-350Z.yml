@@ -1,0 +1,39 @@
+- generic [active] [ref=f1e1]:
+  - banner [ref=f1e2]:
+    - heading "MIND Office" [level=1] [ref=f1e5]
+    - paragraph [ref=f1e6]: Demo, scripted simulation
+    - generic "Agent counts" [ref=f1e7]:
+      - generic [ref=f1e8]:
+        - term [ref=f1e9]: Working
+        - definition [ref=f1e10]: "3"
+      - generic [ref=f1e11]:
+        - term [ref=f1e12]: Waiting on you
+        - definition [ref=f1e13]: "0"
+      - generic [ref=f1e14]:
+        - term [ref=f1e15]: Idle
+        - definition [ref=f1e16]: "0"
+    - paragraph [ref=f1e17]: Connected
+  - main [ref=f1e18]:
+    - region "The office" [ref=f1e19]:
+      - 'img "Office with 3 agents: 3 working, 0 waiting on you, 0 idle." [ref=f1e81] [cursor=pointer]'
+    - complementary "People in the office" [ref=f1e21]:
+      - heading "People" [level=2] [ref=f1e22]
+      - list [ref=f1e23]:
+        - listitem [ref=f1e82]:
+          - button "Argus Working Sweeping job phases" [ref=f1e83] [cursor=pointer]:
+            - generic [ref=f1e84]:
+              - generic [ref=f1e86]: Argus
+              - generic [ref=f1e87]: Working
+            - generic [ref=f1e88]: Sweeping job phases
+        - listitem [ref=f1e89]:
+          - button "Juno Working Reviewing the diff" [ref=f1e90] [cursor=pointer]:
+            - generic [ref=f1e91]:
+              - generic [ref=f1e93]: Juno
+              - generic [ref=f1e94]: Working
+            - generic [ref=f1e95]: Reviewing the diff
+        - listitem [ref=f1e96]:
+          - button "Otto Working Applying your decision, migrating schema" [ref=f1e97] [cursor=pointer]:
+            - generic [ref=f1e98]:
+              - generic [ref=f1e100]: Otto
+              - generic [ref=f1e101]: Working
+            - generic [ref=f1e102]: Applying your decision, migrating schema

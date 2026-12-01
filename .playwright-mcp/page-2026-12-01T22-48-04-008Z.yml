@@ -1,0 +1,51 @@
+- generic [active] [ref=f2e1]:
+  - banner [ref=f2e2]:
+    - heading "MIND Office" [level=1] [ref=f2e5]
+    - paragraph [ref=f2e6]: Demo, scripted simulation
+    - generic "Agent counts" [ref=f2e7]:
+      - generic [ref=f2e8]:
+        - term [ref=f2e9]: Working
+        - definition [ref=f2e10]: "3"
+      - generic [ref=f2e11]:
+        - term [ref=f2e12]: Waiting on you
+        - definition [ref=f2e13]: "0"
+      - generic [ref=f2e14]:
+        - term [ref=f2e15]: Idle
+        - definition [ref=f2e16]: "2"
+    - paragraph [ref=f2e17]: Connected
+  - main [ref=f2e18]:
+    - region "The office" [ref=f2e19]:
+      - 'img "Office with 5 agents: 3 working, 0 waiting on you, 2 idle." [ref=f2e20] [cursor=pointer]'
+    - complementary "People in the office" [ref=f2e21]:
+      - heading "People" [level=2] [ref=f2e22]
+      - list [ref=f2e23]:
+        - listitem [ref=f2e24]:
+          - button "Docs Scribe Working Updating the CLI reference" [ref=f2e25] [cursor=pointer]:
+            - generic [ref=f2e26]:
+              - generic [ref=f2e28]: Docs Scribe
+              - generic [ref=f2e29]: Working
+            - generic [ref=f2e30]: Updating the CLI reference
+        - listitem [ref=f2e31]:
+          - button "E2E Scout Working Writing Playwright checks for export" [ref=f2e32] [cursor=pointer]:
+            - generic [ref=f2e33]:
+              - generic [ref=f2e35]: E2E Scout
+              - generic [ref=f2e36]: Working
+            - generic [ref=f2e37]: Writing Playwright checks for export
+        - listitem [ref=f2e38]:
+          - button "Otto Working Refactoring the job store" [ref=f2e39] [cursor=pointer]:
+            - generic [ref=f2e40]:
+              - generic [ref=f2e42]: Otto
+              - generic [ref=f2e43]: Working
+            - generic [ref=f2e44]: Refactoring the job store
+        - listitem [ref=f2e45]:
+          - button "Argus Idle All phases moving, nothing stuck" [ref=f2e46] [cursor=pointer]:
+            - generic [ref=f2e47]:
+              - generic [ref=f2e49]: Argus
+              - generic [ref=f2e50]: Idle
+            - generic [ref=f2e51]: All phases moving, nothing stuck
+        - listitem [ref=f2e52]:
+          - button "Maren Idle Plan handed to the harness" [ref=f2e53] [cursor=pointer]:
+            - generic [ref=f2e54]:
+              - generic [ref=f2e56]: Maren
+              - generic [ref=f2e57]: Idle
+            - generic [ref=f2e58]: Plan handed to the harness
