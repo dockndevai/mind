@@ -58,15 +58,16 @@ export function claudeArgs(run: AgentRun, real: { worktree: string; jobDir: stri
 
 /** The cost and error flag on the final `result` line of a stream-json log. */
 export function readResultLine(log: string): { costUsd?: number; isError: boolean } | undefined {
-  const lines = log.split('\n').filter((l) => l.startsWith('{"type":"result"'));
-  const last = lines.at(-1);
-  if (last === undefined) return undefined;
-  try {
-    const r = JSON.parse(last) as { total_cost_usd?: unknown; is_error?: unknown };
-    return { ...(typeof r.total_cost_usd === 'number' ? { costUsd: r.total_cost_usd } : {}), isError: r.is_error === true };
-  } catch {
-    return undefined;
+  for (const line of log.split('\n').reverse()) {
+    if (!line.startsWith('{') || !line.includes('"type":"result"')) continue;
+    try {
+      const r = JSON.parse(line) as { type?: unknown; total_cost_usd?: unknown; is_error?: unknown };
+      if (r.type === 'result') return { ...(typeof r.total_cost_usd === 'number' ? { costUsd: r.total_cost_usd } : {}), isError: r.is_error === true };
+    } catch {
+      // not a JSON line
+    }
   }
+  return undefined;
 }
 
 /**

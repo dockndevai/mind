@@ -97,7 +97,7 @@ const VERDICTS: Partial<Record<AgentPhase, Record<Verdict, Outcome>>> = {
   review: {
     pass: (job, event) => moved(job, event, 'done', { feedback: undefined }),
     fail: (job, event) => park(job, event, 'review_blocked', event.critique ?? 'the reviewer failed the change'),
-    'need-human': (job, event) => park(job, event, 'review_blocked', event.critique ?? 'the reviewer wants a person to decide'),
+    'need-human': (job, event) => park(job, event, 'review_question', event.critique ?? 'the reviewer wants a person to decide'),
   },
 };
 

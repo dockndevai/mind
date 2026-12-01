@@ -132,10 +132,10 @@ describe('plan review verdicts', () => {
 });
 
 describe('review verdicts', () => {
-  it('pass ends the job; fail and need-human park it', () => {
+  it('pass ends the job; fail parks it as blocked and need-human as a question', () => {
     expect(ok(job({ phase: 'review' }), { type: 'verdict', verdict: 'pass' }).phase).toBe('done');
     expect(ok(job({ phase: 'review' }), { type: 'verdict', verdict: 'fail', critique: 'bug' })).toMatchObject({ phase: 'need_human', park: { kind: 'review_blocked', reason: 'bug' } });
-    expect(ok(job({ phase: 'review' }), { type: 'verdict', verdict: 'need-human' }).park?.kind).toBe('review_blocked');
+    expect(ok(job({ phase: 'review' }), { type: 'verdict', verdict: 'need-human' }).park?.kind).toBe('review_question');
   });
   it('is refused in a phase with no verdict', () => {
     expect(refused(job({ phase: 'build' }), { type: 'verdict', verdict: 'pass' })).toMatch(/takes no verdict/);
@@ -175,7 +175,7 @@ describe('human answers', () => {
     expect(ok(parked('verdict_need_human', 'plan_review'), { type: 'human_answer', answer: 'use postgres' })).toMatchObject({ resumeAt: 'plan', feedback: 'use postgres' });
   });
   it('retries the phase that was parked, whatever the answer says', () => {
-    for (const kind of ['missing_outputs', 'no_verdict', 'agent_failed', 'timeout', 'agent_question']) {
+    for (const kind of ['missing_outputs', 'no_verdict', 'agent_failed', 'timeout', 'agent_question', 'review_question']) {
       expect(ok(parked(kind, 'build'), { type: 'human_answer', answer: 'approve' })).toMatchObject({ phase: 'queued', resumeAt: 'build', feedback: 'approve' });
     }
   });

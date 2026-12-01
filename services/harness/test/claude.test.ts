@@ -56,6 +56,7 @@ describe('claude arguments', () => {
   it('reads cost and error from the final result line', () => {
     expect(readResultLine('{"type":"system"}\n{"type":"result","is_error":false,"total_cost_usd":0.42}\n')).toEqual({ costUsd: 0.42, isError: false });
     expect(readResultLine('{"type":"result","is_error":true}\n')).toEqual({ isError: true });
+    expect(readResultLine('{"duration_ms":5,"total_cost_usd":0.1,"is_error":false,"type":"result"}\n')).toEqual({ costUsd: 0.1, isError: false });
     expect(readResultLine('nothing')).toBeUndefined();
   });
 });

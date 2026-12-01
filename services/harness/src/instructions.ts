@@ -84,10 +84,17 @@ export function renderJobContext(input: JobContextInput): string {
     `Repository: ${job.repo}, base commit ${job.baseRef}.`,
     `Your working directory is your own git worktree: ${input.worktree}, on branch ${input.branch}. Work there.`,
     `The job directory is ${input.jobDir}. Deliverables and messages live there.`,
+    'Run shell commands one at a time, each on its own. A command line that chains several with ; or && or adds echo or redirects is refused as a whole when any part of it is not allowed, and you will not see its output.',
     '',
     ...deliverableLines(input),
   ];
-  if (input.builderBranch !== undefined) lines.push('', `The change under review is on branch ${input.builderBranch}. See it with: git diff ${job.baseRef}...${input.builderBranch}`);
+  if (input.builderBranch !== undefined) {
+    lines.push(
+      '',
+      `The change is on branch ${input.builderBranch}. Your worktree already starts from its latest commit, so the code is in front of you: run the test commands there directly. Do not check out or switch branches.`,
+      `See the change with: git diff ${job.baseRef}...${input.builderBranch}`,
+    );
+  }
   if (job.feedback !== undefined && job.feedback.trim() !== '') lines.push('', 'Feedback to address:', '', cap(job.feedback.trim(), 4000));
   if (input.notes !== undefined && input.notes.length > 0) lines.push('', ...input.notes);
   if (input.planText !== undefined) lines.push('', `## The plan (${join(input.jobDir, 'plan.md')})`, '', cap(input.planText.trim(), PLAN_CAP));

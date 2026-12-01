@@ -80,6 +80,7 @@ export const PARK_KINDS = {
   plan_hold: { retry: false, approveTo: 'build', otherwise: 'plan' },
   rounds_exhausted: { retry: false, approveTo: 'build', otherwise: 'plan' },
   verdict_need_human: { retry: false, approveTo: 'build', otherwise: 'plan' },
+  review_question: { retry: true },
   review_blocked: { retry: false, approveTo: 'done', otherwise: 'build' },
 } as const satisfies Record<string, ParkRule>;
 export type ParkKind = keyof typeof PARK_KINDS;

@@ -101,10 +101,11 @@ mind/
 ├── packages/
 │   └── contracts/          shared types and schemas
 ├── extensions/             OpenClaw plugins (from M1)
-├── services/               orchestration, policy, memory, execution (from M2)
+├── services/               memory, agents, harness; policy comes later (from M2)
 ├── skills/                 specialist role definitions (from M3)
 ├── templates/
-│   └── workspace/          persona workspace files rendered by setup
+│   ├── workspace/          persona workspace files rendered by setup
+│   └── roles/              the role templates job agents start from (M4)
 └── docs/
     └── adr/
 ```
@@ -132,8 +133,11 @@ MIND home is laid out by purpose:
 │   ├── <resident-id>/      PERSONA.md and workspace/ of a resident (M3)
 │   └── .archive/           residents who moved out, kept whole
 ├── skills/                 the skill library: <name>/SKILL.md and index.json (M3)
-├── projects/               registered projects and task worktrees (from M3)
-└── state/                  task database, logs, artifacts (from M2)
+├── tiers.json              which model each tier runs (M4)
+├── harness.json            time limit, budget per agent, watcher thresholds (M4)
+├── projects/
+│   └── <project>/          project.json (maxActiveJobs) and worktrees/<job>/<agent>/ (M4)
+└── state/                  ledger, lessons, decisions, roster, jobs/<id>/, watcher/ (from M2)
 ```
 
 ## Installation
@@ -251,6 +255,12 @@ The detecting half is a scheduled sweep in the harness. It is code, so it cannot
 
 Each alert fires once per job and kind, and clears when the job ends.
 
+The detecting half lives in `services/harness` as `openWatcher(...).sweep()`, run by `mind watch [--once]`. `detect` is a pure function of what the sweep observed (jobs, whether each running agent's pid answers, the age of its log) and the clock. The adapter around it marks lost agents through the harness, raises alerts, promotes queued jobs and writes `state/watcher/last-report.txt`. Thresholds are in `harness.json` under `watcher`. Differences from the table above:
+
+- A phase stall is measured from entering the phase and only for phases an agent works in. A job parked for the user or waiting in the queue is not stalled. The 90-minute escalation raises its own alert after the 30-minute warning.
+- "Agent process gone" needs the pid to be dead and the agent's log to have been quiet for the grace period, so an agent that exited a moment before the harness recorded it is not flagged. The sweep marks it lost and parks the job, because a dead agent would otherwise hold the project's slot.
+- Alerts are append-only lines in `state/watcher/alerts.jsonl`, `raised` or `cleared`. One alert is active per job and kind. Stalls and failing roles clear when the condition ends. Everything else clears when the job ends, which the harness also does the moment a job reaches an end state.
+
 The speaking half is an agent. It turns findings into a short message for the user, answers "what is everyone doing", and suggests what to do about a stuck job. It can ask the harness to pause or cancel. It cannot change job state itself.
 
 ## Jobs and phases
@@ -336,7 +346,52 @@ Each project runs one job at a time by default. Further jobs wait in a queue. Th
 
 ### Job files
 
-A job is a directory of plain files under `<MIND home>/state/jobs/<id>/`: `job.json` for state, the deliverables, `notes.md` as a timeline, each agent's assembled instructions and log, helper output, and the message bus. `ls` and `cat` are enough to see what happened.
+A job is a directory of plain files under `<MIND home>/state/jobs/<id>/`. `ls` and `cat` are enough to see what happened.
+
+```text
+job.json                  state, written only by the harness
+notes.md                  timeline: every transition and notable event
+plan.md, plan-review.md   deliverables; earlier rounds are kept as plan.round<N>.md and plan-review.round<N>.md
+qa.md, review.md          deliverables of the test and review phases
+result.md                 deliverable of review and cleanup jobs
+helpers/<id>.md           what each hired helper left for the builder
+agents/<id>.prompt.md     the assembled instructions each agent got (earlier attempts: .prompt.<n>.md)
+logs/<id>.log, <id>.pid   the agent's output and process id
+a2a/                      the message bus
+stub.json                 optional script for the stub runner
+```
+
+### How the harness is built
+
+The harness lives in `services/harness` (`@openclaw-mind/harness`) and depends on the memory and agents services. Its data shapes are in `packages/contracts/src/jobs.ts`.
+
+- **State machine.** `next(job, event)` in `machine.ts` is the only code that reacts to events, as a table of handlers keyed by event: `slot`, `agent_started`, `agent_exited`, `agent_lost`, `outputs_ok`, `outputs_missing`, `verdict`, `question`, `timeout`, `human_answer`, `cancel`. It returns the new job or an error naming why the event does not fit, and never touches a file or a clock. `store.ts` applies one event under a per-job lock, writes `job.json` atomically and appends the timeline. Job types, the phase table and the reasons a job parks (`PARK_KINDS`) are data in contracts.
+- **Parking.** A job in `need_human` records why: `missing_outputs`, `no_verdict`, `agent_failed`, `timeout`, `agent_question`, `plan_hold`, `rounds_exhausted`, `verdict_need_human`, `review_question` or `review_blocked`. Retry kinds re-run the phase when the user answers, with the answer as feedback. Approval kinds read the answer: `approve`, `yes`, `go`, `lgtm`, `ok` or `build`, and nothing else, approves; anything else is feedback for the earlier phase. A plan that ran out of rounds gets a fresh budget when the user answers. A review that failed (`review_blocked`) and is approved ends the job; otherwise it goes back to build with the answer. A reviewer that asks a question with `need-human` is re-run with the answer.
+- **Deliverable checks.** `check(jobDir, phase)` verifies that required sections exist and have text, that the first line of a review is `verdict: pass|fail|need-human`, that a plan's `Agents needed` parses, that every hired helper left a non-empty `helpers/<id>.md`, and that the builder's branch has a commit beyond the base. The harness commits whatever a builder, test author, executor or helper leaves uncommitted, so work is never lost on an unnamed branch. The review phase's deliverable is `review.md`; a verdict is what the table's "review comments" amounts to while no pull request exists to comment on.
+- **Worktrees.** Every agent gets `git worktree add` from the job's repository on branch `mind/<job>/<agent id>`, under `<MIND home>/projects/<project>/worktrees/<job>/<agent id>`. Planner, plan reviewer, builder, helpers and executor start at the job's base commit. The test author and reviewer start at the builder's branch, so they can run the code they judge.
+- **Hiring.** At build the harness reads `Agents needed`, fills seats from the roster and the ledger, and writes the team manifest once: the builder (lead), the helpers, and the later test author and reviewer. A helper with `feeds=builder` runs to the end first. If it leaves no notes the builder never starts. The others run alongside the builder. Runs are one-shot processes, so a `scope=job` helper does not keep running: it stays on the team as `standing`, receives `PhaseChange` at each transition and `Teardown` when the job ends. Helpers are filed in the ledger under the id of the agent that filled the seat.
+- **Model tiers.** `tiers.json` maps high, mid and low to model ids passed to `claude --model`. Defaults are `claude-opus-5-5` for high and `claude-sonnet-5-5` for mid and low. The reviewer never runs on the builder's model: when the tier would give it the same one, it takes another configured model (then MIND's defaults) and the choice and reason go in `notes.md` and the agent record.
+- **Queueing.** `maxActiveJobs` in `projects/<project>/project.json` defaults to 1. A job holds a slot only while an agent works in it. It releases the slot when it parks, ends, or is cancelled, and the oldest queued job starts. A parked job that the user answers goes back to the queue with its place remembered, and resumes when a slot is free.
+- **Ledger.** At the end of a job, one entry per agent: `failed` when its process failed, vanished or never produced a deliverable that passed, `plan_rejected` for a planner whose plan was failed at least once, `escalated` when the user was asked in the agent's phase or stopped the job while it ran, `completed` otherwise. Writing is idempotent.
+- **Retention.** Worktrees, branches and job directories are kept after a job ends. `mind job prune --older-than <days>` lists, and with `--apply` removes, the worktrees of jobs that ended more than that many days ago. It never touches a job that is still running or parked, and it keeps branches and job directories, so everything can be read afterwards and a branch can still be pushed by the user.
+- **Exit codes** of `mind job advance` and `run`: 0 ended or queued, 2 a reviewer gave no verdict, 3 needs the user, 4 timed out.
+
+### Running agents
+
+Agents run through an `AgentRunner` with two implementations, chosen per job (`--runner`). `stub` writes canned deliverables, can be told through `stub.json` to fail, stall, omit a section, vary verdicts or take time, and is what the tests and `scripts/dry-run.sh` use. `claude` starts the Claude Code CLI in the agent's worktree:
+
+```text
+claude -p --output-format stream-json --verbose --safe-mode --no-session-persistence
+       --model <tier model> --max-budget-usd <limit> --permission-mode dontAsk --permission-prompts none
+       --add-dir <job dir> --tools <set> --allowedTools <rules> --disallowedTools <rules>      (prompt on stdin)
+```
+
+- `dontAsk` with `--permission-prompts none` denies anything not allowed at once, so an unattended agent never waits for a click. `--safe-mode` keeps the user's own CLAUDE.md, hooks, skills and plugins out of the agent's context. `--max-budget-usd` caps each run's spend; the cost it reports is recorded on the agent.
+- File edits are limited by path with `Edit(//absolute/path)` rules, which also cover `Write`: the agent's own deliverable, its worktree when its job is to change code (not for planner, plan reviewer and reviewer), and `a2a/` for team members. `job.json`, `notes.md`, `agents/` and `logs/` are denied. Rules compare real paths, so the runner resolves symlinks first (on macOS `/tmp` is `/private/tmp`).
+- Shell commands are an allowlist: read-only git everywhere; `git add|commit|rm|mv|restore`, package managers, interpreters and test runners for roles that change code, and test runners for the reviewer. `git push|merge|rebase|reset|checkout|switch|fetch|worktree|remote|config`, `gh`, `curl`, `rm`, `sudo` and the like are denied by name as well.
+- The shell is not confined by those rules. A test command can write anywhere the user can. So pushing is also blocked in the environment: every push URL is rewritten to a protocol that does not exist (`url.mind-push-blocked://.pushInsteadOf` through `GIT_CONFIG_*`), forge tokens are withheld, and commits carry the agent's name. Containers (ADR-0006) are what will confine the shell.
+
+ADR-0006 prefers OpenClaw's ACP bridge for coding sessions. M4 does not use it: see the ADR's consequences. The `AgentRunner` interface is where an ACP runner goes.
 
 ## Governance
 
@@ -357,9 +412,9 @@ The user chose an allowlist model. Routine development commands run without a pr
 
 M0 implements this with OpenClaw's own exec approvals, set for the persona agent only. Setup installs a starter allowlist of programs (file inspection, `git`, `rg`, `node`, `npm`, `pnpm`), sets the agent to ask on anything else, and relies on OpenClaw's default of denying when nobody answers.
 
-OpenClaw matches the program's path, not its arguments. Allowing `git` therefore allows every `git` subcommand, including a force-push. The rules under which job agents work forbid that, and until M5 nothing but those instructions enforces it. From M5 the policy service applies rules at the level of the full command and records every decision.
+OpenClaw matches the program's path, not its arguments. Allowing `git` therefore allows every `git` subcommand, including a force-push. The rules under which job agents work forbid that. From M4 the `claude` runner enforces the most important of them for job agents (no push, no merge, edits confined by path, no forge credentials), described under Running agents. Rules for the persona's own shell still rest on instructions until M5, when the policy service applies rules at the level of the full command and records every decision.
 
-Approval of a command is not a sandbox. An approved command can touch any file the Gateway process can reach. Worktrees and containers, added in M4, are what confine a task.
+Approval of a command is not a sandbox. An approved command can touch any file the Gateway process can reach. Worktrees, added in M4, keep tasks from overwriting each other and confine file edits. Containers are what will confine a task's shell.
 
 ### Rules every job agent works under
 
@@ -431,7 +486,7 @@ OpenClaw's plugin SDK changes between releases. MIND therefore:
 | M1 | Extension framework and `mind-core` | Planned |
 | M2 | `mind-memory`: decision log, ledger, lessons | In progress: store and CLI done, extension pending |
 | M3 | `mind-agents`: roster, moving in, message bus, skill exchange, hiring | In progress: core done, extension pending |
-| M4 | `mind-execution`: harness, job phases, output checks, model tiers, queueing, the watcher's sweep | Planned |
+| M4 | `mind-execution`: harness, job phases, output checks, model tiers, queueing, the watcher's sweep | In progress: service, CLI and office source done, extension pending |
 | M5 | `mind-policy`: policy service, approvals, budgets, audit | Planned |
 | M6 | `mind-projects` and `mind-observability`: project registry, the watcher's voice, cost, an office view of who is working | Planned |
 | M7 | Remote workers and community release | Planned |
