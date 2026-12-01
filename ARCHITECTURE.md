@@ -100,16 +100,24 @@ mind/
 │   └── mind-cli/           the `mind` command: setup, doctor, upgrade, uninstall
 ├── packages/
 │   └── contracts/          shared types and schemas
-├── extensions/             OpenClaw plugins (from M1)
+├── extensions/             OpenClaw plugins
+│   └── mind-core/          the mind_status tool, and the template for new extensions
 ├── services/               orchestration, policy, memory, execution (from M2)
 ├── skills/                 specialist role definitions (from M3)
 ├── templates/
 │   └── workspace/          persona workspace files rendered by setup
 └── docs/
-    └── adr/
+    ├── adr/
+    └── development/        how to write an extension
 ```
 
 Directories appear when the milestone that needs them starts. The tree above marks which milestone that is.
+
+## Extensions
+
+An extension is an OpenClaw plugin under `extensions/<name>/`: TypeScript, built to JavaScript, with a manifest generated from its code. `extensions/mind-core` is the first and doubles as the template. [docs/development/extensions.md](docs/development/extensions.md) says how to copy it.
+
+Setup owns the install. The `mind-extensions` step walks a registry in `apps/mind-cli/src/extensions.ts` (`{ name, path, configFor }`) and, for each row, installs the built package, sets its config for this MIND home and enables it. It records what it installed so `mind uninstall` removes only that. `mind doctor` runs the same check, which also loads each extension and fails with the load error and a fix.
 
 ## Where things live on a machine
 
@@ -399,16 +407,17 @@ The persona's identity is separate from the machine it runs on. Three rules keep
 
 OpenClaw's plugin SDK changes between releases. MIND therefore:
 
-- declares one minimum supported OpenClaw version in `packages/contracts`, read by setup, doctor and every extension;
-- pins the version it is tested against;
-- runs its install test against a clean OpenClaw profile on each change, and against the next OpenClaw release before raising the pin.
+- declares one minimum supported OpenClaw version in `packages/contracts`, read by setup, doctor and every extension. Each extension's `openclaw.compat` metadata must match it, and a unit test fails when they drift;
+- pins the version it is tested against, in `packages/contracts` and in CI. A unit test fails when the two differ;
+- runs its install test (`pnpm e2e`) against a clean OpenClaw profile on each change. The test installs every extension, checks that it loads and registered its tools, breaks one to check that doctor reports it, and uninstalls;
+- runs the same test against the next OpenClaw release before raising the pin: `scripts/compat.sh beta`.
 
 ## Roadmap
 
 | Milestone | Deliverable | State |
 |---|---|---|
 | M0 | Local install, first persona, Telegram, `mind setup` | In progress |
-| M1 | Extension framework and `mind-core` | Planned |
+| M1 | Extension framework and `mind-core`: template, `mind-extensions` setup step, plugin health in doctor, compatibility run | In progress |
 | M2 | `mind-memory`: decision log, ledger, lessons | Planned |
 | M3 | `mind-agents`: roster, moving in, message bus, skill exchange, hiring | Planned |
 | M4 | `mind-execution`: harness, job phases, output checks, model tiers, queueing, the watcher's sweep | Planned |
