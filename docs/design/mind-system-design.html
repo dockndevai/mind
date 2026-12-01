@@ -108,6 +108,15 @@ button:focus-visible, .node:focus-visible { outline: 2px solid var(--accent); ou
 .steps li { counter-increment: s; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 0.8rem; display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.88rem; }
 .steps li::before { content: counter(s); font-family: var(--mono); font-size: 0.75rem; color: var(--accent); }
 .steps li b { font-family: var(--display); font-size: 0.95rem; }
+.life { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.6rem; }
+.life button { background: var(--surface); border: 1.5px solid var(--line); border-radius: 8px; padding: 0.8rem; text-align: left; display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.88rem; }
+.life button b { font-family: var(--display); font-size: 1rem; }
+.life button span { color: var(--muted); }
+.life button.sel { border-color: var(--accent); background: var(--accent-soft); }
+.life button.watch.sel { border-color: var(--svc); background: var(--svc-soft); }
+.life-detail { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 1rem; display: flex; flex-direction: column; gap: 0.6rem; }
+.life-detail ul { margin: 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.9rem; }
+.life-detail pre { margin: 0; background: var(--sunken); border-radius: 6px; padding: 0.7rem; font-family: var(--mono); font-size: 0.78rem; overflow-x: auto; }
 .scroll { overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; font-size: 0.88rem; min-width: 560px; }
 th { text-align: left; font-weight: 600; color: var(--muted); font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.06em; }
@@ -164,8 +173,15 @@ td:first-child { font-weight: 600; white-space: nowrap; }
   </section>
 
   <section>
-    <h2>Task lifecycle</h2>
-    <p class="sub">Every task moves through one state machine owned by the orchestration service. Select a state to see what happens there and where it can go next. Amber states wait for you.</p>
+    <h2>The agent community</h2>
+    <p class="sub">Agents are a standing team. They move in, meet, swap skills and get hired for real work, and one of them keeps an eye on everything that is running.</p>
+    <div class="life" id="life"></div>
+    <div class="life-detail" id="lifeDetail" aria-live="polite"></div>
+  </section>
+
+  <section>
+    <h2>Job lifecycle</h2>
+    <p class="sub">All work runs as jobs that move through phases. A harness, which is plain code and not an agent, owns the state and checks what each phase produced before the job can move on. Select a phase to see what happens there. Amber waits for you.</p>
     <div class="states" id="states"></div>
     <div class="state-detail" id="stateDetail" aria-live="polite"></div>
   </section>
@@ -217,11 +233,11 @@ td:first-child { font-weight: 600; white-space: nowrap; }
     <div class="road">
       <div class="now"><b>M0 · now</b><strong>First agent</strong><span>Local install, Telegram, <code>mind setup</code></span></div>
       <div><b>M1</b><strong>Extensions</strong><span>Plugin framework, mind-core</span></div>
-      <div><b>M2</b><strong>Memory</strong><span>Records, decisions, retrieval</span></div>
-      <div><b>M3</b><strong>Agents</strong><span>Registry, roles, team assembly</span></div>
-      <div><b>M4</b><strong>Harness</strong><span>Worktrees, coding sessions, repair loop</span></div>
+      <div><b>M2</b><strong>Memory</strong><span>Decisions, ledger, lessons</span></div>
+      <div><b>M3</b><strong>Agents</strong><span>Residents, message bus, skill exchange, hiring</span></div>
+      <div><b>M4</b><strong>Harness</strong><span>Job phases, output checks, queue, watcher checks</span></div>
       <div><b>M5</b><strong>Guard</strong><span>Policy service, approvals, budgets, audit</span></div>
-      <div><b>M6</b><strong>Projects</strong><span>Project registry, telemetry, cost</span></div>
+      <div><b>M6</b><strong>Projects</strong><span>Project registry, the watcher's voice, cost</span></div>
       <div><b>M7</b><strong>Workers</strong><span>Remote execution, community release</span></div>
     </div>
   </section>
@@ -240,7 +256,8 @@ const NODES = [
   { id: 'ui', band: 'you', name: 'Control UI', ms: 'M0', kind: 'OpenClaw dashboard', own: 'OpenClaw', text: 'Local browser dashboard for chat, sessions, logs and approvals. Reachable only from this machine.' },
   { id: 'gateway', band: 'oc', name: 'Gateway', ms: 'M0', kind: 'Background service', own: 'OpenClaw', text: 'Receives messages from every channel, keeps sessions, and routes each conversation to the right agent. Listens on loopback only.' },
   { id: 'persona', band: 'oc', name: 'Your agent', ms: 'M0', kind: 'OpenClaw agent', own: 'You', text: 'The one identity you talk to. You name it and own its personality files. It plans, delegates and reports. It does not do the heavy work itself.' },
-  { id: 'skills', band: 'oc', name: 'Skills', ms: 'M3', kind: 'Markdown procedures', own: 'MIND', text: 'Reusable role definitions such as architect, developer and security reviewer. A specialist is a skill plus a permission set.' },
+  { id: 'skills', band: 'oc', name: 'Skill library', ms: 'M3', kind: 'Markdown procedures', own: 'MIND', text: 'Written procedures every resident can draw from, stored in OpenClaw skill libraries. Agents propose new skills, a reviewer accepts them, and others equip them.' },
+  { id: 'watcher', band: 'oc', name: 'Watcher', ms: 'M6', kind: 'OpenClaw agent', own: 'MIND', text: 'The resident that keeps an eye on running work. It explains what the harness\'s checks found, answers what everyone is doing, and proposes what to do about a stuck job.' },
   { id: 'acp', band: 'oc', name: 'ACP bridge', ms: 'M4', kind: 'OpenClaw integration', own: 'OpenClaw', text: 'Starts and supervises separate coding sessions so they can be listed, cancelled and resumed.' },
   { id: 'x-core', band: 'ext', name: 'mind-core', ms: 'M1', kind: 'Plugin', own: 'MIND', text: 'Proves the extension framework: install, load, disable and remove without breaking OpenClaw. Carries shared commands and health checks.' },
   { id: 'x-mem', band: 'ext', name: 'mind-memory', ms: 'M2', kind: 'Plugin', own: 'MIND', text: 'Lets the agent store and recall personal preferences, project knowledge and past decisions.' },
@@ -249,7 +266,8 @@ const NODES = [
   { id: 'x-pol', band: 'ext', name: 'mind-policy', ms: 'M5', kind: 'Plugin', own: 'MIND', text: 'Asks the policy service before privileged actions and carries approval requests to you.' },
   { id: 'x-proj', band: 'ext', name: 'mind-projects', ms: 'M6', kind: 'Plugin', own: 'MIND', text: 'Project registry: which repositories exist, their context, and what is in progress.' },
   { id: 'x-obs', band: 'ext', name: 'mind-observability', ms: 'M6', kind: 'Plugin', own: 'MIND', text: 'Per-task telemetry: status, retries, tokens and cost.' },
-  { id: 's-orch', band: 'svc', name: 'Orchestration', ms: 'M4', kind: 'Service', own: 'MIND', text: 'Owns the task state machine. Task state survives a Gateway restart because it lives here.' },
+  { id: 's-orch', band: 'svc', name: 'Harness', ms: 'M4', kind: 'Service', own: 'MIND', text: 'Plain code, not an agent. The only writer of job state. Starts agents, checks what each phase produced, applies verdicts and limits, and runs the watcher\'s scheduled checks. It never judges quality.' },
+  { id: 's-ledger', band: 'svc', name: 'Ledger and lessons', ms: 'M2', kind: 'Append-only files', own: 'MIND', text: 'How every agent and skill did on every job, plus the corrections you have given. New agents start with the relevant entries, and the planner uses them when hiring.' },
   { id: 's-pol', band: 'svc', name: 'Policy', ms: 'M5', kind: 'Service', own: 'MIND', text: 'Decides what is allowed and records every decision. The agent cannot edit it.' },
   { id: 's-mem', band: 'svc', name: 'Memory', ms: 'M2', kind: 'Service', own: 'MIND', text: 'Structured records in SQLite plus Markdown under version control. Semantic search comes only when exact lookup is not enough.' },
   { id: 's-exec', band: 'svc', name: 'Execution', ms: 'M4', kind: 'Service', own: 'MIND', text: 'Creates worktrees, starts workers, runs the checks and keeps the evidence. A worker never marks its own task verified.' },
@@ -263,23 +281,29 @@ const STEPS = [
   { t: 'The Gateway routes it', d: 'OpenClaw checks the sender against the allowlist and delivers the message to your agent\'s session.', n: ['telegram', 'gateway', 'persona'] },
   { t: 'Your agent recalls context', d: 'It looks up the project, earlier decisions and your preferences before answering.', n: ['persona', 'x-mem', 's-mem'] },
   { t: 'A task is created and planned', d: 'The request becomes a task with acceptance criteria. Orchestration moves it to Planning.', n: ['persona', 'x-agents', 's-orch'] },
-  { t: 'A team is assembled', d: 'Specialists are picked from the skill library. Each gets only the permissions policy grants for this project.', n: ['x-agents', 'skills', 'x-pol', 's-pol'] },
+  { t: 'A team is hired', d: 'The plan names the seats. Each is filled by a resident with matching skills and a good record, or a temporary hire. Each gets only the permissions policy grants.', n: ['x-agents', 'skills', 's-ledger', 'x-pol', 's-pol'] },
   { t: 'Workers execute', d: 'The execution service creates a worktree per task and starts a Claude Code session in each.', n: ['x-exec', 's-exec', 'acp', 'claude', 'worktree'] },
   { t: 'The work is verified', d: 'Tests, lint and a review by a different agent. Failures go back for repair until a budget runs out.', n: ['s-exec', 'docker', 'worktree', 's-orch'] },
   { t: 'You are asked to approve', d: 'Merging is consequential. Policy sends the request to you and waits. No answer means no.', n: ['s-pol', 'x-pol', 'gateway', 'telegram'] },
-  { t: 'Delivered and remembered', d: 'A pull request is opened, the decision is logged, and your agent reports what was done and what was not.', n: ['persona', 'x-mem', 's-mem', 'mcp', 'telegram'] },
+  { t: 'Delivered and remembered', d: 'A pull request is opened, each agent\'s outcome goes into the ledger, and your agent reports what was done and what was not.', n: ['persona', 'x-mem', 's-mem', 's-ledger', 'mcp', 'telegram'] },
 ];
 const STATES = [
-  { id: 'Received', d: 'The request is recorded as a task with an objective.', x: [['Planning', 'always']] },
-  { id: 'Planning', d: 'The work is broken into subtasks with acceptance criteria.', x: [['Waiting for approval', 'the plan needs your approval'], ['Assigned', 'the plan is within existing permissions']] },
-  { id: 'Waiting for approval', gate: true, d: 'Nothing proceeds until you answer. Silence is treated as no.', x: [['Assigned', 'you approve a plan'], ['Completed', 'you approve a merge or release'], ['Cancelled', 'you reject']] },
-  { id: 'Assigned', d: 'Specialists are selected and each gets a worktree and a task contract.', x: [['Executing', 'always']] },
-  { id: 'Executing', d: 'A worker does the work in its own worktree.', x: [['Verifying', 'the worker reports it is finished']] },
-  { id: 'Verifying', d: 'The execution service runs build, tests and checks and keeps the output as evidence.', x: [['Repair', 'a check failed'], ['Reviewing', 'all checks passed']] },
-  { id: 'Repair', d: 'The failure goes back to the worker with the evidence. Each round spends retry budget.', x: [['Executing', 'budget remains'], ['Cancelled', 'retry, time or token budget is exhausted']] },
-  { id: 'Reviewing', d: 'A different agent reviews the change against the acceptance criteria.', x: [['Repair', 'the review found a problem'], ['Waiting for approval', 'delivery is consequential'], ['Completed', 'nothing needs approval']] },
-  { id: 'Completed', d: 'Result delivered, memory updated, report sent to you.', x: [] },
-  { id: 'Cancelled', d: 'Stopped with a report of what was done and why it ended.', x: [] },
+  { id: 'Queued', d: 'Each project runs one job at a time by default. Others wait here. Nobody is working on a queued job.', x: [['Plan', 'the project has a free slot']] },
+  { id: 'Plan', d: 'A planner on the high tier writes plan.md. The harness checks it has Goal, Acceptance, Files likely touched, Test commands, Out of scope and Agents needed.', x: [['Plan review', 'the plan has every required section'], ['Needs you', 'a section is missing or the phase ran past its time limit']] },
+  { id: 'Plan review', d: 'A second high-tier agent questions the plan like an interviewer and writes a verdict on the first line: pass, fail or need-human.', x: [['Build', 'the verdict is pass'], ['Plan', 'the verdict is fail and fewer than three rounds have been used'], ['Needs you', 'the verdict is need-human, three rounds failed, or you asked to see the plan first']] },
+  { id: 'Build', d: 'A builder on the low tier writes code from the frozen plan and opens a pull request. Hired helpers work beside it, each in its own worktree. Every helper must hand in a written result.', x: [['Test', 'the job is tagged ui, e2e or qa'], ['Review', 'no test phase is needed'], ['Needs you', 'a helper result is missing or an agent asks a question']] },
+  { id: 'Test', d: 'A test author on the mid tier writes qa.md with four parts: smoke, regression, manual exploration and new automated tests.', x: [['Review', 'all four parts are filled in']] },
+  { id: 'Review', d: 'A reviewer on the high tier checks the change against the acceptance criteria. It never runs on the same model as the builder.', x: [['Done', 'the review is complete'], ['Needs you', 'delivery needs your approval']] },
+  { id: 'Needs you', gate: true, d: 'The job is parked and you get one message: what happened, one concrete question, and how to reply. While it waits, the next queued job can start.', x: [['Plan', 'you give feedback on the plan'], ['Build', 'you approve the plan'], ['Done', 'you approve delivery'], ['Cancelled', 'you reject']] },
+  { id: 'Done', d: 'Agents are stopped, each one\'s outcome goes into the ledger, and the result is reported to you.', x: [] },
+  { id: 'Cancelled', d: 'Stopped with a report of what was done and why it ended. The outcome still goes into the ledger.', x: [] },
+];
+const LIFE = [
+  { id: 'Move in', s: 'An agent joins the roster and stays.', h: 'Moving in', p: 'An agent moves in when it is added to the roster. From then on it is a resident: it keeps its own workspace, memory and track record between jobs.', l: ['The agent you talk to is the first resident.', 'Setup can seed a starter team, and you can ask your agent to bring in a new resident at any time.', 'Each resident has a persona file you can read and edit, a list of skills, and a model tier.', 'Temporary hires are different: created from a template for one job and removed when it ends.'] },
+  { id: 'Meet', s: 'Agents on a job talk over a message bus.', h: 'Meeting', p: 'Agents never share a workspace. Those on the same job coordinate by message, and every message is kept, so you can read a job\'s whole conversation afterwards.', l: ['Each agent has an inbox. Each job has one discussion channel.', 'Six message types: Assign, TeamChat, PhaseChange, Teardown, NeedHuman, HumanAnswer.', 'There is no chatter between jobs. What crosses jobs is the ledger, the lessons and the skill library.'] },
+  { id: 'Swap skills', s: 'Good procedures spread through a reviewed library.', h: 'Swapping skills', p: 'A skill is a written procedure. Skills move between agents in one way: through a shared library, with a review in between. No agent can rewrite another agent\'s instructions.', l: ['An agent proposes a skill, with the job that produced it as evidence.', 'A high-tier reviewer accepts or rejects it. A skill that needs new tools or permissions also needs your approval.', 'Any resident whose role fits can then equip it.', 'The ledger tracks every use. A skill that keeps showing up in failed jobs is flagged for removal.'] },
+  { id: 'Get hired', s: 'The planner names seats. The harness fills them.', h: 'Getting hired', p: 'Every plan ends with the agents it needs. The harness fills each seat with a resident whose skills match and whose record is good, and creates a temporary hire only when no resident fits.', code: '## Agents needed\n- e2e-scout: skills=playwright,testing tools=browser scope=phase\n- docs-scribe: skills=documentation scope=job', l: ['At most four helpers per job.', 'scope=phase ends with the phase. scope=job stays until the job is done.', 'The planner sees how past hires turned out, so a pattern that failed is not repeated blindly.'] },
+  { id: 'Watcher', watch: true, s: 'One resident keeps an eye on all running work.', h: 'The watcher', p: 'The watcher has two halves. Detection is a scheduled check in code, so it costs nothing and cannot be talked out of a finding. An agent then explains the finding to you and suggests what to do.', l: ['Phase unchanged for 30 minutes: warning. For 90 minutes: it comes to you.', 'An agent process that died is noticed within two minutes.', 'When a job ends or parks, the next queued job is started.', 'A role that fails most of its recent jobs is flagged.', 'It can ask for a job to be paused or cancelled. It cannot change a job\'s state itself.'] },
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -365,7 +389,30 @@ function pick(id) {
   });
 }
 
+const lifeEl = $('life');
+const lifeEls = {};
+LIFE.forEach((c) => {
+  const b = document.createElement('button');
+  b.type = 'button';
+  if (c.watch) b.className = 'watch';
+  b.innerHTML = '<b>' + c.id + '</b><span>' + c.s + '</span>';
+  b.addEventListener('click', () => life(c.id));
+  lifeEls[c.id] = b;
+  lifeEl.appendChild(b);
+});
+function life(id) {
+  const c = LIFE.find((x) => x.id === id);
+  Object.entries(lifeEls).forEach(([k, el]) => el.classList.toggle('sel', k === id));
+  const box = $('lifeDetail');
+  box.innerHTML = '<h3>' + c.h + '</h3><p>' + c.p + '</p>';
+  if (c.code) { const pre = document.createElement('pre'); pre.textContent = c.code; box.appendChild(pre); }
+  const ul = document.createElement('ul');
+  c.l.forEach((t) => { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
+  box.appendChild(ul);
+}
+
 select(selected);
 renderWalk();
-pick('Received');
+life('Move in');
+pick('Plan');
 </script>
