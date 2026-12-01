@@ -12,7 +12,9 @@
     "lint": "eslint .",
     "test": "vitest run",
     "check": "pnpm build && pnpm typecheck && pnpm lint && pnpm test",
-    "e2e": "bash scripts/e2e-install.sh"
+    "plugin:validate": "pnpm -r --if-present plugin:validate",
+    "e2e": "bash scripts/e2e-install.sh",
+    "compat": "bash scripts/compat.sh"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

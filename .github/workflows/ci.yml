@@ -20,4 +20,7 @@ jobs:
       - run: npm install -g openclaw@2026.11.13
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
+      # The extension manifest is generated from the plugin code. Fail when it is stale or the SDK rejects it.
+      - run: pnpm plugin:validate
+      # Installs, loads and removes every extension under extensions/ on a throwaway OpenClaw profile.
       - run: pnpm e2e
