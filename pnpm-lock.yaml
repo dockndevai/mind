@@ -29,6 +29,9 @@ importers:
       '@clack/prompts':
         specifier: ^1.9.0
         version: 1.9.0
+      '@openclaw-mind/agents':
+        specifier: workspace:*
+        version: link:../../services/agents
       '@openclaw-mind/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
