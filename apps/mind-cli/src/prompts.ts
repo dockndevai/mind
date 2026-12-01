@@ -19,10 +19,13 @@ export const clackPrompts: Prompts = {
           p.select({
             message: 'How will you talk to it?',
             options: [
+              { value: 'whatsapp', label: 'WhatsApp (the number already linked in OpenClaw)' },
               { value: 'telegram', label: 'Telegram' },
               { value: 'none', label: 'Not yet (OpenClaw Control UI only)' },
             ],
           }),
+        mcp: () =>
+          p.confirm({ message: 'Give it the MCP servers you use in Claude Code?', initialValue: true }),
       },
       { onCancel: () => p.cancel('Setup cancelled.') },
     ).catch(() => null);
@@ -31,6 +34,7 @@ export const clackPrompts: Prompts = {
       persona: { name: answers.name, role: answers.role },
       mindHome: answers.mindHome,
       channel: answers.channel,
+      mcp: answers.mcp === true ? 'claude-code' : 'none',
     };
   },
 

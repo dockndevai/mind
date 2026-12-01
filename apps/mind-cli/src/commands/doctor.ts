@@ -46,9 +46,12 @@ export async function runDoctor(opts: DoctorOptions, deps: Deps): Promise<number
     mindVersion: MIND_VERSION,
     templatesDir: deps.templatesDir,
     allowlistFile: deps.allowlistFile,
+    mcpPolicyFile: deps.mcpPolicyFile,
+    claudeConfigFile: deps.claudeConfigFile,
     claudeCode: machine.claudeCode,
     telegramToken: undefined,
     applied: new Set<StepId>(applied),
+    restore: { ...read.config.restore },
   };
   if (machine.openclaw.kind !== 'ok') {
     deps.print('      Skipping OpenClaw checks.');

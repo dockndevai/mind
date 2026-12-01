@@ -27,6 +27,12 @@ export interface Binding {
   accountId: string | undefined;
 }
 
+/** One `openclaw config set --batch-file` operation. Values may hold secrets, so they never go on a command line. */
+export interface ConfigOp {
+  path: string;
+  value: unknown;
+}
+
 export interface OpenClaw {
   /** The installed version, or null when the `openclaw` command is not found. */
   version(): Promise<string | null>;
@@ -53,6 +59,18 @@ export interface OpenClaw {
   disallowCommand(agentId: string, pattern: string): Promise<void>;
 
   bindings(agentId: string): Promise<Binding[]>;
+  /** Every routing binding, with the agent that owns it. */
+  allBindings(): Promise<Array<Binding & { agentId: string }>>;
+  /** Account ids configured for a chat channel, for example `['default']` for a linked WhatsApp. */
+  chatAccounts(channel: string): Promise<string[]>;
+
+  /** OpenClaw-managed MCP servers (`mcp.servers`). Env and header values may come back redacted. */
+  mcpServers(): Promise<Record<string, Record<string, unknown>>>;
+  /** `agents.entries.<id>.tools.deny`, or [] when unset. */
+  toolDeny(agentId: string): Promise<string[]>;
+  /** Applies all operations in one write, through a private temporary file. */
+  setConfig(ops: ConfigOp[]): Promise<void>;
+  unsetConfig(path: string): Promise<void>;
   /** The token goes straight to OpenClaw's credential store and is never logged. */
   addTelegramAccount(input: { accountId: string; agentId: string; token: string }): Promise<void>;
   removeTelegramAccount(accountId: string): Promise<void>;

@@ -34,6 +34,8 @@ export function expectedConfig(ctx: StepContext, existing: MindConfig | null, al
     mindVersion: ctx.mindVersion,
     answers: ctx.answers,
     applied: inStepOrder([...(existing?.applied ?? []), ...ctx.applied, ...also]),
+    // An empty string marks a record that undo has put back.
+    restore: Object.fromEntries(Object.entries({ ...(existing?.restore ?? {}), ...ctx.restore }).filter(([, v]) => v !== '')),
   };
 }
 

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 export const repoRoot = resolve(here, '../../..');
 export const templatesDir = join(repoRoot, 'templates', 'workspace');
+export const mcpPolicyFile = join(repoRoot, 'apps', 'mind-cli', 'data', 'mcp-policy.json');
 export const allowlistFile = join(repoRoot, 'apps', 'mind-cli', 'data', 'exec-allowlist.json');
 
 export const defaultMindHome = (): string => join(homedir(), 'mind-home');

@@ -1,5 +1,5 @@
 import { rm } from 'node:fs/promises';
-import type { AgentInfo, AgentModel, Binding, ExecPolicy, OpenClaw } from '../src/openclaw/port.js';
+import type { AgentInfo, AgentModel, Binding, ConfigOp, ExecPolicy, OpenClaw } from '../src/openclaw/port.js';
 
 /** In-memory OpenClaw. `mutations` records every call that changes state. */
 export class FakeOpenClaw implements OpenClaw {
@@ -9,6 +9,9 @@ export class FakeOpenClaw implements OpenClaw {
   exec = new Map<string, { security: string; ask: string }>();
   allow = new Map<string, Set<string>>();
   models = new Map<string, AgentModel>();
+  chat = new Map<string, string[]>();
+  mcp: Record<string, Record<string, unknown>> = {};
+  deny = new Map<string, string[]>();
   bound: Array<Binding & { agentId: string }> = [];
   telegramAccounts = new Set<string>();
   tokens: string[] = [];
@@ -49,6 +52,8 @@ export class FakeOpenClaw implements OpenClaw {
     this.allow.delete(id);
     this.exec.delete(id);
     this.models.delete(id);
+    this.deny.delete(id);
+    this.bound = this.bound.filter((b) => b.agentId !== id);
   }
   async agentModel(id: string) {
     if (!this.agents.has(id)) return null;
@@ -88,6 +93,36 @@ export class FakeOpenClaw implements OpenClaw {
   }
   async bindings(agentId: string) {
     return this.bound.filter((b) => b.agentId === agentId);
+  }
+  async allBindings() {
+    return this.bound.map((b) => ({ ...b }));
+  }
+  async chatAccounts(channel: string) {
+    return this.chat.get(channel) ?? [];
+  }
+  async mcpServers() {
+    return structuredClone(this.mcp);
+  }
+  async toolDeny(agentId: string) {
+    return [...(this.deny.get(agentId) ?? [])];
+  }
+  async setConfig(ops: ConfigOp[]) {
+    for (const { path, value } of ops) {
+      this.mutate(`setConfig ${path}`);
+      const server = /^mcp\.servers\.(.+)$/.exec(path);
+      const deny = /^agents\.entries\.(.+)\.tools\.deny$/.exec(path);
+      if (server?.[1]) this.mcp[server[1]] = structuredClone(value) as Record<string, unknown>;
+      else if (deny?.[1]) this.deny.set(deny[1], [...(value as string[])]);
+      else throw new Error(`fake openclaw: unsupported config path ${path}`);
+    }
+  }
+  async unsetConfig(path: string) {
+    this.mutate(`unsetConfig ${path}`);
+    const server = /^mcp\.servers\.(.+)$/.exec(path);
+    const deny = /^agents\.entries\.(.+)\.tools\.deny$/.exec(path);
+    if (server?.[1]) delete this.mcp[server[1]];
+    else if (deny?.[1]) this.deny.delete(deny[1]);
+    else throw new Error(`fake openclaw: unsupported config path ${path}`);
   }
   async addTelegramAccount(input: { accountId: string; agentId: string; token: string }) {
     this.mutate(`addTelegramAccount ${input.accountId}`);

@@ -16,6 +16,12 @@ export interface StepContext {
   claudeCode: ClaudeCodeProbe;
   /** Only ever held in memory. Absent when the user has not supplied one. */
   telegramToken: string | undefined;
+  /** Where Claude Code keeps its MCP server definitions (`~/.claude.json`). */
+  claudeConfigFile: string;
+  /** Which imported MCP servers are skipped or have tools hidden. */
+  mcpPolicyFile: string;
+  /** What a step changed that belonged to someone else, so `undo` can put it back. Persisted in mind.config.json. */
+  restore: Record<string, string>;
   /** Steps MIND has applied, loaded from mind.config.json and extended during a run. */
   applied: Set<StepId>;
 }

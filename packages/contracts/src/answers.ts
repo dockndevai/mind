@@ -48,7 +48,9 @@ export const setupAnswersSchema = z
   .object({
     persona: personaInputSchema,
     mindHome: z.string().refine((p) => isAbsolute(p), 'must be an absolute path'),
-    channel: z.enum(['telegram', 'none']),
+    channel: z.enum(['telegram', 'whatsapp', 'none']),
+    /** `claude-code` copies the MCP servers Claude Code has configured into OpenClaw for the persona. */
+    mcp: z.enum(['claude-code', 'none']).default('none'),
     /** An Anthropic model ref. It is routed through Claude Code, so only Claude models work. */
     model: z
       .string()

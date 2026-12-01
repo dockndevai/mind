@@ -7,6 +7,8 @@ export interface Deps {
   nodeVersion: string;
   templatesDir: string;
   allowlistFile: string;
+  mcpPolicyFile: string;
+  claudeConfigFile: string;
   makeOpenClaw(profile: string | undefined): OpenClaw;
   claudeCode(): Promise<ClaudeCodeProbe>;
   print(line: string): void;

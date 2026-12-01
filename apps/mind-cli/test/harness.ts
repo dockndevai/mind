@@ -2,7 +2,7 @@ import { mkdtemp, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Deps, Prompts } from '../src/deps.js';
-import { allowlistFile, templatesDir } from '../src/paths.js';
+import { allowlistFile, mcpPolicyFile, templatesDir } from '../src/paths.js';
 import { FakeOpenClaw } from './fake-openclaw.js';
 
 export interface Harness {
@@ -38,6 +38,8 @@ export async function makeHarness(opts: { fake?: FakeOpenClaw; env?: NodeJS.Proc
     nodeVersion: 'v24.23.0',
     templatesDir,
     allowlistFile,
+    mcpPolicyFile,
+    claudeConfigFile: join(home, '..', 'claude.json'),
     makeOpenClaw: () => fake,
     claudeCode: async () => ({ kind: 'logged-in' }),
     print: (l) => out.push(l),

@@ -16,7 +16,8 @@ describe('parseSetupAnswers', () => {
 
   it.each([
     ['relative mindHome', { ...valid, mindHome: 'mind-home' }, /mindHome: must be an absolute path/],
-    ['unknown channel', { ...valid, channel: 'whatsapp' }, /channel/],
+    ['unknown channel', { ...valid, channel: 'carrier-pigeon' }, /channel/],
+    ['unknown mcp source', { ...valid, mcp: 'everything' }, /mcp/],
     ['empty name', { ...valid, persona: { name: ' ', role: 'x' } }, /persona\.name/],
     ['name with no slug', { ...valid, persona: { name: '!!!', role: 'x' } }, /persona\.id/],
     ['reserved id', { ...valid, persona: { name: 'Main', role: 'x' } }, /reserved/],
@@ -54,7 +55,7 @@ describe('mindConfigSchema', () => {
   it('round-trips a parsed answer set', () => {
     const a = parseSetupAnswers(valid);
     if (!a.ok) throw new Error('setup');
-    const config = { mindVersion: '0.1.0', answers: a.value, applied: ['mind-home'] };
+    const config = { mindVersion: '0.1.0', answers: a.value, applied: ['mind-home'], restore: { 'whatsapp-channel': 'main' } };
     expect(mindConfigSchema.parse(JSON.parse(JSON.stringify(config)))).toEqual(config);
   });
 });

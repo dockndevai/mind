@@ -6,6 +6,8 @@ export const STEP_IDS = [
   'persona-model',
   'exec-allowlist',
   'telegram-channel',
+  'whatsapp-channel',
+  'mcp-servers',
   'mind-config',
 ] as const;
 

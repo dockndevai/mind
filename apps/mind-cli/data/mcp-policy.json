@@ -1,0 +1,23 @@
+{
+  "comment": "Applied when the persona's MCP servers are copied from Claude Code. OpenClaw does not put MCP tools behind its command approvals, so a tool that runs commands, deletes files or drives the keyboard and mouse would bypass the allowlist the user chose (ADR-0007). Such servers are skipped and such tools hidden. A user can re-enable a tool with `openclaw mcp tools <server> --clear`.",
+  "skip": {
+    "computer-use": "Full mouse and keyboard control of the Mac. It would bypass command approvals."
+  },
+  "excludeTools": {
+    "mac-control": [
+      "run_command",
+      "run_applescript",
+      "delete_path",
+      "kill_process",
+      "quit_app",
+      "write_file",
+      "type_text",
+      "key_press",
+      "click",
+      "drag",
+      "move_mouse",
+      "scroll",
+      "set_clipboard"
+    ]
+  }
+}

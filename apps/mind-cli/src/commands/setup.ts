@@ -92,9 +92,12 @@ export async function runSetup(opts: SetupOptions, deps: Deps): Promise<number> 
     mindVersion: MIND_VERSION,
     templatesDir: deps.templatesDir,
     allowlistFile: deps.allowlistFile,
+    mcpPolicyFile: deps.mcpPolicyFile,
+    claudeConfigFile: deps.claudeConfigFile,
     claudeCode: machine.claudeCode,
     telegramToken: token,
     applied: new Set<StepId>(existing.kind === 'ok' ? existing.config.applied : []),
+    restore: existing.kind === 'ok' ? { ...existing.config.restore } : {},
   };
 
   deps.print('');

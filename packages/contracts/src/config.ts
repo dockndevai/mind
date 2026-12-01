@@ -11,6 +11,8 @@ export const mindConfigSchema = z
     mindVersion: z.string(),
     answers: setupAnswersSchema,
     applied: z.array(z.enum(STEP_IDS)),
+    /** What MIND changed that belonged to someone else, keyed by step, so uninstall can put it back. No secrets. */
+    restore: z.record(z.string(), z.string()).default({}),
   })
   .strict();
 

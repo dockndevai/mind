@@ -32,12 +32,19 @@ export async function runUninstall(opts: UninstallOptions, deps: Deps): Promise<
     mindVersion: MIND_VERSION,
     templatesDir: deps.templatesDir,
     allowlistFile: deps.allowlistFile,
+    mcpPolicyFile: deps.mcpPolicyFile,
+    claudeConfigFile: deps.claudeConfigFile,
     claudeCode: await deps.claudeCode(),
     telegramToken: undefined,
     applied: new Set<StepId>(read.config.applied),
+    restore: { ...read.config.restore },
   };
   const record = async (): Promise<void> =>
-    writeConfig(opts.home, { ...read.config, applied: STEP_IDS.filter((id) => ctx.applied.has(id)) });
+    writeConfig(opts.home, {
+      ...read.config,
+      applied: STEP_IDS.filter((id) => ctx.applied.has(id)),
+      restore: Object.fromEntries(Object.entries(ctx.restore).filter(([, v]) => v !== '')),
+    });
 
   const reports = await undoSteps(stepsFor(answers), ctx, record);
   for (const r of reports) deps.print(r.result === 'undone' ? `  removed ${r.title}` : `  FAILED  ${r.title}: ${r.reason}`);

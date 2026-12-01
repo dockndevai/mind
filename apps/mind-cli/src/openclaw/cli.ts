@@ -1,7 +1,11 @@
+import { randomUUID } from 'node:crypto';
+import { rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { z } from 'zod';
 import { extractOpenClawVersion } from '@openclaw-mind/contracts';
 import { execCapture } from '../exec.js';
-import type { AgentInfo, AgentModel, Binding, ExecPolicy, OpenClaw } from './port.js';
+import type { AgentInfo, AgentModel, Binding, ConfigOp, ExecPolicy, OpenClaw } from './port.js';
 
 const agentsSchema = z.array(
   z.object({ id: z.string(), name: z.string().optional(), identityName: z.string().optional(), workspace: z.string() }),
@@ -18,6 +22,10 @@ const approvalsSchema = z.object({
   effectivePolicy: z.object({ scopes: z.array(scope) }),
 });
 
+const allBindingsSchema = z.array(
+  z.object({ agentId: z.string(), match: z.object({ channel: z.string(), accountId: z.string().optional() }) }),
+);
+const channelsSchema = z.object({ chat: z.record(z.string(), z.object({ accounts: z.array(z.string()).default([]) })).default({}) });
 const bindingsSchema = z.array(z.object({ match: z.object({ channel: z.string(), accountId: z.string().optional() }) }));
 const agentEntrySchema = z.object({
   model: z.string().optional(),
@@ -142,6 +150,48 @@ export class OpenClawCli implements OpenClaw {
   async bindings(agentId: string): Promise<Binding[]> {
     const list = bindingsSchema.parse(parseJsonOutput(await this.run(['agents', 'bindings', '--agent', agentId, '--json'])));
     return list.map((b) => ({ channel: b.match.channel, accountId: b.match.accountId }));
+  }
+
+  async allBindings(): Promise<Array<Binding & { agentId: string }>> {
+    const list = allBindingsSchema.parse(parseJsonOutput(await this.run(['agents', 'bindings', '--json'])));
+    return list.map((b) => ({ agentId: b.agentId, channel: b.match.channel, accountId: b.match.accountId }));
+  }
+
+  async chatAccounts(channel: string): Promise<string[]> {
+    const parsed = channelsSchema.parse(parseJsonOutput(await this.run(['channels', 'list', '--json'])));
+    return parsed.chat[channel]?.accounts ?? [];
+  }
+
+  async mcpServers(): Promise<Record<string, Record<string, unknown>>> {
+    try {
+      const out = parseJsonOutput(await this.run(['config', 'get', 'mcp.servers']));
+      return z.record(z.string(), z.record(z.string(), z.unknown())).parse(out);
+    } catch {
+      return {};
+    }
+  }
+
+  async toolDeny(agentId: string): Promise<string[]> {
+    try {
+      return z.array(z.string()).parse(parseJsonOutput(await this.run(['config', 'get', `agents.entries.${agentId}.tools.deny`])));
+    } catch {
+      return [];
+    }
+  }
+
+  async setConfig(ops: ConfigOp[]): Promise<void> {
+    if (ops.length === 0) return;
+    const file = join(tmpdir(), `mind-config-${randomUUID()}.json`);
+    await writeFile(file, JSON.stringify(ops), { mode: 0o600 });
+    try {
+      await this.run(['config', 'set', '--batch-file', file]);
+    } finally {
+      await rm(file, { force: true });
+    }
+  }
+
+  async unsetConfig(path: string): Promise<void> {
+    await this.run(['config', 'unset', path]);
   }
 
   async addTelegramAccount(input: { accountId: string; agentId: string; token: string }): Promise<void> {

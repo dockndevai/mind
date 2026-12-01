@@ -25,7 +25,7 @@ agent_ids() { "${OC[@]}" agents list --json 2>/dev/null | node -e 'console.log(J
 echo "profile=$PROFILE home=$HOME_DIR openclaw=$(openclaw --version)"
 
 cat > "$TMP/answers.json" <<JSON
-{ "persona": { "name": "Ada", "role": "e2e test persona" }, "mindHome": "$HOME_DIR", "channel": "none" }
+{ "persona": { "name": "Ada", "role": "e2e test persona" }, "mindHome": "$HOME_DIR", "channel": "none", "mcp": "claude-code" }
 JSON
 BASELINE="$(agent_ids)"
 
@@ -47,6 +47,11 @@ run_setup() {
     grep -q 'claude auth login' "$1" || fail "no Claude Code login instruction"
   fi
 }
+# MCP import reads the real ~/.claude.json. CI has none, so there it imports nothing.
+if [[ -f "$HOME/.claude.json" ]] && node -e 'const c=require(process.argv[1]);process.exit(Object.keys(c.mcpServers||{}).length?0:1)' "$HOME/.claude.json"; then MCP=1; else MCP=0; fi
+echo "claude-code-mcp-servers=$MCP"
+mcp_names() { "${OC[@]}" config get mcp.servers 2>/dev/null | node -e 'const s=require("fs").readFileSync(0,"utf8");const i=s.indexOf("{");console.log(i<0?"":Object.keys(JSON.parse(s.slice(i))).sort().join(" "))'; }
+deny_of() { "${OC[@]}" config get "agents.entries.$1.tools.deny" 2>/dev/null | node -e 'const s=require("fs").readFileSync(0,"utf8");const i=s.indexOf("[");console.log(i<0?"":JSON.parse(s.slice(i)).join(" "))'; }
 model_of() { "${OC[@]}" config get "agents.entries.ada" 2>/dev/null | node -e 'const s=require("fs").readFileSync(0,"utf8");const j=JSON.parse(s.slice(s.indexOf("{")));const m=j.model;console.log(m?m+" "+((j.models||{})[m]?.agentRuntime?.id??"none"):"none")'; }
 
 # 1. Negative: a minimum above the installed version stops setup before any step.
@@ -68,6 +73,16 @@ for f in AGENTS.md SOUL.md IDENTITY.md USER.md MEMORY.md; do [[ -s "$HOME_DIR/ag
 [[ -f "$HOME_DIR/mind.config.json" && -d "$HOME_DIR/projects" && -d "$HOME_DIR/state" ]] || fail "MIND home layout"
 if [[ $CLAUDE == 1 ]]; then
   [[ "$(model_of)" == "anthropic/claude-sonnet-5-5 claude-cli" ]] || fail "persona not routed through Claude Code: $(model_of)"
+fi
+if [[ $MCP == 1 ]]; then
+  names="$(mcp_names)"
+  [[ " $names " == *" obsidian "* ]] || fail "obsidian MCP server not imported: $names"
+  [[ " $names " != *" computer-use "* ]] || fail "computer-use should be skipped"
+  for other in $BASELINE; do
+    [[ " $(deny_of "$other") " == *" obsidian__* "* ]] || fail "MCP tools not hidden from $other"
+  done
+  grep -q SECRET "$HOME_DIR/mind.config.json" && fail "secret in mind.config.json"
+  pass "MCP servers imported and hidden from other agents: $names"
 fi
 pass "setup registered the agent and wrote the workspace"
 
@@ -97,6 +112,8 @@ pass "second setup applied nothing and kept the edit"
 [[ "$(agent_ids)" == "$BASELINE" ]] || fail "uninstall changed other agents"
 [[ "$(cat "$HOME_DIR/agents/ada/SOUL.md")" == "my own soul" ]] || fail "uninstall lost the workspace"
 if "${MIND[@]}" doctor --home "$HOME_DIR" --profile "$PROFILE" >/dev/null 2>&1; then fail "doctor should fail after uninstall"; fi
+[[ -z "$(mcp_names)" ]] || fail "MCP servers left after uninstall: $(mcp_names)"
+for other in $BASELINE; do [[ -z "$(deny_of "$other")" ]] || fail "deny left on $other: $(deny_of "$other")"; done
 pass "uninstall removed the agent and kept MIND home"
 
 printf '\nAll e2e checks passed.\n'

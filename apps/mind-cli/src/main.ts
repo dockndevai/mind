@@ -5,7 +5,9 @@ import { runDoctor } from './commands/doctor.js';
 import { runSetup } from './commands/setup.js';
 import { runUninstall } from './commands/uninstall.js';
 import type { Deps } from './deps.js';
-import { allowlistFile, defaultMindHome, expandHome, templatesDir } from './paths.js';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { allowlistFile, defaultMindHome, expandHome, mcpPolicyFile, templatesDir } from './paths.js';
 import { probeClaudeCode } from './probe.js';
 import { clackPrompts } from './prompts.js';
 
@@ -21,6 +23,8 @@ const deps: Deps = {
   nodeVersion: process.version,
   templatesDir,
   allowlistFile,
+  mcpPolicyFile,
+  claudeConfigFile: join(homedir(), '.claude.json'),
   makeOpenClaw: (profile) => new OpenClawCli(profile),
   claudeCode: probeClaudeCode,
   print: (line) => console.log(line),
