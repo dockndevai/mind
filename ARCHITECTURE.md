@@ -376,16 +376,23 @@ A request for a decision names the job, gives the context, then asks. The user's
 |---|---|---|---|
 | Personal | Communication preferences | Markdown in the persona workspace | The persona |
 | Project | Architecture of a registered project | Markdown under version control | Agents on that project |
-| Decisions | What was decided and why | Append-only decision log | The persona, planners |
+| Decisions | What was decided and why | Append-only JSONL (`state/decisions.jsonl`) | The persona, planners |
 | Job timeline | Every event in one job | `notes.md` in the job directory | The user, the watcher |
-| Ledger | How each agent and skill did on each job | Append-only JSONL | Every agent at start, the planner when hiring, the watcher |
-| Lessons | Corrections the user gave | Markdown, newest first, capped at 50 | Every agent (the five newest) |
+| Ledger | How each agent and skill did on each job | Append-only JSONL (`state/ledger.jsonl`) | Every agent at start, the planner when hiring, the watcher |
+| Lessons | Corrections the user gave | JSON array, newest first, capped at 50 (`state/lessons.json`) | Every agent (the five newest) |
 
 Knowledge travels at three speeds. Inside a job, helper output and messages reach teammates at once. Across jobs, the ledger gives each new agent the last five relevant outcomes for its role and skills, and gives the planner the record of past hires. Permanently, a correction from the user becomes a lesson that every later agent receives.
 
 State is plain files and append-only logs until a query needs more. A database is added when one does.
 
-M0 uses OpenClaw's built-in workspace memory. `mind-memory` (M2) adds the decision log, the ledger and the lessons file. Semantic search is added only when exact and full-text lookup stop being enough.
+M0 uses OpenClaw's built-in workspace memory. M2 adds the decision log, the ledger and the lessons file.
+
+The stores live in `services/memory` (`@openclaw-mind/memory`), which has no OpenClaw dependency: pure query and render functions plus thin file adapters, and every file is parsed against a schema in `packages/contracts` on read and write. The `mind` CLI exposes them as `learn`, `lessons`, `decide`, `decisions` and `ledger`. The OpenClaw extension that calls the same package follows M1's plugin framework.
+
+- The ledger and decision log are appended with one `O_APPEND` write per line, safe for concurrent writers. A line that fails its schema is skipped and reported, never fatal.
+- `lessons.json` is replaced atomically (temp file and rename). It has a single writer for now, so two simultaneous `learn` calls can lose one lesson. A repeated lesson, compared ignoring case and whitespace, moves to the front instead of duplicating.
+- A failure is any outcome other than `completed`. The watcher's `failingRoles` and `failingSkills` look at each role's or skill's newest 20 entries and flag a failure rate of 60% or more once there are at least three entries. Skills are judged over `skillsUsed`.
+- A decision is never edited. Superseding one appends a replacement that names it, and `list` shows only decisions nothing supersedes. Semantic search is added only when exact and full-text lookup stop being enough.
 
 ## Cloud portability
 
@@ -409,7 +416,7 @@ OpenClaw's plugin SDK changes between releases. MIND therefore:
 |---|---|---|
 | M0 | Local install, first persona, Telegram, `mind setup` | In progress |
 | M1 | Extension framework and `mind-core` | Planned |
-| M2 | `mind-memory`: decision log, ledger, lessons | Planned |
+| M2 | `mind-memory`: decision log, ledger, lessons | In progress: store and CLI done, extension pending |
 | M3 | `mind-agents`: roster, moving in, message bus, skill exchange, hiring | Planned |
 | M4 | `mind-execution`: harness, job phases, output checks, model tiers, queueing, the watcher's sweep | Planned |
 | M5 | `mind-policy`: policy service, approvals, budgets, audit | Planned |

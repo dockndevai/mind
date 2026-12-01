@@ -18,6 +18,7 @@
   "dependencies": {
     "zod": "^4.6.7",
     "@clack/prompts": "^1.9.0",
-    "@openclaw-mind/contracts": "workspace:*"
+    "@openclaw-mind/contracts": "workspace:*",
+    "@openclaw-mind/memory": "workspace:*"
   }
 }

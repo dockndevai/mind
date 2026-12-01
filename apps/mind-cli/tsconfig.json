@@ -4,7 +4,10 @@
     "noEmit": true,
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "baseUrl": ".",
-    "paths": { "@openclaw-mind/contracts": ["../../packages/contracts/src/index.ts"] }
+    "paths": {
+      "@openclaw-mind/contracts": ["../../packages/contracts/src/index.ts"],
+      "@openclaw-mind/memory": ["../../services/memory/src/index.ts"]
+    }
   },
   "include": ["src", "test"]
 }
