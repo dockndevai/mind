@@ -78,7 +78,7 @@ function frame(now: number): void {
     reducedMotion: room.reducedMotion,
     palette,
     jobs: state.snapshot?.jobs ?? [],
-    jobsAvailable: state.snapshot?.source === 'demo',
+    jobsAvailable: state.snapshot?.source === 'demo' || state.snapshot?.source === 'mind',
     compact: scale < 0.5,
   });
   requestAnimationFrame(frame);
@@ -202,7 +202,7 @@ function renderNotice(): void {
 function renderSource(): void {
   const demo = state.snapshot?.source === 'demo';
   sourceEl.dataset['kind'] = state.snapshot ? state.snapshot.source : 'pending';
-  sourceEl.textContent = state.snapshot ? (demo ? 'Demo, scripted simulation' : 'Live from OpenClaw') : 'Connecting';
+  sourceEl.textContent = state.snapshot ? (demo ? 'Demo, scripted simulation' : state.snapshot.source === 'mind' ? 'Live from MIND jobs' : 'Live from OpenClaw') : 'Connecting';
   connEl.textContent = state.connected ? (state.unavailable ? 'Source down' : 'Connected') : 'Reconnecting';
   connEl.dataset['ok'] = String(state.connected && !state.unavailable);
 }
