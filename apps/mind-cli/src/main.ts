@@ -4,9 +4,12 @@ import { OpenClawCli } from './openclaw/cli.js';
 import { DEFAULT_OFFICE_PORT, runOffice } from './commands/office.js';
 import { runDecide, runDecisions } from './commands/decide.js';
 import { runDoctor } from './commands/doctor.js';
+import { runHire } from './commands/hire.js';
 import { runLearn, runLessons } from './commands/learn.js';
 import { runLedger } from './commands/ledger.js';
+import { runMoveIn, runMoveOut, runResidents } from './commands/residents.js';
 import { runSetup } from './commands/setup.js';
+import { runSkill, runSkills } from './commands/skills.js';
 import { runUninstall } from './commands/uninstall.js';
 import type { Deps } from './deps.js';
 import { homedir } from 'node:os';
@@ -25,6 +28,12 @@ const USAGE = `Usage:
   mind decide "<title>" --decision "<text>" --why "<rationale>" [--project <p>] [--home <dir>]
   mind decisions [--project <p>] [--home <dir>]
   mind ledger [--role <r>] [--skills a,b] [--failing] [--home <dir>]
+  mind residents [--home <dir>]
+  mind move-in <name> --role <r> --skills a,b [--tier high|mid|low] [--home <dir>]
+  mind move-out <id> [--home <dir>]
+  mind skills [--home <dir>]
+  mind skill propose|review|approve|accept|equip ...   (mind skill for details)
+  mind hire --plan <plan.md> [--job <id>] [--home <dir>]   dry run
 
 --home defaults to $MIND_HOME, then ~/mind-home. --profile selects an OpenClaw profile.`;
 
@@ -60,6 +69,16 @@ async function main(argv: string[]): Promise<number> {
       role: { type: 'string' },
       skills: { type: 'string' },
       failing: { type: 'boolean', default: false },
+      tier: { type: 'string' },
+      text: { type: 'string' },
+      file: { type: 'string' },
+      by: { type: 'string' },
+      evidence: { type: 'string' },
+      'needs-tools': { type: 'string' },
+      verdict: { type: 'string' },
+      notes: { type: 'string' },
+      plan: { type: 'string' },
+      job: { type: 'string' },
       help: { type: 'boolean', default: false },
     },
   });
@@ -85,6 +104,23 @@ async function main(argv: string[]): Promise<number> {
       return runDecisions({ home, project: values.project }, deps.print);
     case 'ledger':
       return runLedger({ home, role: values.role, skills: values.skills, failing: values.failing }, deps.print);
+    case 'residents':
+      return runResidents({ home }, deps.print);
+    case 'move-in':
+      return runMoveIn({ home, name: positionals.join(' '), role: values.role, skills: values.skills, tier: values.tier }, deps.print);
+    case 'move-out':
+      return runMoveOut({ home, id: positionals.join(' ') }, deps.print);
+    case 'skills':
+      return runSkills({ home }, deps.print);
+    case 'skill': {
+      const [action, ...args] = positionals;
+      return runSkill(
+        { home, action, args, text: values.text, file: values.file, by: values.by, evidence: values.evidence, needsTools: values['needs-tools'], verdict: values.verdict, notes: values.notes },
+        deps.print,
+      );
+    }
+    case 'hire':
+      return runHire({ home, plan: values.plan, job: values.job }, deps.print);
     case 'office': {
       const port = values.port === undefined ? DEFAULT_OFFICE_PORT : Number(values.port);
       if (!Number.isInteger(port) || port < 0 || port > 65535) {

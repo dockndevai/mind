@@ -7,7 +7,8 @@ export * from './decisions.js';
 export * from './ledger.js';
 export * from './lessons.js';
 export * from './render.js';
-export type { MalformedLine } from './files.js';
+export * from './append-line.js';
+export * from './files.js';
 
 /** `<MIND home>/state`, where every memory file lives. */
 export const stateDir = (home: string): string => join(home, 'state');

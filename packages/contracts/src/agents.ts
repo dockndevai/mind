@@ -1,0 +1,148 @@
+import { z } from 'zod';
+
+/** The agent community: residents, hires, messages and skills. Files live under `<MIND home>` (ADR-0013, 0014, 0016). */
+export const TIERS = ['low', 'mid', 'high'] as const;
+export const SEAT_SCOPES = ['phase', 'job'] as const;
+export const MESSAGE_TYPES = ['Assign', 'TeamChat', 'PhaseChange', 'Teardown', 'NeedHuman', 'HumanAnswer'] as const;
+/** A plan may name at most this many helpers (ADR-0014). */
+export const MAX_SEATS = 4;
+/** Message parties that are not agents on a team. */
+export const HARNESS = 'harness';
+export const USER = 'user';
+/** `to` of a message posted to a job's discussion channel. */
+export const EVERYONE = 'all';
+
+const isoTime = z.iso.datetime({ offset: true });
+const nonEmpty = z.string().min(1);
+const tier = z.enum(TIERS);
+const scope = z.enum(SEAT_SCOPES);
+export type Tier = z.infer<typeof tier>;
+export type SeatScope = z.infer<typeof scope>;
+
+/** Lowercase words joined by hyphens. Safe as a file name and as a message address. */
+const slug = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'use lowercase letters, digits and hyphens, starting with a letter or digit');
+/** Skill names are written in plans and become directory names, so they stay path-safe. */
+export const skillName = z.string().regex(/^[a-z0-9][a-z0-9._+-]*$/, 'use lowercase letters, digits and . _ + -, starting with a letter or digit');
+const hex12 = z.string().regex(/^[0-9a-f]{12}$/, 'expected 12 hex characters');
+/** Job ids become directory names. */
+export const jobId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, 'use letters, digits and . _ -, starting with a letter or digit');
+
+const RESERVED = new Set<string>([HARNESS, USER, EVERYONE]);
+/** A resident's id is an address on the bus, so it cannot be a party name or collide with a hire's id. */
+export const residentId = slug.refine((id) => !RESERVED.has(id) && !id.startsWith('hire-'), 'reserved: harness, user, all and hire-* are not resident ids');
+
+/** An agent that stays between jobs. An element of `state/roster.json`. */
+export const residentSchema = z.object({
+  id: residentId,
+  name: nonEmpty,
+  role: nonEmpty,
+  /** Absolute path to the persona Markdown. Only its owner and the user write it. */
+  persona: nonEmpty,
+  /** What the resident can do. A seat is filled only when these cover its skills. */
+  skills: z.array(skillName),
+  /** Accepted library skills equipped on top of `skills` (ADR-0013). */
+  equipped: z.array(skillName).default([]),
+  tier,
+  model: nonEmpty.optional(),
+  workspace: nonEmpty,
+  movedInAt: isoTime,
+  kind: z.literal('resident'),
+});
+export type Resident = z.infer<typeof residentSchema>;
+
+export const rosterFileSchema = z.object({ residents: z.array(residentSchema) });
+export type RosterFile = z.infer<typeof rosterFileSchema>;
+
+/** A resident who has moved out. One line of `state/roster-archive.jsonl`. */
+export const archivedResidentSchema = residentSchema.extend({ movedOutAt: isoTime, archivedTo: nonEmpty.optional() });
+export type ArchivedResident = z.infer<typeof archivedResidentSchema>;
+
+/** Generated for one job from a template when no resident fits a seat. */
+export const temporaryHireSchema = z.object({
+  id: nonEmpty,
+  jobId,
+  skills: z.array(skillName),
+  tier,
+  model: nonEmpty.optional(),
+  scope,
+  kind: z.literal('hire'),
+});
+export type TemporaryHire = z.infer<typeof temporaryHireSchema>;
+
+/** One line of a plan's `## Agents needed` section. */
+export const seatSpecSchema = z.object({
+  id: slug,
+  skills: z.array(skillName).min(1),
+  tools: z.array(nonEmpty).default([]),
+  tier: tier.default('low'),
+  model: nonEmpty.optional(),
+  scope: scope.default('phase'),
+  /** `builder` marks a helper whose output the builder needs, so it runs first. */
+  feeds: z.literal('builder').optional(),
+});
+export type SeatSpec = z.infer<typeof seatSpecSchema>;
+
+const base = { id: hex12, from: nonEmpty, to: nonEmpty, jobId, ts: isoTime };
+
+/** One line of an inbox or of `discussion.jsonl`. The payload shape depends on the type. */
+export const messageSchema = z.discriminatedUnion('type', [
+  z.object({ ...base, type: z.literal('Assign'), payload: z.object({ phase: nonEmpty, instructions: nonEmpty }) }),
+  z.object({ ...base, type: z.literal('TeamChat'), payload: z.object({ text: nonEmpty }) }),
+  z.object({ ...base, type: z.literal('PhaseChange'), payload: z.object({ phase: nonEmpty }) }),
+  z.object({ ...base, type: z.literal('Teardown'), payload: z.object({ reason: nonEmpty }) }),
+  z.object({ ...base, type: z.literal('NeedHuman'), payload: z.object({ question: nonEmpty }) }),
+  z.object({ ...base, type: z.literal('HumanAnswer'), payload: z.object({ answer: nonEmpty }) }),
+]);
+export type Message = z.infer<typeof messageSchema>;
+export type MessageType = Message['type'];
+
+/** `team.json` of a job: who is on the team and who leads it. */
+export const teamManifestSchema = z
+  .object({
+    jobId,
+    members: z.array(z.object({ id: nonEmpty, role: nonEmpty })).min(1),
+    lead: nonEmpty,
+    createdAt: isoTime,
+  })
+  .refine((m) => new Set(m.members.map((x) => x.id)).size === m.members.length, 'member ids must be unique')
+  .refine((m) => m.members.some((x) => x.id === m.lead), 'the lead must be a member');
+export type TeamManifest = z.infer<typeof teamManifestSchema>;
+
+export const PROPOSAL_STATUSES = ['proposed', 'accepted', 'rejected'] as const;
+export const REVIEW_VERDICTS = ['approve', 'reject'] as const;
+
+/** A skill someone wants in the library. An element of `state/skill-proposals.json`. */
+export const skillProposalSchema = z.object({
+  id: hex12,
+  name: skillName,
+  text: nonEmpty,
+  proposedBy: nonEmpty,
+  /** The job that produced the procedure. */
+  evidenceJob: jobId,
+  /** Tools or permissions the skill needs beyond what its users already have. */
+  needsNewTools: z.array(nonEmpty),
+  status: z.enum(PROPOSAL_STATUSES),
+  review: z.object({ by: nonEmpty, verdict: z.enum(REVIEW_VERDICTS), notes: z.string(), at: isoTime }).optional(),
+  userApproval: z.object({ at: isoTime }).optional(),
+});
+export type SkillProposal = z.infer<typeof skillProposalSchema>;
+
+/** An accepted skill. The text lives in `skills/<name>/SKILL.md`; the index holds the rest. */
+export const librarySkillSchema = z.object({
+  name: skillName,
+  version: z.number().int().positive(),
+  text: nonEmpty,
+  acceptedAt: isoTime,
+  fromProposal: hex12,
+});
+export type LibrarySkill = z.infer<typeof librarySkillSchema>;
+
+export const libraryIndexSchema = z.object({ skills: z.array(librarySkillSchema.omit({ text: true })) });
+export type LibraryIndex = z.infer<typeof libraryIndexSchema>;
+
+/** Paths under `<MIND home>`. */
+export const AGENT_FILES = {
+  roster: 'roster.json',
+  rosterArchive: 'roster-archive.jsonl',
+  skillProposals: 'skill-proposals.json',
+} as const;

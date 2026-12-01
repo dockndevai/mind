@@ -1,0 +1,25 @@
+import type { TeamManifest } from '@openclaw-mind/contracts';
+
+/**
+ * The instructions every team member receives. Paths are relative to MIND home.
+ * Pass `agentId` to address the reader by name and point at their own inbox.
+ */
+export function renderTeamProtocol(manifest: TeamManifest, agentId?: string): string {
+  const a2a = `state/jobs/${manifest.jobId}/a2a`;
+  const roster = manifest.members.map((m) => `${m.id} (${m.role})`).join(', ');
+  const me = agentId ?? '<your id>';
+  return [
+    `# Team protocol for job ${manifest.jobId}`,
+    '',
+    ...(agentId === undefined ? [] : [`You are ${agentId}.`]),
+    `Team: ${roster}.`,
+    `Lead: ${manifest.lead}. The builder leads by default. Follow the lead's assignments, and tell the lead when you disagree instead of changing a teammate's work.`,
+    '',
+    `Messages are append-only JSON lines under ${a2a}/. This team is the only one you can reach.`,
+    `- Read your inbox: ${a2a}/inbox/${me}.jsonl. Read it at the start of each phase and before you hand over.`,
+    '- Message a teammate: send a TeamChat to their id.',
+    `- Tell everyone: post to ${a2a}/discussion.jsonl.`,
+    '- Ask the user: send a NeedHuman message to harness and wait for a HumanAnswer. Do not ask the user yourself.',
+    '- A Teardown message means stop and hand over what you have.',
+  ].join('\n');
+}

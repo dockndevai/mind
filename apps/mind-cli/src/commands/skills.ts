@@ -1,0 +1,98 @@
+import { REVIEW_VERDICTS } from '@openclaw-mind/contracts';
+import { openAgents } from '@openclaw-mind/agents';
+import { readFile } from 'node:fs/promises';
+
+type Print = (line: string) => void;
+
+export async function runSkills(opts: { home: string }, print: Print): Promise<number> {
+  const agents = openAgents(opts.home);
+  const [library, proposals, flagged] = await Promise.all([agents.library.list(), agents.skills.list('proposed'), agents.flagFailingSkills()]);
+  print('Library:');
+  if (library.length === 0) print('  none');
+  for (const s of library) print(`  ${s.name}  v${s.version}  accepted ${s.acceptedAt.slice(0, 10)} from proposal ${s.fromProposal}`);
+  print('Pending proposals:');
+  if (proposals.length === 0) print('  none');
+  for (const p of proposals) {
+    const state = p.review === undefined ? 'awaiting review' : `reviewed by ${p.review.by}: ${p.review.verdict}`;
+    const tools = p.needsNewTools.length === 0 ? '' : `  needs tools ${p.needsNewTools.join(',')} (${p.userApproval === undefined ? 'user has not approved' : 'user approved'})`;
+    print(`  ${p.id}  ${p.name}  by ${p.proposedBy}  evidence ${p.evidenceJob}  ${state}${tools}`);
+  }
+  if (flagged.length > 0) {
+    print('Flagged for removal (keep appearing in failed jobs):');
+    for (const f of flagged) print(`  ${f.name}  ${f.failed}/${f.total} failed  equipped by ${f.equippedBy.join(',') || 'nobody'}`);
+  }
+  return 0;
+}
+
+export interface SkillOptions {
+  home: string;
+  /** propose, review, approve, accept or equip. */
+  action: string | undefined;
+  /** Arguments after the action. */
+  args: string[];
+  text: string | undefined;
+  file: string | undefined;
+  by: string | undefined;
+  evidence: string | undefined;
+  needsTools: string | undefined;
+  verdict: string | undefined;
+  notes: string | undefined;
+}
+
+const USAGE = `Usage:
+  mind skill propose <name> (--text "<procedure>" | --file <path>) --by <agent> --evidence <job> [--needs-tools a,b]
+  mind skill review <proposal> --verdict approve|reject --by <agent> [--notes "<text>"]
+  mind skill approve <proposal>      the user approves the new tools a proposal needs
+  mind skill accept <proposal>       writes an approved proposal into the library
+  mind skill equip <resident> <skill>`;
+
+export async function runSkill(o: SkillOptions, print: Print): Promise<number> {
+  const agents = openAgents(o.home);
+  const [first, second] = o.args;
+  const usage = (): number => {
+    print(USAGE);
+    return 2;
+  };
+  switch (o.action) {
+    case 'propose': {
+      if (first === undefined || o.by === undefined || o.evidence === undefined || (o.text === undefined) === (o.file === undefined)) return usage();
+      const text = o.text ?? (await readFile(o.file as string, 'utf8'));
+      const p = await agents.skills.propose({
+        name: first,
+        text,
+        proposedBy: o.by,
+        evidenceJob: o.evidence,
+        needsNewTools: (o.needsTools ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+      });
+      print(`Proposed ${p.name} as ${p.id}. It needs a review by someone other than ${p.proposedBy}.`);
+      return 0;
+    }
+    case 'review': {
+      const verdict = REVIEW_VERDICTS.find((v) => v === o.verdict);
+      if (first === undefined || o.by === undefined || verdict === undefined) return usage();
+      const p = await agents.skills.review(first, verdict, o.by, o.notes ?? '');
+      print(`${p.name}: ${verdict} by ${o.by}. Status is ${p.status}.`);
+      return 0;
+    }
+    case 'approve': {
+      if (first === undefined) return usage();
+      const p = await agents.skills.approveByUser(first);
+      print(`Recorded your approval of ${p.name}${p.needsNewTools.length === 0 ? ' (it needs no new tools)' : ` and its tools: ${p.needsNewTools.join(', ')}`}.`);
+      return 0;
+    }
+    case 'accept': {
+      if (first === undefined) return usage();
+      const s = await agents.skills.accept(first);
+      print(`Accepted ${s.name} v${s.version} into the library.`);
+      return 0;
+    }
+    case 'equip': {
+      if (first === undefined || second === undefined) return usage();
+      const r = await agents.equip(first, second);
+      print(`${r.id} now has ${r.equipped.join(', ')}.`);
+      return 0;
+    }
+    default:
+      return usage();
+  }
+}

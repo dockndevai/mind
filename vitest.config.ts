@@ -5,6 +5,7 @@ export default defineConfig({
   resolve: {
     alias: {
       '@openclaw-mind/contracts': fileURLToPath(new URL('./packages/contracts/src/index.ts', import.meta.url)),
+      '@openclaw-mind/agents': fileURLToPath(new URL('./services/agents/src/index.ts', import.meta.url)),
       '@openclaw-mind/memory': fileURLToPath(new URL('./services/memory/src/index.ts', import.meta.url)),
     },
   },
