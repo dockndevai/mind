@@ -10,7 +10,6 @@
     "/usr/bin/tail",
     "/usr/bin/wc",
     "/usr/bin/grep",
-    "/usr/bin/find",
     "/usr/bin/which",
     "/usr/bin/git",
     "/opt/homebrew/bin/git",
