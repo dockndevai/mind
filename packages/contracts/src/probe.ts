@@ -12,7 +12,7 @@ export type GatewayProbe = { kind: 'running' } | { kind: 'stopped' };
 
 export type MindHomeProbe =
   | { kind: 'absent' }
-  | { kind: 'empty' }
+  | { kind: 'unconfigured' }
   | { kind: 'configured'; personaId: string }
   | { kind: 'unreadable-config'; reason: string };
 
