@@ -16,6 +16,8 @@ const isoTime = z.iso.datetime({ offset: true });
 const nonEmpty = z.string().min(1);
 const tier = z.enum(TIERS);
 const scope = z.enum(SEAT_SCOPES);
+export type Tier = z.infer<typeof tier>;
+export type SeatScope = z.infer<typeof scope>;
 
 /** Lowercase words joined by hyphens. Safe as a file name and as a message address. */
 const slug = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, 'use lowercase letters, digits and hyphens, starting with a letter or digit');
