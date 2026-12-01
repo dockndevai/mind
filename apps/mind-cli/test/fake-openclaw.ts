@@ -1,5 +1,5 @@
 import { rm } from 'node:fs/promises';
-import type { AgentInfo, Binding, ExecPolicy, OpenClaw } from '../src/openclaw/port.js';
+import type { AgentInfo, AgentModel, Binding, ExecPolicy, OpenClaw } from '../src/openclaw/port.js';
 
 /** In-memory OpenClaw. `mutations` records every call that changes state. */
 export class FakeOpenClaw implements OpenClaw {
@@ -8,6 +8,7 @@ export class FakeOpenClaw implements OpenClaw {
   agents = new Map<string, AgentInfo>([['main', { id: 'main', name: undefined, workspace: '/fake/main' }]]);
   exec = new Map<string, { security: string; ask: string }>();
   allow = new Map<string, Set<string>>();
+  models = new Map<string, AgentModel>();
   bound: Array<Binding & { agentId: string }> = [];
   telegramAccounts = new Set<string>();
   tokens: string[] = [];
@@ -47,6 +48,19 @@ export class FakeOpenClaw implements OpenClaw {
     this.agents.delete(id);
     this.allow.delete(id);
     this.exec.delete(id);
+    this.models.delete(id);
+  }
+  async agentModel(id: string) {
+    if (!this.agents.has(id)) return null;
+    return this.models.get(id) ?? { model: undefined, runtime: undefined };
+  }
+  async routeAgentThroughClaudeCode(id: string, model: string) {
+    this.mutate(`routeAgentThroughClaudeCode ${id}`);
+    this.models.set(id, { model, runtime: 'claude-cli' });
+  }
+  async clearAgentModel(id: string) {
+    this.mutate(`clearAgentModel ${id}`);
+    this.models.delete(id);
   }
   async execPolicy(agentId: string): Promise<ExecPolicy | null> {
     if (!this.agents.has(agentId)) return null;

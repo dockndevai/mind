@@ -32,6 +32,7 @@ export async function runUninstall(opts: UninstallOptions, deps: Deps): Promise<
     mindVersion: MIND_VERSION,
     templatesDir: deps.templatesDir,
     allowlistFile: deps.allowlistFile,
+    claudeCode: await deps.claudeCode(),
     telegramToken: undefined,
     applied: new Set<StepId>(read.config.applied),
   };

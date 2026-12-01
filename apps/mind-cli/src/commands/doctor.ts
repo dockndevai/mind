@@ -46,12 +46,18 @@ export async function runDoctor(opts: DoctorOptions, deps: Deps): Promise<number
     mindVersion: MIND_VERSION,
     templatesDir: deps.templatesDir,
     allowlistFile: deps.allowlistFile,
+    claudeCode: machine.claudeCode,
     telegramToken: undefined,
     applied: new Set<StepId>(applied),
   };
   if (machine.openclaw.kind !== 'ok') {
     deps.print('      Skipping OpenClaw checks.');
     return 1;
+  }
+  if (machine.gateway.kind === 'running') deps.print('ok    Gateway');
+  else {
+    const start = profile === undefined ? 'openclaw gateway start' : `openclaw --profile ${profile} gateway start`;
+    fail('Gateway', 'The OpenClaw Gateway is not running, so the persona cannot receive messages.', `run \`${start}\`.`);
   }
   for (const r of await checkSteps(stepsFor(answers), ctx)) {
     if (r.state.kind === 'satisfied') deps.print(`ok    ${r.title}`);

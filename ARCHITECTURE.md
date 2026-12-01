@@ -167,6 +167,8 @@ Setup never replaces an OpenClaw install it did not create. If OpenClaw is prese
 
 The persona is an OpenClaw agent whose workspace sits under MIND home. Its behaviour comes from workspace files that setup renders from `templates/workspace/` using the user's answers. The files are plain Markdown and the user owns them after setup. Re-running setup does not overwrite a file the user has edited.
 
+The persona's model runs through the local Claude Code login, not an API key. Setup sets this for the persona agent alone, under `agents.entries.<id>`, so other OpenClaw agents keep their own model and credentials. The default is `anthropic/claude-sonnet-5-5`; the `model` answer changes it. Without a Claude Code login this step is blocked with the login command, and the rest of setup still completes.
+
 ## The agent community
 
 MIND treats agents as a standing team, not as processes started and forgotten. Four things happen to an agent, and one resident watches over the rest.

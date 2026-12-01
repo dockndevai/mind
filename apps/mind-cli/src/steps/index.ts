@@ -4,6 +4,7 @@ import { execAllowlist } from './exec-allowlist.js';
 import { mindConfig } from './mind-config.js';
 import { mindHome } from './mind-home.js';
 import { openclawAgent } from './openclaw-agent.js';
+import { personaModel } from './persona-model.js';
 import { personaWorkspace } from './persona-workspace.js';
 import { telegramChannel } from './telegram-channel.js';
 
@@ -13,6 +14,7 @@ export function stepsFor(answers: SetupAnswers): Step[] {
     mindHome,
     personaWorkspace,
     openclawAgent,
+    personaModel,
     execAllowlist,
     ...(answers.channel === 'telegram' ? [telegramChannel] : []),
     mindConfig,

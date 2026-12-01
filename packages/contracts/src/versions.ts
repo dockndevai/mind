@@ -2,6 +2,8 @@
 export const MIND_VERSION = '0.1.0';
 export const MIN_OPENCLAW_VERSION = '2026.11.13';
 export const TESTED_OPENCLAW_VERSION = '2026.11.13';
+/** The persona's model. It runs through the local Claude Code login, not an API key. */
+export const DEFAULT_PERSONA_MODEL = 'anthropic/claude-sonnet-5-5';
 export const OPENCLAW_INSTALL_COMMAND = 'npm install -g openclaw@latest';
 
 const OPENCLAW_VERSION = /^(\d{4})\.(\d{1,2})\.(\d+)(?:-beta\.(\d+))?$/;

@@ -41,9 +41,11 @@ describe('setup', () => {
     expect(h.fake.exec.get('jarvis')).toEqual({ security: 'allowlist', ask: 'on-miss' });
     expect(h.fake.allow.get('jarvis')?.has('/usr/bin/git')).toBe(true);
     expect(h.fake.allow.has('main')).toBe(false);
+    expect(h.fake.models.get('jarvis')).toEqual({ model: 'anthropic/claude-sonnet-5-5', runtime: 'claude-cli' });
+    expect(h.fake.models.has('main')).toBe(false);
 
     const config = JSON.parse(await readFile(join(h.home, 'mind.config.json'), 'utf8'));
-    expect(config.applied).toEqual(['mind-home', 'persona-workspace', 'openclaw-agent', 'exec-allowlist', 'mind-config']);
+    expect(config.applied).toEqual(['mind-home', 'persona-workspace', 'openclaw-agent', 'persona-model', 'exec-allowlist', 'mind-config']);
   });
 
   it('applies nothing on a second run and keeps a file the user edited', async () => {
@@ -162,7 +164,7 @@ describe('plan', () => {
 
   it('orders the steps and includes Telegram only when asked for', () => {
     expect(ids(buildPlan(machine, { kind: 'absent' }, parse()))).toEqual([
-      'mind-home', 'persona-workspace', 'openclaw-agent', 'exec-allowlist', 'mind-config',
+      'mind-home', 'persona-workspace', 'openclaw-agent', 'persona-model', 'exec-allowlist', 'mind-config',
     ]);
     expect(ids(buildPlan(machine, { kind: 'absent' }, parse({ channel: 'telegram' })))).toContain('telegram-channel');
   });
@@ -183,10 +185,33 @@ describe('plan', () => {
   });
 });
 
+describe('persona model', () => {
+  it('uses the model from the answers', async () => {
+    const h = await makeHarness();
+    await runSetup(setup(await writeAnswers(h.home, { model: 'anthropic/claude-opus-5-5' })), h.deps);
+    expect(h.fake.models.get('jarvis')).toEqual({ model: 'anthropic/claude-opus-5-5', runtime: 'claude-cli' });
+  });
+
+  it('is blocked with a login instruction when Claude Code is logged out, and the rest of setup still runs', async () => {
+    const h = await makeHarness();
+    h.deps.claudeCode = async () => ({ kind: 'logged-out' });
+    expect(await runSetup(setup(await writeAnswers(h.home)), h.deps)).toBe(1);
+    expect(h.fake.models.has('jarvis')).toBe(false);
+    expect(h.fake.agents.has('jarvis')).toBe(true);
+    expect(h.out.join('\n')).toContain('claude auth login');
+  });
+
+  it('rejects a model Claude Code cannot run', () => {
+    const r = parseSetupAnswers(answersFor('/tmp/mh', { model: 'openai/gpt-6' }));
+    expect(r.ok).toBe(false);
+  });
+});
+
 describe('doctor', () => {
   it('passes after setup, applies nothing, and fails on the one broken check', async () => {
     const h = await makeHarness();
     await runSetup(setup(await writeAnswers(h.home)), h.deps);
+    h.fake.running = true;
     h.fake.mutations.length = 0;
     h.out.length = 0;
 
@@ -199,6 +224,15 @@ describe('doctor', () => {
     const failures = h.out.filter((l) => l.startsWith('FAIL'));
     expect(failures).toEqual(['FAIL  Command allowlist for the persona']);
     expect(h.out.join('\n')).toContain('mind setup');
+  });
+
+  it('fails on a stopped Gateway and says how to start it', async () => {
+    const h = await makeHarness();
+    await runSetup(setup(await writeAnswers(h.home)), h.deps);
+    h.out.length = 0;
+    expect(await runDoctor({ home: h.home, profile: 'scratch' }, h.deps)).toBe(1);
+    expect(h.out.filter((l) => l.startsWith('FAIL'))).toEqual(['FAIL  Gateway']);
+    expect(h.out.join('\n')).toContain('openclaw --profile scratch gateway start');
   });
 
   it('fails when there is no config', async () => {

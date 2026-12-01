@@ -1,5 +1,6 @@
 import { isAbsolute } from 'node:path';
 import { z } from 'zod';
+import { DEFAULT_PERSONA_MODEL } from './versions.js';
 
 /** A lowercase slug that names an OpenClaw agent. Built only by `toPersonaId` or the schema. */
 export type PersonaId = string & { readonly __brand: 'PersonaId' };
@@ -48,6 +49,11 @@ export const setupAnswersSchema = z
     persona: personaInputSchema,
     mindHome: z.string().refine((p) => isAbsolute(p), 'must be an absolute path'),
     channel: z.enum(['telegram', 'none']),
+    /** An Anthropic model ref. It is routed through Claude Code, so only Claude models work. */
+    model: z
+      .string()
+      .regex(/^anthropic\/claude-[a-z0-9.-]+$/, 'must be an Anthropic model ref such as anthropic/claude-sonnet-5-5')
+      .default(DEFAULT_PERSONA_MODEL),
     profile: profileSchema.optional(),
   })
   .strict();

@@ -1,4 +1,4 @@
-import type { SetupAnswers, StepId } from '@openclaw-mind/contracts';
+import type { ClaudeCodeProbe, SetupAnswers, StepId } from '@openclaw-mind/contracts';
 import type { OpenClaw } from './openclaw/port.js';
 
 export type StepState =
@@ -12,6 +12,8 @@ export interface StepContext {
   mindVersion: string;
   templatesDir: string;
   allowlistFile: string;
+  /** Whether the Claude Code CLI is installed and logged in on this machine. */
+  claudeCode: ClaudeCodeProbe;
   /** Only ever held in memory. Absent when the user has not supplied one. */
   telegramToken: string | undefined;
   /** Steps MIND has applied, loaded from mind.config.json and extended during a run. */

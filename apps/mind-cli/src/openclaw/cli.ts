@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { extractOpenClawVersion } from '@openclaw-mind/contracts';
 import { execCapture } from '../exec.js';
-import type { AgentInfo, Binding, ExecPolicy, OpenClaw } from './port.js';
+import type { AgentInfo, AgentModel, Binding, ExecPolicy, OpenClaw } from './port.js';
 
 const agentsSchema = z.array(
   z.object({ id: z.string(), name: z.string().optional(), identityName: z.string().optional(), workspace: z.string() }),
@@ -19,6 +19,10 @@ const approvalsSchema = z.object({
 });
 
 const bindingsSchema = z.array(z.object({ match: z.object({ channel: z.string(), accountId: z.string().optional() }) }));
+const agentEntrySchema = z.object({
+  model: z.string().optional(),
+  models: z.record(z.string(), z.object({ agentRuntime: z.object({ id: z.string() }).optional() })).optional(),
+});
 const gatewaySchema = z.object({ rpc: z.object({ ok: z.boolean() }) });
 
 export class OpenClawError extends Error {}
@@ -80,6 +84,28 @@ export class OpenClawCli implements OpenClaw {
 
   async deleteAgent(id: string): Promise<void> {
     await this.run(['agents', 'delete', id, '--force', '--json']);
+  }
+
+  async agentModel(id: string): Promise<AgentModel | null> {
+    if (!(await this.listAgents()).some((a) => a.id === id)) return null;
+    let entry: z.infer<typeof agentEntrySchema>;
+    try {
+      entry = agentEntrySchema.parse(parseJsonOutput(await this.run(['config', 'get', `agents.entries.${id}`])));
+    } catch {
+      return { model: undefined, runtime: undefined };
+    }
+    return { model: entry.model, runtime: entry.model ? entry.models?.[entry.model]?.agentRuntime?.id : undefined };
+  }
+
+  /** Scoped under agents.entries.<id>. `models auth login --method cli` would change every agent, so it is not used. */
+  async routeAgentThroughClaudeCode(id: string, model: string): Promise<void> {
+    await this.run(['config', 'set', `agents.entries.${id}.model`, model]);
+    await this.run(['config', 'set', `agents.entries.${id}.models["${model}"].agentRuntime.id`, 'claude-cli']);
+  }
+
+  async clearAgentModel(id: string, model: string): Promise<void> {
+    await this.run(['config', 'unset', `agents.entries.${id}.models["${model}"]`]);
+    await this.run(['config', 'unset', `agents.entries.${id}.model`]);
   }
 
   private async approvals() {

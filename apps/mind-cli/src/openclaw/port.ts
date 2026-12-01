@@ -16,6 +16,12 @@ export interface ExecPolicy {
   askFallback: string;
 }
 
+/** The model an agent is pinned to and the runtime that model is set to use for that agent. */
+export interface AgentModel {
+  model: string | undefined;
+  runtime: string | undefined;
+}
+
 export interface Binding {
   channel: string;
   accountId: string | undefined;
@@ -30,6 +36,12 @@ export interface OpenClaw {
   addAgent(id: string, workspace: string): Promise<void>;
   setAgentName(id: string, name: string): Promise<void>;
   deleteAgent(id: string): Promise<void>;
+
+  /** null when OpenClaw does not know the agent. */
+  agentModel(id: string): Promise<AgentModel | null>;
+  /** Pins this agent to `model` and runs that model through the Claude Code CLI. Other agents are untouched. */
+  routeAgentThroughClaudeCode(id: string, model: string): Promise<void>;
+  clearAgentModel(id: string, model: string): Promise<void>;
 
   /** null when OpenClaw does not know the agent. */
   execPolicy(agentId: string): Promise<ExecPolicy | null>;

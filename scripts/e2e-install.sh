@@ -29,6 +29,26 @@ cat > "$TMP/answers.json" <<JSON
 JSON
 BASELINE="$(agent_ids)"
 
+# Routing the persona through Claude Code needs a Claude Code login. CI has none, so there the
+# model step must be blocked with a login instruction and everything else must still be applied.
+if claude auth status 2>/dev/null | grep -q '"loggedIn": *true'; then CLAUDE=1; else CLAUDE=0; fi
+echo "claude-code-logged-in=$CLAUDE"
+run_setup() {
+  set +e
+  "${MIND[@]}" setup --config "$TMP/answers.json" --profile "$PROFILE" >"$1" 2>&1
+  local code=$?
+  set -e
+  cat "$1"
+  if [[ $CLAUDE == 1 ]]; then
+    [[ $code -eq 0 ]] || fail "setup failed"
+  else
+    [[ $code -ne 0 ]] || fail "setup should report the blocked model step"
+    [[ "$(grep -c '^  blocked' "$1")" == 1 ]] && grep -q '^  blocked Persona model through Claude Code' "$1" || fail "only the model step may be blocked"
+    grep -q 'claude auth login' "$1" || fail "no Claude Code login instruction"
+  fi
+}
+model_of() { "${OC[@]}" config get "agents.entries.ada" 2>/dev/null | node -e 'const s=require("fs").readFileSync(0,"utf8");const j=JSON.parse(s.slice(s.indexOf("{")));const m=j.model;console.log(m?m+" "+((j.models||{})[m]?.agentRuntime?.id??"none"):"none")'; }
+
 # 1. Negative: a minimum above the installed version stops setup before any step.
 set +e
 MIND_TEST_MIN_OPENCLAW_VERSION=2099.1.1 "${MIND[@]}" setup --config "$TMP/answers.json" --profile "$PROFILE" >"$TMP/neg.out" 2>&1
@@ -42,19 +62,31 @@ grep -q 'npm install -g openclaw@latest' "$TMP/neg.out" || fail "no install comm
 pass "setup stops on an old OpenClaw before any step"
 
 # 2. First setup.
-"${MIND[@]}" setup --config "$TMP/answers.json" --profile "$PROFILE" | tee "$TMP/setup1.out"
+run_setup "$TMP/setup1.out"
 [[ " $(agent_ids) " == *" ada "* ]] || fail "agent ada not listed"
 for f in AGENTS.md SOUL.md IDENTITY.md USER.md MEMORY.md; do [[ -s "$HOME_DIR/agents/ada/$f" ]] || fail "missing $f"; done
 [[ -f "$HOME_DIR/mind.config.json" && -d "$HOME_DIR/projects" && -d "$HOME_DIR/state" ]] || fail "MIND home layout"
+if [[ $CLAUDE == 1 ]]; then
+  [[ "$(model_of)" == "anthropic/claude-sonnet-5-5 claude-cli" ]] || fail "persona not routed through Claude Code: $(model_of)"
+fi
 pass "setup registered the agent and wrote the workspace"
 
-# 3. Doctor.
-"${MIND[@]}" doctor --home "$HOME_DIR" --profile "$PROFILE" || fail "doctor failed after setup"
-pass "doctor passes"
+# 3. Doctor. The throwaway profile has no Gateway running, so the Gateway must be the only failure.
+set +e
+"${MIND[@]}" doctor --home "$HOME_DIR" --profile "$PROFILE" >"$TMP/doctor.out" 2>&1
+doc=$?
+set -e
+cat "$TMP/doctor.out"
+[[ $doc -ne 0 ]] || fail "doctor should fail while the Gateway is stopped"
+expected="FAIL  Gateway"
+[[ $CLAUDE == 1 ]] || expected="$(printf 'FAIL  Gateway\nFAIL  Persona model through Claude Code')"
+[[ "$(grep '^FAIL' "$TMP/doctor.out")" == "$expected" ]] || fail "doctor failed on something unexpected"
+grep -q "openclaw --profile $PROFILE gateway start" "$TMP/doctor.out" || fail "doctor gave no Gateway fix"
+pass "doctor fails only on what this machine lacks"
 
 # 4. A user edit survives a second setup, and the second setup applies nothing.
 echo "my own soul" > "$HOME_DIR/agents/ada/SOUL.md"
-"${MIND[@]}" setup --config "$TMP/answers.json" --profile "$PROFILE" | tee "$TMP/setup2.out"
+run_setup "$TMP/setup2.out"
 [[ "$(cat "$HOME_DIR/agents/ada/SOUL.md")" == "my own soul" ]] || fail "SOUL.md edit was overwritten"
 if grep -q '^  applied ' "$TMP/setup2.out"; then fail "second setup applied a step"; fi
 pass "second setup applied nothing and kept the edit"
