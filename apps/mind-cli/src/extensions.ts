@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import type { SetupAnswers } from '@openclaw-mind/contracts';
-import { extensionsDir } from './paths.js';
+import { extensionsDir, mindCliFile } from './paths.js';
 
 /** One MIND extension that setup installs into OpenClaw (ADR-0003). */
 export interface MindExtension {
@@ -17,6 +17,10 @@ export interface MindExtension {
 /** Every extension setup installs, in install order. Adding an extension means adding a row here. */
 export const MIND_EXTENSIONS: readonly MindExtension[] = [
   { name: 'mind-core', path: join(extensionsDir, 'mind-core'), configFor: (answers) => ({ mindHome: answers.mindHome }) },
+  { name: 'mind-memory', path: join(extensionsDir, 'mind-memory'), configFor: (answers) => ({ mindHome: answers.mindHome }) },
+  { name: 'mind-agents', path: join(extensionsDir, 'mind-agents'), configFor: (answers) => ({ mindHome: answers.mindHome }) },
+  // Jobs run in a detached `mind job run`, so this one also needs to know where the CLI is.
+  { name: 'mind-execution', path: join(extensionsDir, 'mind-execution'), configFor: (answers) => ({ mindHome: answers.mindHome, mindCli: mindCliFile }) },
 ];
 
 const packageSchema = z.object({ version: z.string() });

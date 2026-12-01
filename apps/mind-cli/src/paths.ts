@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 /** apps/mind-cli/{src,dist}/paths.* sits three levels below the repository root. */
 const here = dirname(fileURLToPath(import.meta.url));
 export const repoRoot = resolve(here, '../../..');
+/** The built `mind` entry point. The execution extension runs jobs through it. */
+export const mindCliFile = join(repoRoot, 'apps', 'mind-cli', 'dist', 'main.js');
 export const extensionsDir = join(repoRoot, 'extensions');
 export const templatesDir = join(repoRoot, 'templates', 'workspace');
 export const mcpPolicyFile = join(repoRoot, 'apps', 'mind-cli', 'data', 'mcp-policy.json');

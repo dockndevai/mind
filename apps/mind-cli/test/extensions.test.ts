@@ -34,18 +34,33 @@ async function fixtureExtension(name: string, version: string): Promise<MindExte
 
 const mindCore = MIND_EXTENSIONS[0]!;
 
+const parsedAnswers = (home = '/h/mind-home') => {
+  const answers = parseSetupAnswers({ persona: { name: 'Ada', role: 'tester' }, mindHome: home, channel: 'none' });
+  if (!answers.ok) throw new Error(answers.errors.join());
+  return answers.value;
+};
+
 describe('the extension registry', () => {
-  it('lists mind-core with the config the plugin needs', async () => {
-    const answers = parseSetupAnswers({ persona: { name: 'Ada', role: 'tester' }, mindHome: '/h/mind-home', channel: 'none' });
-    if (!answers.ok) throw new Error(answers.errors.join());
-    expect(MIND_EXTENSIONS.map((e) => e.name)).toEqual(['mind-core']);
-    expect(mindCore.configFor(answers.value)).toEqual({ mindHome: '/h/mind-home' });
+  it('lists every extension with the config its plugin needs', async () => {
+    expect(MIND_EXTENSIONS.map((e) => e.name)).toEqual(['mind-core', 'mind-memory', 'mind-agents', 'mind-execution']);
+    const configs = Object.fromEntries(MIND_EXTENSIONS.map((e) => [e.name, e.configFor(parsedAnswers())]));
+    expect(configs['mind-core']).toEqual({ mindHome: '/h/mind-home' });
+    expect(configs['mind-memory']).toEqual({ mindHome: '/h/mind-home' });
+    expect(configs['mind-agents']).toEqual({ mindHome: '/h/mind-home' });
+    expect(configs['mind-execution']).toEqual({ mindHome: '/h/mind-home', mindCli: expect.stringMatching(/apps\/mind-cli\/dist\/main\.js$/) });
   });
 
-  it('points at a package whose manifest id is the registry name', async () => {
-    const manifest = JSON.parse(await readFile(join(mindCore.path, 'openclaw.plugin.json'), 'utf8')) as { id: string; version: string };
-    expect(manifest.id).toBe(mindCore.name);
-    expect(manifest.version).toBe(await expectedVersion(mindCore));
+  it.each(MIND_EXTENSIONS.map((e) => [e.name, e] as const))('%s points at a package whose manifest matches the registry', async (_name, ext) => {
+    const manifest = JSON.parse(await readFile(join(ext.path, 'openclaw.plugin.json'), 'utf8')) as {
+      id: string;
+      version: string;
+      configSchema: { required: string[]; properties: Record<string, unknown> };
+    };
+    expect(manifest.id).toBe(ext.name);
+    expect(manifest.version).toBe(await expectedVersion(ext));
+    const config = Object.keys(ext.configFor(parsedAnswers())).sort();
+    expect(config).toEqual(Object.keys(manifest.configSchema.properties).sort());
+    expect(manifest.configSchema.required.sort()).toEqual(config);
   });
 });
 
@@ -54,16 +69,20 @@ describe('mind-extensions step', () => {
     const h = await makeHarness();
     expect(await runSetup(setup(await writeAnswers(h.home)), h.deps)).toBe(0);
 
-    expect(h.fake.mutations.filter((m) => m.includes('Plugin'))).toEqual(['installPlugin mind-core', 'setPluginConfig mind-core', 'enablePlugin mind-core']);
-    expect(await h.fake.plugin('mind-core')).toMatchObject({
-      id: 'mind-core',
-      version: await expectedVersion(mindCore),
-      enabled: true,
-      config: { mindHome: h.home },
-    });
+    expect(h.fake.mutations.filter((m) => m.includes('Plugin'))).toEqual(
+      MIND_EXTENSIONS.flatMap((e) => [`installPlugin ${e.name}`, `setPluginConfig ${e.name}`, `enablePlugin ${e.name}`]),
+    );
+    for (const ext of MIND_EXTENSIONS) {
+      expect(await h.fake.plugin(ext.name)).toMatchObject({
+        id: ext.name,
+        version: await expectedVersion(ext),
+        enabled: true,
+        config: ext.configFor(parsedAnswers(h.home)),
+      });
+    }
     const config = await readConfig(h);
     expect(config.applied).toContain('mind-extensions');
-    expect(JSON.parse(config.restore['mind-extensions'])).toEqual(['mind-core']);
+    expect(JSON.parse(config.restore['mind-extensions'])).toEqual(MIND_EXTENSIONS.map((e) => e.name).sort());
   });
 
   it('applies nothing on a second run', async () => {
