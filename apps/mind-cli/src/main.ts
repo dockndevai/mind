@@ -40,6 +40,10 @@ async function main(argv: string[]): Promise<number> {
       help: { type: 'boolean', default: false },
     },
   });
+  if (values.help) {
+    console.log(USAGE);
+    return 0;
+  }
   const home = expandHome(values.home ?? process.env['MIND_HOME'] ?? defaultMindHome());
   switch (command) {
     case 'setup':
@@ -50,7 +54,7 @@ async function main(argv: string[]): Promise<number> {
       return runUninstall({ home, profile: values.profile, purge: values.purge }, deps);
     default:
       console.log(USAGE);
-      return command === undefined || command === 'help' || values.help ? 0 : 2;
+      return command === undefined || command === 'help' ? 0 : 2;
   }
 }
 
