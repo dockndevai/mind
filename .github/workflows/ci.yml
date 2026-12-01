@@ -20,4 +20,6 @@ jobs:
       - run: npm install -g openclaw@2026.11.13
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
+      # The job harness end to end with the stub runner: queueing, hiring, plan review, plan-first, the office.
+      - run: bash scripts/dry-run.sh
       - run: pnpm e2e
