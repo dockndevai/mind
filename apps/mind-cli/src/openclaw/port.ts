@@ -27,12 +27,23 @@ export interface Binding {
   accountId: string | undefined;
 }
 
+/** One conversation session OpenClaw stores for an agent. `status` is "running" while a run is in flight. */
+export interface SessionInfo {
+  key: string;
+  agentId: string;
+  status: string | undefined;
+  /** Epoch milliseconds of the session's last update. */
+  updatedAt: number;
+}
+
 export interface OpenClaw {
   /** The installed version, or null when the `openclaw` command is not found. */
   version(): Promise<string | null>;
   gatewayRunning(): Promise<boolean>;
 
   listAgents(): Promise<AgentInfo[]>;
+  /** Read-only. Sessions of every agent updated within the last `activeMinutes`. */
+  listSessions(activeMinutes: number): Promise<SessionInfo[]>;
   addAgent(id: string, workspace: string): Promise<void>;
   setAgentName(id: string, name: string): Promise<void>;
   deleteAgent(id: string): Promise<void>;

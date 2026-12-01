@@ -1,11 +1,20 @@
 import { z } from 'zod';
 import { extractOpenClawVersion } from '@openclaw-mind/contracts';
 import { execCapture } from '../exec.js';
-import type { AgentInfo, AgentModel, Binding, ExecPolicy, OpenClaw } from './port.js';
+import type { AgentInfo, AgentModel, Binding, ExecPolicy, OpenClaw, SessionInfo } from './port.js';
 
 const agentsSchema = z.array(
   z.object({ id: z.string(), name: z.string().optional(), identityName: z.string().optional(), workspace: z.string() }),
 );
+
+const sessionsSchema = z.object({
+  sessions: z.array(z.object({ key: z.string(), agentId: z.string(), status: z.string().optional(), updatedAt: z.number() })),
+});
+
+/** The sessions inside `openclaw sessions --json`, reduced to what MIND reads. */
+export function parseSessions(json: unknown): SessionInfo[] {
+  return sessionsSchema.parse(json).sessions.map((s) => ({ key: s.key, agentId: s.agentId, status: s.status, updatedAt: s.updatedAt }));
+}
 
 const scope = z.object({
   agentId: z.string(),
@@ -72,6 +81,10 @@ export class OpenClawCli implements OpenClaw {
   async listAgents(): Promise<AgentInfo[]> {
     const list = agentsSchema.parse(parseJsonOutput(await this.run(['agents', 'list', '--json'])));
     return list.map((a) => ({ id: a.id, name: a.identityName ?? a.name, workspace: a.workspace }));
+  }
+
+  async listSessions(activeMinutes: number): Promise<SessionInfo[]> {
+    return parseSessions(parseJsonOutput(await this.run(['sessions', '--all-agents', '--active', String(activeMinutes), '--json'])));
   }
 
   async addAgent(id: string, workspace: string): Promise<void> {
