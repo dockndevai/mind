@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@openclaw-mind/agents": ["../../services/agents/src/index.ts"],
+      "@openclaw-mind/contracts": ["../../packages/contracts/src/index.ts"],
+      "@openclaw-mind/memory": ["../../services/memory/src/index.ts"]
+    }
+  },
+  "include": ["src", "test"]
+}

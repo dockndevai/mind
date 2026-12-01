@@ -1,0 +1,101 @@
+import { mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { openAgents } from '@openclaw-mind/agents';
+import { describe, expect, it } from 'vitest';
+import { hirePreview, moveIn, personaId, proposeSkill, residents, skills } from '../src/tools.js';
+
+/** A MIND home with a mind.config.json the way setup writes it, for the persona id. */
+async function homeWithPersona(id = 'ada'): Promise<string> {
+  const home = join(await realpath(await mkdtemp(join(tmpdir(), 'mind-agents-ext-'))), 'mind-home');
+  await mkdir(home, { recursive: true });
+  await writeFile(join(home, 'mind.config.json'), JSON.stringify({ mindVersion: '0.1.0', answers: { persona: { id, name: 'Ada', role: 'tester' } }, applied: [], restore: {} }));
+  return home;
+}
+
+const plan = (seats: string): string => `# Plan\n\n## Goal\nx\n\n## Agents needed\n${seats}\n`;
+
+describe('residents', () => {
+  it('says so when nobody lives here, then lists whoever moved in', async () => {
+    const home = await homeWithPersona();
+    expect((await residents(home, {})).message).toBe('Nobody lives here yet.');
+    const moved = await moveIn(home, { name: 'Sam Lee', role: 'reviewer', skills: ['SQL', 'review'], tier: 'high' });
+    expect(moved.resident).toMatchObject({ id: 'sam-lee', tier: 'high', skills: ['sql', 'review'] });
+    expect((await residents(home, {})).residents).toEqual([{ id: 'sam-lee', name: 'Sam Lee', role: 'reviewer', tier: 'high', skills: ['sql', 'review'], equipped: [] }]);
+  });
+
+  it('defaults the tier to mid and reports a duplicate', async () => {
+    const home = await homeWithPersona();
+    expect((await moveIn(home, { name: 'Kim', role: 'dev', skills: [] })).resident.tier).toBe('mid');
+    await expect(moveIn(home, { name: 'kim', role: 'dev', skills: [] })).rejects.toThrow(/already lives here/);
+  });
+
+  it('rejects a bad tier, missing role and unknown fields', async () => {
+    const home = await homeWithPersona();
+    await expect(moveIn(home, { name: 'Kim', role: 'dev', skills: [], tier: 'ultra' })).rejects.toThrow(/tier/);
+    await expect(moveIn(home, { name: 'Kim', skills: [] })).rejects.toThrow(/role/);
+    await expect(moveIn(home, { name: 'Kim', role: 'dev', skills: [], model: 'x' })).rejects.toThrow(/Invalid input/);
+  });
+});
+
+describe('skill proposals', () => {
+  it('files the proposal under the persona and leaves review and acceptance to others', async () => {
+    const home = await homeWithPersona('ada');
+    const r = await proposeSkill(home, { name: 'release-notes', text: '1. Read the log\n2. Write', evidenceJob: '20261202-x-ab12' });
+    expect(r.message).toContain('You cannot accept it yourself');
+    const agents = openAgents(home);
+    const [p] = await agents.skills.list('proposed');
+    expect(p).toMatchObject({ id: r.proposal, proposedBy: 'ada', evidenceJob: '20261202-x-ab12', needsNewTools: [] });
+    await expect(agents.skills.review(r.proposal, 'approve', 'ada', '')).rejects.toThrow(/cannot review/);
+    expect((await skills(home, {})).proposals).toEqual([
+      { id: r.proposal, name: 'release-notes', proposedBy: 'ada', evidenceJob: '20261202-x-ab12', review: 'awaiting review', needsNewTools: [], userApproved: false },
+    ]);
+  });
+
+  it('rejects a path-like name or job id before anything is written', async () => {
+    const home = await homeWithPersona();
+    await expect(proposeSkill(home, { name: '../evil', text: 't', evidenceJob: 'j1' })).rejects.toThrow(/name/);
+    await expect(proposeSkill(home, { name: 'ok', text: 't', evidenceJob: '../j' })).rejects.toThrow(/evidenceJob/);
+    expect(await openAgents(home).skills.list('proposed')).toEqual([]);
+  });
+
+  it('tells the user to run setup when there is no persona', async () => {
+    const home = join(await realpath(await mkdtemp(join(tmpdir(), 'mind-agents-ext-'))), 'empty');
+    await expect(proposeSkill(home, { name: 'ok', text: 't', evidenceJob: 'j1' })).rejects.toThrow(/mind setup/);
+  });
+});
+
+describe('the agent cannot approve its own changes (ADR-0013)', () => {
+  it('registers no tool that accepts a skill, approves one or moves a resident out', async () => {
+    const source = await readFile(new URL('../src/index.ts', import.meta.url), 'utf8');
+    const names = [...source.matchAll(/name: '(mind_[a-z_]+)'/g)].map((m) => m[1]);
+    expect(names).toEqual(['mind_residents', 'mind_move_in', 'mind_skill_propose', 'mind_skills', 'mind_hire_preview']);
+    expect(source).not.toMatch(/approveByUser|\.accept\(|moveOut|\.review\(/);
+  });
+});
+
+describe('personaId', () => {
+  it('reads the id setup wrote', async () => {
+    expect(await personaId(await homeWithPersona('banner'))).toBe('banner');
+  });
+});
+
+describe('hirePreview', () => {
+  it('shows who fills each seat and writes nothing', async () => {
+    const home = await homeWithPersona();
+    await moveIn(home, { name: 'Ana', role: 'dev', skills: ['sql'] });
+    const r = await hirePreview(home, { planText: plan('- db: skills=sql\n- ui: skills=css') });
+    expect(r.seats).toEqual([
+      expect.objectContaining({ seat: 'db', filledBy: 'ana', resident: true }),
+      expect.objectContaining({ seat: 'ui', filledBy: 'hire-ui', resident: false }),
+    ]);
+    expect((await residents(home, {})).residents).toHaveLength(1);
+  });
+
+  it('says a plan with no helpers needs none and names what is wrong with a bad section', async () => {
+    const home = await homeWithPersona();
+    expect((await hirePreview(home, { planText: plan('- none') })).message).toBe('The plan needs no helpers.');
+    await expect(hirePreview(home, { planText: plan('- x: tier=bogus') })).rejects.toThrow(/Agents needed/);
+    await expect(hirePreview(home, { planText: '' })).rejects.toThrow(/planText/);
+  });
+});
