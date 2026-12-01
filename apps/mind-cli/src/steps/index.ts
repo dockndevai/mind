@@ -3,6 +3,7 @@ import type { Step } from '../step.js';
 import { execAllowlist } from './exec-allowlist.js';
 import { mcpServers } from './mcp-servers.js';
 import { mindConfig } from './mind-config.js';
+import { mindExtensions } from './mind-extensions.js';
 import { mindHome } from './mind-home.js';
 import { openclawAgent } from './openclaw-agent.js';
 import { personaModel } from './persona-model.js';
@@ -16,6 +17,7 @@ export function stepsFor(answers: SetupAnswers): Step[] {
     mindHome,
     personaWorkspace,
     openclawAgent,
+    mindExtensions,
     personaModel,
     execAllowlist,
     ...(answers.channel === 'telegram' ? [telegramChannel] : []),

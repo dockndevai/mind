@@ -2,6 +2,7 @@ import { mkdtemp, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Deps, Prompts } from '../src/deps.js';
+import { MIND_EXTENSIONS, type MindExtension } from '../src/extensions.js';
 import { allowlistFile, mcpPolicyFile, templatesDir } from '../src/paths.js';
 import { FakeOpenClaw } from './fake-openclaw.js';
 
@@ -28,7 +29,9 @@ const noPrompts = (calls: string[]): Prompts => ({
   },
 });
 
-export async function makeHarness(opts: { fake?: FakeOpenClaw; env?: NodeJS.ProcessEnv; prompts?: Prompts } = {}): Promise<Harness> {
+export async function makeHarness(
+  opts: { fake?: FakeOpenClaw; env?: NodeJS.ProcessEnv; prompts?: Prompts; extensions?: readonly MindExtension[] } = {},
+): Promise<Harness> {
   const fake = opts.fake ?? new FakeOpenClaw();
   const out: string[] = [];
   const promptCalls: string[] = [];
@@ -37,6 +40,7 @@ export async function makeHarness(opts: { fake?: FakeOpenClaw; env?: NodeJS.Proc
     env: opts.env ?? {},
     nodeVersion: 'v24.23.0',
     templatesDir,
+    extensions: opts.extensions ?? MIND_EXTENSIONS,
     allowlistFile,
     mcpPolicyFile,
     claudeConfigFile: join(home, '..', 'claude.json'),

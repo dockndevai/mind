@@ -91,6 +91,7 @@ export async function runSetup(opts: SetupOptions, deps: Deps): Promise<number> 
     openclaw,
     mindVersion: MIND_VERSION,
     templatesDir: deps.templatesDir,
+    extensions: deps.extensions,
     allowlistFile: deps.allowlistFile,
     mcpPolicyFile: deps.mcpPolicyFile,
     claudeConfigFile: deps.claudeConfigFile,

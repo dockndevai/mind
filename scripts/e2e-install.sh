@@ -54,6 +54,33 @@ mcp_names() { "${OC[@]}" config get mcp.servers 2>/dev/null | node -e 'const s=r
 deny_of() { "${OC[@]}" config get "agents.entries.$1.tools.deny" 2>/dev/null | node -e 'const s=require("fs").readFileSync(0,"utf8");const i=s.indexOf("[");console.log(i<0?"":JSON.parse(s.slice(i)).join(" "))'; }
 model_of() { "${OC[@]}" config get "agents.entries.ada" 2>/dev/null | node -e 'const s=require("fs").readFileSync(0,"utf8");const j=JSON.parse(s.slice(s.indexOf("{")));const m=j.model;console.log(m?m+" "+((j.models||{})[m]?.agentRuntime?.id??"none"):"none")'; }
 
+# Plugin helpers. `inspect --runtime --json` loads the plugin in OpenClaw and lists what it registered.
+plugin_ids() { "${OC[@]}" plugins list --json 2>/dev/null | node -e 'const s=require("fs").readFileSync(0,"utf8");console.log(JSON.parse(s.slice(s.indexOf("{"))).plugins.map((p)=>p.id).sort().join(" "))'; }
+# Prints "<status> <enabled> <version> <tools>" for a plugin, or "missing".
+plugin_state() {
+  local out
+  out="$("${OC[@]}" plugins inspect "$1" --runtime --json 2>/dev/null)" || { echo missing; return; }
+  node -e 'const s=process.argv[1];const j=JSON.parse(s.slice(s.indexOf("{")));const p=j.plugin;console.log([p.status,p.enabled,p.packageVersion??p.version,j.tools.flatMap((t)=>t.names).sort().join(",")].join(" "))' "$out"
+}
+# One line per extension in the repository: "<id> <plugin_state it must have after setup>".
+expected_extensions() {
+  local manifest
+  for manifest in "$ROOT"/extensions/*/openclaw.plugin.json; do
+    node -e 'const m=require(process.argv[1]);const p=require(process.argv[2]);console.log(m.id+" loaded true "+p.version+" "+[...m.contracts.tools].sort().join(","))' "$manifest" "$(dirname "$manifest")/package.json"
+  done
+}
+EXT=mind-core   # the extension the repair and config checks use
+plugin_config_home() { "${OC[@]}" config get "plugins.entries.$1.config.mindHome" 2>/dev/null | tail -1; }
+BASE_PLUGINS="$(plugin_ids)"
+EXPECTED_EXTENSIONS="$(expected_extensions)"
+[[ -n "$EXPECTED_EXTENSIONS" ]] || fail "no extensions found under extensions/"
+
+# The plugin SDK checks that need no install: the manifest is valid and the compiled entry exports what it declares.
+for dir in "$ROOT"/extensions/*/; do
+  "${OC[@]}" plugins validate --root "$dir" --entry ./dist/index.js >"$TMP/validate.out" 2>&1 || { cat "$TMP/validate.out"; fail "plugins validate failed for $dir"; }
+done
+pass "plugins validate accepts every extension"
+
 # 1. Negative: a minimum above the installed version stops setup before any step.
 set +e
 MIND_TEST_MIN_OPENCLAW_VERSION=2099.1.1 "${MIND[@]}" setup --config "$TMP/answers.json" --profile "$PROFILE" >"$TMP/neg.out" 2>&1
@@ -86,6 +113,32 @@ if [[ $MCP == 1 ]]; then
 fi
 pass "setup registered the agent and wrote the workspace"
 
+# 2b. Every MIND extension is installed, enabled, loads, and registered its tools. Nothing else changed.
+while read -r id expected; do
+  [[ -n "$id" ]] || continue
+  [[ "$(plugin_state "$id")" == "$expected" ]] || fail "$id should be '$expected' but is '$(plugin_state "$id")'"
+done <<<"$EXPECTED_EXTENSIONS"
+[[ "$(plugin_config_home "$EXT")" == "$HOME_DIR" ]] || fail "$EXT is not configured for $HOME_DIR: $(plugin_config_home "$EXT")"
+[[ "$(plugin_ids)" == "$(echo "$BASE_PLUGINS $(cut -d' ' -f1 <<<"$EXPECTED_EXTENSIONS" | paste -sd' ' -)" | tr ' ' '\n' | sort | paste -sd' ' -)" ]] || fail "setup changed plugins other than the MIND extensions: $(plugin_ids)"
+"${OC[@]}" plugins doctor --json 2>/dev/null | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8"));process.exit(j.ok&&j.pluginErrors.length===0?0:1)' || fail "openclaw plugins doctor reports a plugin error"
+pass "MIND extensions installed, enabled, loaded, tools registered: $(cut -d' ' -f1 <<<"$EXPECTED_EXTENSIONS" | paste -sd' ' -)"
+
+# 2c. With a Claude Code login the persona can run a real turn, so the tool is exercised end to end: the persona
+# calls mind_status through OpenClaw and the answer carries the MIND version setup wrote. Skipped without a login.
+if [[ $CLAUDE == 1 ]]; then
+  MIND_VERSION_WRITTEN="$(node -p 'require(process.argv[1]).mindVersion' "$HOME_DIR/mind.config.json")"
+  "${OC[@]}" agent --local --agent ada --json --timeout 150 \
+    --message "Call the mind_status tool exactly once, then reply with only the mindVersion and the persona id it returned." \
+    >"$TMP/turn.json" 2>"$TMP/turn.err" || { tail -5 "$TMP/turn.err"; fail "agent turn failed"; }
+  node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const t=j.meta.toolSummary;
+    if(!t.tools.includes("mcp__openclaw__mind_status")||t.failures!==0){console.error(JSON.stringify(t));process.exit(1)}
+    if(!j.payloads.map((p)=>p.text).join(" ").includes(process.argv[2])){console.error(JSON.stringify(j.payloads));process.exit(2)}' "$TMP/turn.json" "$MIND_VERSION_WRITTEN" \
+    || fail "the persona did not call mind_status and report version $MIND_VERSION_WRITTEN"
+  pass "a real persona turn called mind_status and reported MIND $MIND_VERSION_WRITTEN"
+else
+  echo "skip a real persona turn: Claude Code is not logged in; plugin inspect proves the tool is registered"
+fi
+
 # 3. Doctor. The throwaway profile has no Gateway running, so the Gateway must be the only failure.
 set +e
 "${MIND[@]}" doctor --home "$HOME_DIR" --profile "$PROFILE" >"$TMP/doctor.out" 2>&1
@@ -97,7 +150,26 @@ expected="FAIL  Gateway"
 [[ $CLAUDE == 1 ]] || expected="$(printf 'FAIL  Gateway\nFAIL  Persona model through Claude Code')"
 [[ "$(grep '^FAIL' "$TMP/doctor.out")" == "$expected" ]] || fail "doctor failed on something unexpected"
 grep -q "openclaw --profile $PROFILE gateway start" "$TMP/doctor.out" || fail "doctor gave no Gateway fix"
+grep -q '^ok    MIND extensions in OpenClaw' "$TMP/doctor.out" || fail "doctor does not report the extensions as healthy"
 pass "doctor fails only on what this machine lacks"
+
+# 3b. A plugin that fails to load makes doctor fail with the fix, and setup repairs it.
+EXT_DIR="$("${OC[@]}" plugins inspect "$EXT" --json 2>/dev/null | node -e 'const s=require("fs").readFileSync(0,"utf8");console.log(JSON.parse(s.slice(s.indexOf("{"))).plugin.rootDir)')"
+[[ -f "$EXT_DIR/dist/index.js" && "$EXT_DIR" == "$HOME/.openclaw-$PROFILE/"* ]] || fail "unexpected install dir for $EXT: $EXT_DIR"
+echo 'throw new Error("e2e: broken extension");' > "$EXT_DIR/dist/index.js"
+set +e
+"${MIND[@]}" doctor --home "$HOME_DIR" --profile "$PROFILE" >"$TMP/doctor-broken.out" 2>&1
+broken=$?
+set -e
+[[ $broken -ne 0 ]] || fail "doctor should fail when $EXT does not load"
+grep -q '^FAIL  MIND extensions in OpenClaw' "$TMP/doctor-broken.out" || fail "doctor did not name the extension step"
+grep -q 'e2e: broken extension' "$TMP/doctor-broken.out" || fail "doctor did not show the load error"
+grep -q "openclaw plugins inspect $EXT --runtime" "$TMP/doctor-broken.out" || fail "doctor gave no fix for the broken extension"
+pass "doctor fails on an extension that does not load, with the error and the fix"
+run_setup "$TMP/setup-repair.out"
+grep -q '^  applied MIND extensions in OpenClaw' "$TMP/setup-repair.out" || fail "setup did not repair the extension"
+[[ "$(plugin_state "$EXT")" == "$(grep "^$EXT " <<<"$EXPECTED_EXTENSIONS" | cut -d' ' -f2-)" ]] || fail "$EXT is not healthy after repair: $(plugin_state "$EXT")"
+pass "setup reinstalled the broken extension"
 
 # 4. A user edit survives a second setup, and the second setup applies nothing.
 echo "my own soul" > "$HOME_DIR/agents/ada/SOUL.md"
@@ -114,6 +186,10 @@ pass "second setup applied nothing and kept the edit"
 if "${MIND[@]}" doctor --home "$HOME_DIR" --profile "$PROFILE" >/dev/null 2>&1; then fail "doctor should fail after uninstall"; fi
 [[ -z "$(mcp_names)" ]] || fail "MCP servers left after uninstall: $(mcp_names)"
 for other in $BASELINE; do [[ -z "$(deny_of "$other")" ]] || fail "deny left on $other: $(deny_of "$other")"; done
-pass "uninstall removed the agent and kept MIND home"
+while read -r id _; do [[ "$(plugin_state "$id")" == missing ]] || fail "$id still installed after uninstall: $(plugin_state "$id")"; done <<<"$EXPECTED_EXTENSIONS"
+[[ "$(plugin_ids)" == "$BASE_PLUGINS" ]] || fail "uninstall changed the plugin list: $(plugin_ids)"
+"${OC[@]}" config validate >/dev/null 2>&1 || fail "OpenClaw config no longer validates after uninstall"
+"${OC[@]}" plugins doctor --json 2>/dev/null | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8"));process.exit(j.ok?0:1)' || fail "openclaw plugins doctor fails after uninstall"
+pass "uninstall removed the agent and the extension, kept MIND home, and OpenClaw still validates"
 
 printf '\nAll e2e checks passed.\n'
