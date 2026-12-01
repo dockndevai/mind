@@ -340,7 +340,9 @@ The persona can request permissions and assign granted ones to workers. It canno
 
 The user chose an allowlist model. Routine development commands run without a prompt. Everything else asks the user and is denied if no one answers.
 
-M0 implements this with OpenClaw's own exec approvals. Setup installs a starter allowlist (read-only inspection, Git read operations, package-manager test and build commands) and sets the fallback to deny. From M5 the policy service generates the allowlist from per-project rules and records every decision.
+M0 implements this with OpenClaw's own exec approvals, set for the persona agent only. Setup installs a starter allowlist of programs (file inspection, `git`, `rg`, `node`, `npm`, `pnpm`), sets the agent to ask on anything else, and relies on OpenClaw's default of denying when nobody answers.
+
+OpenClaw matches the program's path, not its arguments. Allowing `git` therefore allows every `git` subcommand, including a force-push. The rules under which job agents work forbid that, and until M5 nothing but those instructions enforces it. From M5 the policy service applies rules at the level of the full command and records every decision.
 
 Approval of a command is not a sandbox. An approved command can touch any file the Gateway process can reach. Worktrees and containers, added in M4, are what confine a task.
 
