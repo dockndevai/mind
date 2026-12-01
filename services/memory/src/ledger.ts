@@ -20,6 +20,12 @@ export function priorExperience(entries: readonly LedgerEntry[], role: string | 
     .slice(0, n);
 }
 
+/** What a reader of the ledger asks for: the entries matching a role or skills, or just the newest when neither is given. */
+export function recentEntries(entries: readonly LedgerEntry[], filter: { role?: string | undefined; skills?: readonly string[] | undefined; limit?: number } = {}): LedgerEntry[] {
+  const { role, skills = [], limit = 20 } = filter;
+  return role !== undefined || skills.length > 0 ? priorExperience(entries, role, skills, limit) : newestFirst(entries).slice(0, limit);
+}
+
 /** The latest helper hires, for a planner deciding whom to hire next. */
 export function hiringHistory(entries: readonly LedgerEntry[], n = 5): LedgerEntry[] {
   return newestFirst(entries.filter((e) => e.kind === 'helper')).slice(0, n);

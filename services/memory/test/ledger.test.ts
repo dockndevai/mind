@@ -3,7 +3,7 @@ import { appendFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { openMemory, stateDir } from '../src/index.js';
+import { openMemory, recentEntries, stateDir } from '../src/index.js';
 import { entry, tempHome } from './helpers.js';
 
 const ledgerOf = async () => openMemory(await tempHome()).ledger;
@@ -133,4 +133,17 @@ describe('concurrent appends', () => {
     const seen = new Set(lines.map((l) => { const o = JSON.parse(l) as { worker: string; i: number }; return `${o.worker}:${o.i}`; }));
     expect(seen.size).toBe(workers * each);
   }, 30_000);
+});
+
+describe('recentEntries', () => {
+  const entries = [entry({ role: 'planner', skills: ['sql'] }), entry({ role: 'builder', skills: ['css'] }), entry({ role: 'builder', skills: ['sql'] })];
+
+  it('returns the newest entries when no filter is given, up to the limit', () => {
+    expect(recentEntries(entries, { limit: 2 })).toEqual([entries[2], entries[1]]);
+  });
+
+  it('filters by role or overlapping skills, newest first', () => {
+    expect(recentEntries(entries, { role: 'planner' })).toEqual([entries[0]]);
+    expect(recentEntries(entries, { skills: ['sql'] })).toEqual([entries[2], entries[0]]);
+  });
 });

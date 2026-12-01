@@ -1,4 +1,4 @@
-import { failingRoles, failingSkills, newestFirst, openMemory, priorExperience, renderPriorExperience, type Failing } from '@openclaw-mind/memory';
+import { failingRoles, failingSkills, openMemory, recentEntries, renderPriorExperience, type Failing } from '@openclaw-mind/memory';
 
 type Print = (line: string) => void;
 
@@ -25,8 +25,7 @@ export async function runLedger(opts: LedgerOptions, print: Print): Promise<numb
     printFailing('Failing skills', failingSkills(entries), print);
   } else {
     const skills = (opts.skills ?? '').split(',').map((s) => s.trim()).filter(Boolean);
-    const filtered = opts.role !== undefined || skills.length > 0;
-    const shown = filtered ? priorExperience(entries, opts.role, skills, LIMIT) : newestFirst(entries).slice(0, LIMIT);
+    const shown = recentEntries(entries, { role: opts.role, skills, limit: LIMIT });
     print(shown.length === 0 ? 'The ledger has no matching entries.' : renderPriorExperience(shown));
   }
   if (malformed.length > 0) print(`(skipped ${malformed.length} malformed line(s))`);
