@@ -1,0 +1,60 @@
+import { describe, expect, it } from 'vitest';
+import { mindConfigSchema, parseSetupAnswers, toPersonaId } from '../src/index.js';
+
+const valid = { persona: { name: 'Jarvis', role: 'chief of staff' }, mindHome: '/tmp/mind-home', channel: 'none' };
+
+describe('parseSetupAnswers', () => {
+  it('derives the persona id from the name', () => {
+    const r = parseSetupAnswers(valid);
+    expect(r.ok && r.value.persona.id).toBe('jarvis');
+  });
+
+  it('keeps an explicit valid id and the optional profile', () => {
+    const r = parseSetupAnswers({ ...valid, persona: { ...valid.persona, id: 'jv' }, profile: 'mindtest' });
+    expect(r.ok && [r.value.persona.id, r.value.profile]).toEqual(['jv', 'mindtest']);
+  });
+
+  it.each([
+    ['relative mindHome', { ...valid, mindHome: 'mind-home' }, /mindHome: must be an absolute path/],
+    ['unknown channel', { ...valid, channel: 'whatsapp' }, /channel/],
+    ['empty name', { ...valid, persona: { name: ' ', role: 'x' } }, /persona\.name/],
+    ['name with no slug', { ...valid, persona: { name: '!!!', role: 'x' } }, /persona\.id/],
+    ['reserved id', { ...valid, persona: { name: 'Main', role: 'x' } }, /reserved/],
+    ['unknown key', { ...valid, extra: 1 }, /extra/],
+    ['bad profile', { ...valid, profile: '../x' }, /profile/],
+  ])('rejects %s', (_label, input, message) => {
+    const r = parseSetupAnswers(input);
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.errors.join('\n')).toMatch(message);
+  });
+
+  it.each([
+    [{ ...valid, telegramToken: '123:abc' }, 'telegramToken'],
+    [{ ...valid, persona: { ...valid.persona, apiKey: 'x' } }, 'persona.apiKey'],
+  ])('refuses secrets anywhere in the answers and names the key', (input, key) => {
+    const r = parseSetupAnswers(input);
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.errors[0]).toContain(key);
+      expect(r.errors[0]).toContain('MIND_TELEGRAM_TOKEN');
+      expect(r.errors[0]).not.toContain('123:abc');
+    }
+  });
+});
+
+describe('toPersonaId', () => {
+  it.each([
+    ['Banner', 'banner'],
+    ['Dr. Strange 2', 'dr-strange-2'],
+    ['Jörg Müller', 'jorg-muller'],
+  ])('%s -> %s', (name, id) => expect(toPersonaId(name)).toBe(id));
+});
+
+describe('mindConfigSchema', () => {
+  it('round-trips a parsed answer set', () => {
+    const a = parseSetupAnswers(valid);
+    if (!a.ok) throw new Error('setup');
+    const config = { mindVersion: '0.1.0', answers: a.value, applied: ['mind-home'] };
+    expect(mindConfigSchema.parse(JSON.parse(JSON.stringify(config)))).toEqual(config);
+  });
+});

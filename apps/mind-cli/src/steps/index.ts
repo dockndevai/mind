@@ -1,0 +1,20 @@
+import type { SetupAnswers } from '@openclaw-mind/contracts';
+import type { Step } from '../step.js';
+import { execAllowlist } from './exec-allowlist.js';
+import { mindConfig } from './mind-config.js';
+import { mindHome } from './mind-home.js';
+import { openclawAgent } from './openclaw-agent.js';
+import { personaWorkspace } from './persona-workspace.js';
+import { telegramChannel } from './telegram-channel.js';
+
+/** The ordered step list for these answers (ADR-0009). The one place that decides what runs. */
+export function stepsFor(answers: SetupAnswers): Step[] {
+  return [
+    mindHome,
+    personaWorkspace,
+    openclawAgent,
+    execAllowlist,
+    ...(answers.channel === 'telegram' ? [telegramChannel] : []),
+    mindConfig,
+  ];
+}

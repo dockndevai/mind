@@ -1,0 +1,49 @@
+/**
+ * Everything MIND does to OpenClaw goes through this interface (ADR-0001, ADR-0010).
+ * Steps depend on it. Tests use a fake. The real one spawns the `openclaw` CLI.
+ */
+export interface AgentInfo {
+  id: string;
+  /** Display name from the agent's identity. */
+  name: string | undefined;
+  workspace: string;
+}
+
+/** The effective exec policy OpenClaw reports for one agent. */
+export interface ExecPolicy {
+  security: string;
+  ask: string;
+  askFallback: string;
+}
+
+export interface Binding {
+  channel: string;
+  accountId: string | undefined;
+}
+
+export interface OpenClaw {
+  /** The installed version, or null when the `openclaw` command is not found. */
+  version(): Promise<string | null>;
+  gatewayRunning(): Promise<boolean>;
+
+  listAgents(): Promise<AgentInfo[]>;
+  addAgent(id: string, workspace: string): Promise<void>;
+  setAgentName(id: string, name: string): Promise<void>;
+  deleteAgent(id: string): Promise<void>;
+
+  /** null when OpenClaw does not know the agent. */
+  execPolicy(agentId: string): Promise<ExecPolicy | null>;
+  /** Scoped to one agent. Never touches the host-wide policy. */
+  setAgentExec(agentId: string, policy: { security: 'allowlist'; ask: 'on-miss' }): Promise<void>;
+  clearAgentExec(agentId: string): Promise<void>;
+  allowlist(agentId: string): Promise<string[]>;
+  allowCommand(agentId: string, pattern: string): Promise<void>;
+  disallowCommand(agentId: string, pattern: string): Promise<void>;
+
+  bindings(agentId: string): Promise<Binding[]>;
+  /** The token goes straight to OpenClaw's credential store and is never logged. */
+  addTelegramAccount(input: { accountId: string; agentId: string; token: string }): Promise<void>;
+  removeTelegramAccount(accountId: string): Promise<void>;
+  bind(agentId: string, channel: string, accountId: string): Promise<void>;
+  unbind(agentId: string, channel: string, accountId: string): Promise<void>;
+}
