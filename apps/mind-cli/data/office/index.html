@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>MIND Office</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body data-stale="false">
+<header class="bar">
+  <div class="brand">
+    <span class="mark" aria-hidden="true"></span>
+    <h1>MIND Office</h1>
+  </div>
+  <p class="source" id="source" data-kind="pending">Connecting</p>
+  <dl class="counts" aria-label="Agent counts">
+    <div class="stat" data-tone="working"><dt>Working</dt><dd id="n-working">0</dd></div>
+    <div class="stat" data-tone="waiting" id="waiting-stat" data-alert="false"><dt>Waiting on you</dt><dd id="n-waiting">0</dd></div>
+    <div class="stat" data-tone="idle"><dt>Idle</dt><dd id="n-idle">0</dd></div>
+  </dl>
+  <p class="conn" id="conn" data-ok="false">Connecting</p>
+</header>
+<main>
+  <section class="room" aria-label="The office">
+    <canvas id="room" role="img" aria-label="Office floor"></canvas>
+    <div class="notice" id="notice" role="status" hidden></div>
+  </section>
+  <aside class="panel" aria-label="People in the office">
+    <h2>People</h2>
+    <ul id="people" class="people"></ul>
+    <section id="detail" class="detail" hidden></section>
+  </aside>
+</main>
+<script type="module" src="/app/main.js"></script>
+</body>
+</html>

@@ -8,6 +8,8 @@ export const repoRoot = resolve(here, '../../..');
 export const templatesDir = join(repoRoot, 'templates', 'workspace');
 export const allowlistFile = join(repoRoot, 'apps', 'mind-cli', 'data', 'exec-allowlist.json');
 
+export const officeAssetsDir = join(repoRoot, 'apps', 'mind-cli', 'data', 'office');
+
 export const defaultMindHome = (): string => join(homedir(), 'mind-home');
 
 export function expandHome(p: string): string {
