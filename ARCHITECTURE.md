@@ -10,8 +10,11 @@ This document describes the target design and marks what exists today. Decisions
 |---|---|
 | MIND | The platform in this repository. |
 | Persona | The agent a user talks to. Each user names their own (Banner, Jarvis, Vision). MIND never hardcodes a persona name. |
-| Specialist | A reusable role (architect, backend developer, security reviewer) defined by a skill and a permission set. |
-| Worker | A short-lived agent session that executes one task in one worktree. |
+| Resident | An agent that has moved in: it has a persona, skills, a workspace and a track record, and stays between jobs. |
+| Hire | A resident or a temporary agent assigned to one job. Temporary hires leave when their scope ends. |
+| Job | One unit of work (a feature, a review, a cleanup) moving through a fixed sequence of phases. |
+| Harness | The deterministic code that owns job state, starts agents and checks their output. It is not an agent. |
+| Watcher | The resident that keeps an eye on running work and tells the user when something is stuck. |
 | Extension | An independently versioned MIND package that plugs into OpenClaw. |
 | MIND home | The user-chosen directory that holds everything MIND owns on a machine. |
 
@@ -164,33 +167,161 @@ Setup never replaces an OpenClaw install it did not create. If OpenClaw is prese
 
 The persona is an OpenClaw agent whose workspace sits under MIND home. Its behaviour comes from workspace files that setup renders from `templates/workspace/` using the user's answers. The files are plain Markdown and the user owns them after setup. Re-running setup does not overwrite a file the user has edited.
 
-## Execution loop
+## The agent community
 
-From M4, every task moves through one state machine owned by the orchestration service.
+MIND treats agents as a standing team, not as processes started and forgotten. Four things happen to an agent, and one resident watches over the rest.
+
+### Moving in
+
+An agent moves in when it is added to the roster. The roster entry names its persona file, skills, preferred model tier and home workspace under `<MIND home>/agents/`. A resident is a real OpenClaw agent, so it keeps its own sessions and memory between jobs. The persona the user talks to is the first resident. Setup can seed more from an OpenClaw team preset (`openclaw agents team create`), and the user can ask the persona to bring in a new one at any time.
+
+Residents are hand-shaped and kept. Temporary hires are generated for one job from a template (follow the lead's assignments, stay inside your skills, escalate design forks) and removed when their scope ends.
+
+### Meeting
+
+Agents on the same job talk over a message bus, never through shared files. Each agent has an inbox, and each job has one discussion channel.
+
+| Message | From → to | Purpose |
+|---|---|---|
+| `Assign` | harness → agent | Phase assignment with job context |
+| `TeamChat` | agent → agent | Direct coordination with a teammate |
+| `PhaseChange` | harness → agents that stay | The job moved to its next phase |
+| `Teardown` | harness → agent | The agent is being stopped |
+| `NeedHuman` | agent → harness → user | A question only the user can answer |
+| `HumanAnswer` | user → harness → agent | The answer |
+
+Messages are append-only records in the job directory, so a job's whole conversation can be read afterwards. There is no bus between jobs. Knowledge crosses jobs only through the ledger, the lessons file and the skill library described below.
+
+### Swapping skills
+
+A skill is a Markdown procedure in a library that every resident can draw from. MIND uses OpenClaw's skill libraries for storage and installation, so skills stay compatible with the wider OpenClaw community.
+
+Skills move between agents in one way: through the library, with a review in between.
+
+1. An agent that solved something worth repeating proposes a skill, with the job that produced it as evidence.
+2. A reviewer on the high tier checks it. A skill that asks for new tools or wider permissions also needs the user's approval.
+3. Once accepted, any resident whose role fits can equip it. The planner sees it when deciding whom to hire.
+4. The ledger records every job the skill was used in and how that job ended. A skill that keeps appearing in failed jobs is flagged for removal.
+
+Agents never rewrite each other's persona or skill files directly.
+
+### Getting hired
+
+The planner ends every plan with an `Agents needed` section:
+
+```markdown
+## Agents needed
+- e2e-scout: skills=playwright,testing tools=browser scope=phase
+- docs-scribe: skills=documentation scope=job
+```
+
+The harness reads that section and fills each seat. It prefers a resident whose skills match and whose ledger record for those skills is good, and creates a temporary hire only when no resident fits. A job has at most four helpers. `scope=phase` ends with the phase. `scope=job` stays until the job ends and receives a `PhaseChange` message at each transition.
+
+Helpers that produce input for the builder run before the builder starts. Helpers that work alongside it start with it.
+
+### The watcher
+
+The watcher is the resident that keeps an eye on work. It has two halves, kept apart on purpose.
+
+The detecting half is a scheduled sweep in the harness. It is code, so it cannot be distracted or talked out of a finding.
+
+| Check | Default | Result |
+|---|---|---|
+| Phase unchanged | 30 minutes | Warning |
+| Phase unchanged | 90 minutes | Escalation to the user |
+| Agent process gone | after 2 minutes' grace | Agent marked stopped, alert |
+| Free slot and a queued job | every sweep | Oldest queued job for that project starts |
+| Role fails more than 60% of its last jobs (minimum 3) | every sweep | Warning |
+| Job reached an end state | every sweep | Outcomes written to the ledger |
+
+Each alert fires once per job and kind, and clears when the job ends.
+
+The speaking half is an agent. It turns findings into a short message for the user, answers "what is everyone doing", and suggests what to do about a stuck job. It can ask the harness to pause or cancel. It cannot change job state itself.
+
+## Jobs and phases
+
+From M4, all work runs as jobs. The harness owns the state of every job and is the only writer of it.
+
+**The harness makes no judgment calls.** It routes, checks the shape of what agents produce, and enforces limits. Whether a plan is good or a change is correct is decided by agents on the right model tier. An agent never advances its own job.
+
+### Job types
+
+Job types are data: a name and an ordered list of phases.
+
+| Type | Phases |
+|---|---|
+| Feature | intake → plan → plan review → build → test (when tagged) → review → done |
+| Review | intake → execute → done |
+| Cleanup | intake → execute → done |
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Received
-    Received --> Planning
-    Planning --> WaitingApproval: plan needs approval
-    Planning --> Assigned: auto-approved
-    WaitingApproval --> Assigned: approved
-    WaitingApproval --> Cancelled: rejected
-    Assigned --> Executing
-    Executing --> Verifying
-    Verifying --> Repair: checks failed
-    Repair --> Executing
-    Verifying --> Reviewing: checks passed
-    Reviewing --> Repair: review failed
-    Reviewing --> WaitingApproval: merge or release needs approval
-    Reviewing --> Completed
-    Completed --> [*]
+    [*] --> Queued
+    Queued --> Plan: slot free
+    Plan --> PlanReview
+    PlanReview --> Plan: verdict fail, rounds left
+    PlanReview --> NeedHuman: verdict need-human, or rounds exhausted
+    PlanReview --> NeedHuman: plan-first hold
+    PlanReview --> Build: verdict pass
+    Build --> Test: job tagged ui, e2e or qa
+    Build --> Review
+    Test --> Review
+    Review --> NeedHuman: delivery needs approval
+    Review --> Done
+    NeedHuman --> Plan: user gives feedback
+    NeedHuman --> Build: user approves plan
+    NeedHuman --> Done: user approves delivery
+    NeedHuman --> Cancelled: user rejects
+    Done --> [*]
     Cancelled --> [*]
 ```
 
-Each task carries a retry budget, a time limit and a token budget. Exhausting any of them ends the task with a report. A worker never marks its own task verified. The execution service runs the checks and records the evidence.
+Any phase can also move to `NeedHuman` when its output is missing, when it exceeds its time limit (90 minutes by default), or when an agent asks.
 
-Agents exchange structured task contracts, not free conversation. The contract names the objective, acceptance criteria, workspace, permissions and whether human approval is required. Its schema lives in `packages/contracts`.
+### What each phase must produce
+
+After an agent exits, the harness checks its deliverable before the job can advance. A missing or empty section parks the job and tells the user exactly what is missing.
+
+| Phase | Role | Tier | Deliverable | Required |
+|---|---|---|---|---|
+| Plan | planner | high | `plan.md` | Goal, Acceptance, Files likely touched, Test commands, Out of scope, Agents needed |
+| Plan review | plan reviewer | high | `plan-review.md` | First line is `verdict: pass`, `fail` or `need-human` |
+| Build | builder and helpers | low | A pull request, `helpers/<id>.md` | One non-empty file per helper |
+| Test | test author | mid | `qa.md` | Smoke, Regression, Manual, Automation |
+| Review | reviewer | high | Review comments | A verdict |
+| Execute | executor | high | `result.md` | Summary, Actions |
+
+This check proves shape, not quality. Quality is the job of the plan reviewer and the reviewer, which is why both run on the high tier.
+
+### Plan review
+
+The plan reviewer questions the plan the way an interviewer would. A `fail` verdict returns the plan to the planner with the critique attached. After three failed rounds the job goes to the user. A job marked plan-first also stops after a passing review and waits for the user to approve the plan before any code is written.
+
+### Model tiers
+
+Each role maps to one tier, and the tier decides the model. The mapping is a config file.
+
+| Tier | Used for | Roles |
+|---|---|---|
+| High | Judgment | planner, plan reviewer, reviewer, executor, watcher |
+| Mid | Generation that needs knowledge of the codebase | test author |
+| Low | Writing code from a frozen plan | builder, helpers by default |
+
+The reviewer must not run on the same model as the builder. Where a second model provider is configured in OpenClaw, the reviewer uses a different model family. Otherwise it uses a different model from the same family.
+
+### What an agent is started with
+
+The harness assembles each agent's instructions from layers, in this order: role template, persona, job context, earlier helpers' output, team protocol, safety rules, the five newest lessons, prior experience from the ledger, and for the planner the record of past hires. The assembled text is saved in the job directory, so what any agent was told can be read later.
+
+Each agent sees only the tools its job needs. A base set is always loaded. Others are added by job tag (browser automation for `ui` and `e2e`, code search, observability). Tool descriptions are most of an agent's input, so this is also the main cost control.
+
+### Queueing
+
+Each project runs one job at a time by default. Further jobs wait in a queue. The next one starts when the running job ends or parks for the user.
+
+### Job files
+
+A job is a directory of plain files under `<MIND home>/state/jobs/<id>/`: `job.json` for state, the deliverables, `notes.md` as a timeline, each agent's assembled instructions and log, helper output, and the message bus. `ls` and `cat` are enough to see what happened.
 
 ## Governance
 
@@ -213,16 +344,44 @@ M0 implements this with OpenClaw's own exec approvals. Setup installs a starter 
 
 Approval of a command is not a sandbox. An approved command can touch any file the Gateway process can reach. Worktrees and containers, added in M4, are what confine a task.
 
-## Memory
+### Rules every job agent works under
 
-| Kind | Example | Store |
-|---|---|---|
-| Personal | Communication preferences | Markdown in the persona workspace |
-| Project | Architecture of a registered project | Markdown under version control |
-| Execution | Outcome of past tasks | SQLite under `state/` |
-| Decisions | What was decided and why | Append-only decision log |
+These are written into every agent's instructions and enforced by the harness and policy, not left to the agent's goodwill.
 
-M0 uses OpenClaw's built-in workspace memory. `mind-memory` (M2) adds structured records and retrieval. Semantic search is added only when exact and full-text lookup stop being enough.
+- May comment on issues and pull requests, open pull requests, push branches, and message teammates.
+- Never merges or closes a pull request. Never force-pushes. Never deploys. Never changes production data.
+- Never deletes files outside its worktree, branches, worktrees, or another agent's output.
+- Never widens its own assignment.
+
+Reversible work proceeds without asking. Anything irreversible goes to the user.
+
+## Talking to the user
+
+Messages to the user follow one contract, applied by a formatter and not left to each agent.
+
+- Two to six short sentences. What happened comes first.
+- A list only for list-shaped data, at most five items.
+- When a decision is needed, the last line is one concrete question, with the options and how to reply.
+- Each job has its own thread in the chat channel. Status, help and board answers are not threaded.
+
+A request for a decision names the job, gives the context, then asks. The user's reply is routed back to the waiting agent as a `HumanAnswer`.
+
+## Memory and learning
+
+| Kind | Example | Store | Read by |
+|---|---|---|---|
+| Personal | Communication preferences | Markdown in the persona workspace | The persona |
+| Project | Architecture of a registered project | Markdown under version control | Agents on that project |
+| Decisions | What was decided and why | Append-only decision log | The persona, planners |
+| Job timeline | Every event in one job | `notes.md` in the job directory | The user, the watcher |
+| Ledger | How each agent and skill did on each job | Append-only JSONL | Every agent at start, the planner when hiring, the watcher |
+| Lessons | Corrections the user gave | Markdown, newest first, capped at 50 | Every agent (the five newest) |
+
+Knowledge travels at three speeds. Inside a job, helper output and messages reach teammates at once. Across jobs, the ledger gives each new agent the last five relevant outcomes for its role and skills, and gives the planner the record of past hires. Permanently, a correction from the user becomes a lesson that every later agent receives.
+
+State is plain files and append-only logs until a query needs more. A database is added when one does.
+
+M0 uses OpenClaw's built-in workspace memory. `mind-memory` (M2) adds the decision log, the ledger and the lessons file. Semantic search is added only when exact and full-text lookup stop being enough.
 
 ## Cloud portability
 
@@ -246,11 +405,11 @@ OpenClaw's plugin SDK changes between releases. MIND therefore:
 |---|---|---|
 | M0 | Local install, first persona, Telegram, `mind setup` | In progress |
 | M1 | Extension framework and `mind-core` | Planned |
-| M2 | `mind-memory` | Planned |
-| M3 | `mind-agents`: registry, roles, team assembly | Planned |
-| M4 | `mind-execution`: harness, worktrees, ACP coding sessions | Planned |
+| M2 | `mind-memory`: decision log, ledger, lessons | Planned |
+| M3 | `mind-agents`: roster, moving in, message bus, skill exchange, hiring | Planned |
+| M4 | `mind-execution`: harness, job phases, output checks, model tiers, queueing, the watcher's sweep | Planned |
 | M5 | `mind-policy`: policy service, approvals, budgets, audit | Planned |
-| M6 | `mind-projects` and `mind-observability` | Planned |
+| M6 | `mind-projects` and `mind-observability`: project registry, the watcher's voice, cost, an office view of who is working | Planned |
 | M7 | Remote workers and community release | Planned |
 
 v1 is a personal tool for one user on macOS. Linux, multi-user support and publication to the OpenClaw community come with M7.
