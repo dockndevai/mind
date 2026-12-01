@@ -42,6 +42,15 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
+  services/memory:
+    dependencies:
+      '@openclaw-mind/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
 packages:
 
   '@cacheable/memory@2.2.0':
