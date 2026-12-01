@@ -36,8 +36,10 @@ export interface View {
   occupants: ReadonlyMap<number | 'watcher', ActorView>;
   jobs: ReadonlyArray<{ id: string; title: string; phase: string }>;
   jobsAvailable: boolean;
+  compact: boolean;
 }
 
+export const CHARACTER_SCALE = 1.2;
 const SANS = 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 const MONO = 'ui-monospace, "SF Mono", Menlo, Consolas, monospace';
 
@@ -78,7 +80,7 @@ export function drawBackdrop(ctx: CanvasRenderingContext2D, p: Palette): void {
   }
   ctx.stroke();
   // Runner rug through the middle aisle
-  fillRound(ctx, { x: 70, y: 300, w: 760, h: 56 }, 10, p.rug);
+  fillRound(ctx, { x: 70, y: 298, w: 760, h: 46 }, 10, p.rug);
   // Door mat
   fillRound(ctx, { x: DOOR_GAP.x1 + 4, y: 566, w: DOOR_GAP.x2 - DOOR_GAP.x1 - 8, h: 38 }, 6, p.rug);
 
@@ -134,12 +136,12 @@ function drawBoard(ctx: CanvasRenderingContext2D, v: View): void {
   const p = v.palette;
   const b: Rect = { x: 390, y: 18, w: 220, h: 70 };
   fillRound(ctx, b, 3, p.board, p.wallTrim);
-  const s = v.scale;
   ctx.fillStyle = p.boardInk;
+  ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  ctx.font = `700 ${Math.max(9, 8 / s)}px ${MONO}`;
+  ctx.font = `700 ${11}px ${MONO}`;
   ctx.fillText('JOBS', b.x + 10, b.y + 15);
-  ctx.font = `500 ${Math.max(9, 8 / s)}px ${MONO}`;
+  ctx.font = `500 ${11}px ${MONO}`;
   const rows = v.jobs.length > 0 ? v.jobs.slice(0, 3).map((j) => `${j.id}  ${j.phase}`) : [v.jobsAvailable ? 'No open jobs' : 'Jobs arrive with MIND M4'];
   rows.forEach((row, i) => ctx.fillText(row, b.x + 10, b.y + 32 + i * 14));
 }
@@ -362,6 +364,7 @@ export function drawActor(ctx: CanvasRenderingContext2D, a: ActorView, v: View):
   const breathe = !a.walking && !v.reducedMotion ? Math.sin(t * 2 + hashString(a.id)) * 0.6 : 0;
   const seatedDrop = a.seated ? 5 : 0;
   ctx.translate(a.x, a.y);
+  ctx.scale(CHARACTER_SCALE, CHARACTER_SCALE);
 
   if (a.selected) {
     const pulse = v.reducedMotion ? 1 : 0.75 + 0.25 * Math.sin(t * 4);
@@ -397,11 +400,23 @@ export function drawActor(ctx: CanvasRenderingContext2D, a: ActorView, v: View):
   ctx.fillStyle = a.look.bodyDark;
   if (a.seated && a.facing === 'up') {
     ctx.fillRect(-14, bodyTop + 4, 6, 14 - 10 + armA);
-    ctx.fillRect(8, bodyTop + 4, 6, 14 - 10 + armB);
-    // forearms reaching the keyboard
     ctx.fillStyle = a.look.skin;
     ctx.fillRect(-11, bodyTop - 7 + armA, 5, 8);
-    ctx.fillRect(6, bodyTop - 7 + armB, 5, 8);
+    if (a.mood === 'waiting') {
+      // right hand up, waving for the human's attention
+      const wave = v.reducedMotion ? 0 : Math.sin(t * 7) * 3;
+      ctx.fillStyle = a.look.bodyDark;
+      ctx.fillRect(8, bodyTop - 20, 6, 24);
+      ctx.fillStyle = a.look.skin;
+      ctx.beginPath();
+      ctx.arc(11 + wave, bodyTop - 23, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = a.look.bodyDark;
+      ctx.fillRect(8, bodyTop + 4, 6, 14 - 10 + armB);
+      ctx.fillStyle = a.look.skin;
+      ctx.fillRect(6, bodyTop - 7 + armB, 5, 8);
+    }
   } else {
     ctx.fillRect(-14, bodyTop + 3 + swing * 0.4, 6, 16);
     if (a.mood === 'waiting' && a.seated) {
@@ -448,7 +463,7 @@ export function drawName(ctx: CanvasRenderingContext2D, a: ActorView, v: View): 
   ctx.font = `600 ${Math.max(11, 10.5 / v.scale)}px ${SANS}`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
-  const y = a.y + (a.seated ? 14 : 8);
+  const y = a.y + (a.seated ? 18 : 10);
   ctx.lineJoin = 'round';
   ctx.lineWidth = 4;
   ctx.strokeStyle = p.halo;
@@ -490,7 +505,7 @@ export function drawBubble(ctx: CanvasRenderingContext2D, a: ActorView, anchor: 
   ctx.globalAlpha = a.bubbleAlpha * a.alpha;
   const fontPx = Math.max(11, 10.5 / s);
   ctx.font = `500 ${fontPx}px ${SANS}`;
-  const lines = wrap(ctx, a.bubbleText, 150 / s > 190 ? 190 : Math.max(120, 150 / s), 2);
+  const lines = wrap(ctx, a.bubbleText, v.compact ? Math.min(240, 150 / s) : 132, 3);
   const lineH = fontPx * 1.25;
   const width = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 18;
   const height = lines.length * lineH + 12;

@@ -54,6 +54,8 @@ export class Room {
   private readonly taken = new Map<string, string>();
   selectedId: string | null = null;
   reducedMotion = false;
+  /** A small room, as on a phone: bubbles would cover each other, so only the ones that need you are shown. */
+  compact = false;
   time = 0;
 
   /** Apply what changed between snapshots. `instant` seats everyone already present without a walk, for the first snapshot. */
@@ -214,7 +216,9 @@ export class Room {
   private speak(actor: Actor, dt: number): void {
     const seated = actor.phase.kind === 'seated';
     const mood = actor.phase.kind === 'seated' ? actor.phase.mood : null;
-    const want = seated && (mood === 'working' || mood === 'waiting' || this.selectedId === actor.agent.id) ? (actor.agent.activity ?? '') : '';
+    const chosen = this.selectedId === actor.agent.id;
+    const wanted = mood === 'waiting' || chosen || (mood === 'working' && !this.compact);
+    const want = seated && wanted ? (actor.agent.activity ?? '') : '';
     let target = want ? 1 : 0;
     if (want && want !== actor.bubbleText) {
       target = 0;
@@ -274,8 +278,8 @@ export class Room {
   actorAt(p: Point): string | null {
     let best: { id: string; d: number } | null = null;
     for (const a of this.actors.values()) {
-      const d = Math.hypot(a.pos.x - p.x, a.pos.y - 26 - p.y);
-      if (d < 30 && (!best || d < best.d)) best = { id: a.agent.id, d };
+      const d = Math.hypot(a.pos.x - p.x, a.pos.y - 30 - p.y);
+      if (d < 34 && (!best || d < best.d)) best = { id: a.agent.id, d };
     }
     return best?.id ?? null;
   }

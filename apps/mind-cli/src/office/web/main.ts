@@ -50,6 +50,7 @@ function resize(): void {
   if (cssWidth === 0) return;
   dpr = Math.min(2.5, window.devicePixelRatio || 1);
   scale = cssWidth / WORLD.w;
+  room.compact = scale < 0.5;
   canvas.width = Math.round(cssWidth * dpr);
   canvas.height = Math.round(WORLD.h * scale * dpr);
   palette = readPalette(document.documentElement);
@@ -78,6 +79,7 @@ function frame(now: number): void {
     palette,
     jobs: state.snapshot?.jobs ?? [],
     jobsAvailable: state.snapshot?.source === 'demo',
+    compact: scale < 0.5,
   });
   requestAnimationFrame(frame);
 }
