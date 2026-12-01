@@ -1,9 +1,11 @@
 import type { ClaudeCodeProbe, SetupAnswers, StepId } from '@openclaw-mind/contracts';
+import type { MindExtension } from './extensions.js';
 import type { OpenClaw } from './openclaw/port.js';
 
 export type StepState =
   | { kind: 'satisfied' }
-  | { kind: 'needed'; reason: string }
+  /** `fix` is what the user does if `apply` cannot repair it. Doctor shows it. */
+  | { kind: 'needed'; reason: string; fix?: string }
   | { kind: 'blocked'; reason: string; fix: string };
 
 export interface StepContext {
@@ -11,6 +13,7 @@ export interface StepContext {
   openclaw: OpenClaw;
   mindVersion: string;
   templatesDir: string;
+  extensions: readonly MindExtension[];
   allowlistFile: string;
   /** Whether the Claude Code CLI is installed and logged in on this machine. */
   claudeCode: ClaudeCodeProbe;

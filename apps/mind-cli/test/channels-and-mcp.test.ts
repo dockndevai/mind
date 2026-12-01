@@ -28,7 +28,7 @@ describe('whatsapp channel', () => {
     const h = await linkedWithNova();
     expect(await runSetup(setup(await writeAnswers(h.home, { channel: 'whatsapp' })), h.deps)).toBe(0);
     expect(h.fake.bound).toEqual([{ agentId: 'jarvis', channel: 'whatsapp', accountId: 'default' }]);
-    expect((await readConfig(h)).restore).toEqual({ 'whatsapp-channel': 'main' });
+    expect((await readConfig(h)).restore).toEqual({ 'whatsapp-channel': 'main', 'mind-extensions': '["mind-core"]' });
 
     h.fake.mutations.length = 0;
     expect(await runSetup(setup(await writeAnswers(h.home, { channel: 'whatsapp' })), h.deps)).toBe(0);

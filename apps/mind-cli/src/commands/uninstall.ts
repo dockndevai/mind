@@ -31,6 +31,7 @@ export async function runUninstall(opts: UninstallOptions, deps: Deps): Promise<
     openclaw: deps.makeOpenClaw(opts.profile ?? answers.profile),
     mindVersion: MIND_VERSION,
     templatesDir: deps.templatesDir,
+    extensions: deps.extensions,
     allowlistFile: deps.allowlistFile,
     mcpPolicyFile: deps.mcpPolicyFile,
     claudeConfigFile: deps.claudeConfigFile,

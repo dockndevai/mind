@@ -1,5 +1,8 @@
-import { rm } from 'node:fs/promises';
-import type { AgentInfo, AgentModel, Binding, ConfigOp, ExecPolicy, OpenClaw } from '../src/openclaw/port.js';
+import { readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { AgentInfo, AgentModel, Binding, ConfigOp, ExecPolicy, OpenClaw, PluginInfo } from '../src/openclaw/port.js';
+
+export type FakePlugin = PluginInfo;
 
 /** In-memory OpenClaw. `mutations` records every call that changes state. */
 export class FakeOpenClaw implements OpenClaw {
@@ -13,6 +16,7 @@ export class FakeOpenClaw implements OpenClaw {
   mcp: Record<string, Record<string, unknown>> = {};
   deny = new Map<string, string[]>();
   bound: Array<Binding & { agentId: string }> = [];
+  plugins = new Map<string, FakePlugin>();
   telegramAccounts = new Set<string>();
   tokens: string[] = [];
   mutations: string[] = [];
@@ -140,5 +144,46 @@ export class FakeOpenClaw implements OpenClaw {
   async unbind(agentId: string, channel: string, accountId: string) {
     this.mutate(`unbind ${agentId}`);
     this.bound = this.bound.filter((b) => !(b.agentId === agentId && b.channel === channel && b.accountId === accountId));
+  }
+
+  async plugin(id: string) {
+    const p = this.plugins.get(id);
+    return p ? structuredClone(p) : null;
+  }
+  /** Like the real CLI: replaces an install of the same id, and leaves a plugin that needs config disabled and unconfigured. */
+  async installPlugin(dir: string) {
+    const manifest = JSON.parse(await readFile(join(dir, 'openclaw.plugin.json'), 'utf8')) as {
+      id: string;
+      contracts?: { tools?: string[] };
+      configSchema?: { required?: string[] };
+    };
+    const pkg = JSON.parse(await readFile(join(dir, 'package.json'), 'utf8')) as { version: string };
+    this.mutate(`installPlugin ${manifest.id}`);
+    const tools = manifest.contracts?.tools ?? [];
+    const previous = this.plugins.get(manifest.id);
+    const needsConfig = (manifest.configSchema?.required ?? []).length > 0;
+    this.plugins.set(manifest.id, {
+      id: manifest.id,
+      version: pkg.version,
+      enabled: previous ? previous.enabled : !needsConfig,
+      config: previous?.config,
+      health: { loaded: true, declaredTools: tools, registeredTools: tools, errors: [] },
+    });
+  }
+  async setPluginConfig(id: string, config: Record<string, unknown>) {
+    this.mutate(`setPluginConfig ${id}`);
+    const p = this.plugins.get(id);
+    if (!p) throw new Error(`fake openclaw: no plugin ${id}`);
+    p.config = structuredClone(config);
+  }
+  async enablePlugin(id: string) {
+    this.mutate(`enablePlugin ${id}`);
+    const p = this.plugins.get(id);
+    if (!p) throw new Error(`fake openclaw: no plugin ${id}`);
+    p.enabled = true;
+  }
+  async uninstallPlugin(id: string) {
+    this.mutate(`uninstallPlugin ${id}`);
+    this.plugins.delete(id);
   }
 }

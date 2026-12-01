@@ -33,6 +33,28 @@ export interface ConfigOp {
   value: unknown;
 }
 
+/** What loading a plugin in OpenClaw showed. `errors` is empty when the plugin loaded cleanly. */
+export interface PluginHealth {
+  loaded: boolean;
+  /** Tool names the manifest declares (`contracts.tools`). */
+  declaredTools: string[];
+  /** Tool names the plugin actually registered when loaded. */
+  registeredTools: string[];
+  errors: string[];
+}
+
+/** What OpenClaw knows about one installed plugin. */
+export interface PluginInfo {
+  id: string;
+  /** Installed package version, from the plugin's package.json. */
+  version: string | undefined;
+  enabled: boolean;
+  /** The plugin's own settings, `plugins.entries.<id>.config`. */
+  config: Record<string, unknown> | undefined;
+  /** Loading the plugin, the way the Gateway would. A disabled plugin does not load. */
+  health: PluginHealth;
+}
+
 export interface OpenClaw {
   /** The installed version, or null when the `openclaw` command is not found. */
   version(): Promise<string | null>;
@@ -76,4 +98,16 @@ export interface OpenClaw {
   removeTelegramAccount(accountId: string): Promise<void>;
   bind(agentId: string, channel: string, accountId: string): Promise<void>;
   unbind(agentId: string, channel: string, accountId: string): Promise<void>;
+
+  /** Loads the plugin to report on it. null when no plugin with this id is installed. */
+  plugin(id: string): Promise<PluginInfo | null>;
+  /**
+   * Installs the plugin built in `dir` as a managed install. Replaces an install of the same id.
+   * A plugin whose manifest requires config is left disabled until `setPluginConfig` and `enablePlugin`.
+   */
+  installPlugin(dir: string): Promise<void>;
+  setPluginConfig(id: string, config: Record<string, unknown>): Promise<void>;
+  enablePlugin(id: string): Promise<void>;
+  /** Removes the install, its settings and its files. */
+  uninstallPlugin(id: string): Promise<void>;
 }

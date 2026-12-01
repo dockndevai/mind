@@ -45,6 +45,7 @@ export async function runDoctor(opts: DoctorOptions, deps: Deps): Promise<number
     openclaw,
     mindVersion: MIND_VERSION,
     templatesDir: deps.templatesDir,
+    extensions: deps.extensions,
     allowlistFile: deps.allowlistFile,
     mcpPolicyFile: deps.mcpPolicyFile,
     claudeConfigFile: deps.claudeConfigFile,
@@ -64,7 +65,7 @@ export async function runDoctor(opts: DoctorOptions, deps: Deps): Promise<number
   }
   for (const r of await checkSteps(stepsFor(answers), ctx)) {
     if (r.state.kind === 'satisfied') deps.print(`ok    ${r.title}`);
-    else if (r.state.kind === 'needed') fail(r.title, r.state.reason, 'run `mind setup`');
+    else if (r.state.kind === 'needed') fail(r.title, r.state.reason, r.state.fix ?? 'run `mind setup`');
     else fail(r.title, r.state.reason, r.state.fix);
   }
   return failures === 0 ? 0 : 1;

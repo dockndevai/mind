@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { extractOpenClawVersion } from '@openclaw-mind/contracts';
-import { execCapture } from '../exec.js';
-import type { AgentInfo, AgentModel, Binding, ConfigOp, ExecPolicy, OpenClaw } from './port.js';
+import { execCapture, type ExecResult } from '../exec.js';
+import type { AgentInfo, AgentModel, Binding, ConfigOp, ExecPolicy, OpenClaw, PluginInfo } from './port.js';
 
 const agentsSchema = z.array(
   z.object({ id: z.string(), name: z.string().optional(), identityName: z.string().optional(), workspace: z.string() }),
@@ -33,6 +33,23 @@ const agentEntrySchema = z.object({
 });
 const gatewaySchema = z.object({ rpc: z.object({ ok: z.boolean() }) });
 
+/** `plugins inspect <id> --json`. Only the fields MIND reads. */
+const inspectSchema = z.object({
+  plugin: z.object({
+    id: z.string(),
+    packageVersion: z.string().optional(),
+    version: z.string().optional(),
+    enabled: z.boolean(),
+    status: z.string(),
+    error: z.string().optional(),
+    contracts: z.object({ tools: z.array(z.string()).optional() }).optional(),
+  }),
+  tools: z.array(z.object({ names: z.array(z.string()) })).default([]),
+  diagnostics: z.array(z.object({ level: z.string(), message: z.string() })).default([]),
+});
+const pluginConfigSchema = z.record(z.string(), z.unknown());
+
+
 export class OpenClawError extends Error {}
 
 /** `--json` output can follow log lines. Parse from the first line where valid JSON begins. */
@@ -51,6 +68,10 @@ export function parseJsonOutput(stdout: string): unknown {
 
 export class OpenClawCli implements OpenClaw {
   constructor(private readonly profile?: string | undefined) {}
+
+  private exec(args: string[]): Promise<ExecResult> {
+    return execCapture('openclaw', this.profile ? ['--profile', this.profile, ...args] : args);
+  }
 
   private async run(args: string[], secrets: string[] = []): Promise<string> {
     const full = this.profile ? ['--profile', this.profile, ...args] : args;
@@ -211,5 +232,72 @@ export class OpenClawCli implements OpenClaw {
 
   async unbind(agentId: string, channel: string, accountId: string): Promise<void> {
     await this.run(['agents', 'unbind', '--agent', agentId, '--bind', `${channel}:${accountId}`, '--json']);
+  }
+
+  /** Runs `plugins inspect <id> --runtime --json`. null when OpenClaw reports the plugin as not found. */
+  private async inspect(id: string): Promise<z.infer<typeof inspectSchema> | null> {
+    const r = await this.exec(['plugins', 'inspect', id, '--runtime', '--json']);
+    if (r.status !== 0) {
+      if (/Plugin not found/.test(r.stdout + r.stderr)) return null;
+      throw new OpenClawError(`openclaw plugins inspect ${id} failed (${r.status}): ${(r.stderr || r.stdout).trim().split('\n').slice(-4).join('\n')}`);
+    }
+    return inspectSchema.parse(parseJsonOutput(r.stdout));
+  }
+
+  /** `inspect --runtime` loads the plugin in this process, so one call gives both its install state and how it loads. */
+  async plugin(id: string): Promise<PluginInfo | null> {
+    const found = await this.inspect(id);
+    if (!found) return null;
+    let config: PluginInfo['config'];
+    try {
+      config = pluginConfigSchema.parse(parseJsonOutput(await this.run(['config', 'get', `plugins.entries.${id}.config`])));
+    } catch {
+      config = undefined;
+    }
+    const { plugin } = found;
+    const errors = found.diagnostics.filter((d) => d.level === 'error').map((d) => d.message);
+    if (errors.length === 0 && plugin.error) errors.push(plugin.error);
+    return {
+      id: plugin.id,
+      version: plugin.packageVersion ?? plugin.version,
+      enabled: plugin.enabled,
+      config,
+      health: {
+        loaded: plugin.status === 'loaded',
+        declaredTools: plugin.contracts?.tools ?? [],
+        registeredTools: found.tools.flatMap((t) => t.names),
+        errors,
+      },
+    };
+  }
+
+  /**
+   * `plugins pack` writes a clean archive of the built plugin: compiled code and manifest, dependencies bundled in.
+   * Installing from a path would copy the whole directory, including pnpm's node_modules.
+   */
+  async installPlugin(dir: string): Promise<void> {
+    if (!(await stat(join(dir, 'dist', 'index.js')).then(() => true, () => false))) {
+      throw new OpenClawError(`${dir} is not built. Run \`pnpm build\` in the MIND repository, then \`mind setup\` again.`);
+    }
+    const work = await mkdtemp(join(tmpdir(), 'mind-plugin-'));
+    try {
+      const archive = join(work, 'plugin.tgz');
+      await this.run(['plugins', 'pack', '--root', dir, '--out', archive]);
+      await this.run(['plugins', 'install', `npm-pack:${archive}`, '--force', '--accept-capabilities']);
+    } finally {
+      await rm(work, { recursive: true, force: true });
+    }
+  }
+
+  async setPluginConfig(id: string, config: Record<string, unknown>): Promise<void> {
+    await this.setConfig([{ path: `plugins.entries.${id}.config`, value: config }]);
+  }
+
+  async enablePlugin(id: string): Promise<void> {
+    await this.run(['plugins', 'enable', id, '--accept-capabilities']);
+  }
+
+  async uninstallPlugin(id: string): Promise<void> {
+    await this.run(['plugins', 'uninstall', id, '--force']);
   }
 }
