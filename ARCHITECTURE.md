@@ -128,7 +128,10 @@ MIND home is laid out by purpose:
 <MIND home>/
 ├── mind.config.json        setup answers, no secrets
 ├── agents/
-│   └── <persona-id>/       OpenClaw agent workspace: AGENTS.md, SOUL.md, IDENTITY.md, USER.md, MEMORY.md, memory/
+│   ├── <persona-id>/       OpenClaw agent workspace: AGENTS.md, SOUL.md, IDENTITY.md, USER.md, MEMORY.md, memory/
+│   ├── <resident-id>/      PERSONA.md and workspace/ of a resident (M3)
+│   └── .archive/           residents who moved out, kept whole
+├── skills/                 the skill library: <name>/SKILL.md and index.json (M3)
 ├── projects/               registered projects and task worktrees (from M3)
 └── state/                  task database, logs, artifacts (from M2)
 ```
@@ -196,7 +199,7 @@ Messages are append-only records in the job directory, so a job's whole conversa
 
 ### Swapping skills
 
-A skill is a Markdown procedure in a library that every resident can draw from. MIND uses OpenClaw's skill libraries for storage and installation, so skills stay compatible with the wider OpenClaw community.
+A skill is a Markdown procedure in a library that every resident can draw from. Each skill is stored as `<MIND home>/skills/<name>/SKILL.md` in the format OpenClaw skills use (YAML frontmatter with `name` and `description`, then Markdown), so skills stay compatible with the wider OpenClaw community. Until the extension exists, the library is a directory MIND maintains itself; wiring it into OpenClaw's skill loading and `openclaw skills library` comes with the extension.
 
 Skills move between agents in one way: through the library, with a review in between.
 
@@ -220,6 +223,16 @@ The planner ends every plan with an `Agents needed` section:
 The harness reads that section and fills each seat. It prefers a resident whose skills match and whose ledger record for those skills is good, and creates a temporary hire only when no resident fits. A job has at most four helpers. `scope=phase` ends with the phase. `scope=job` stays until the job ends and receives a `PhaseChange` message at each transition.
 
 Helpers that produce input for the builder run before the builder starts. Helpers that work alongside it start with it.
+
+### How the community is built
+
+The community lives in `services/agents` (`@openclaw-mind/agents`), which has no OpenClaw dependency. It follows the memory package's pattern: pure functions and schemas in `packages/contracts`, thin file adapters, and the memory package's atomic-write and `O_APPEND` helpers. The `mind` CLI exposes it as `residents`, `move-in`, `move-out`, `skills`, `skill` and `hire`. The OpenClaw extension and the job harness (M4) call the same package.
+
+- **Roster.** `state/roster.json` holds residents. A resident's `skills` are what it can do; `equipped` lists accepted library skills, and a seat is covered by both together. Moving out moves `agents/<id>` to `agents/.archive/` and appends the resident to `state/roster-archive.jsonl`. A persona file is created once and never overwritten. `harness`, `user`, `all` and `hire-*` are not valid resident ids, because ids are bus addresses.
+- **Bus.** `state/jobs/<job>/a2a/` holds `team.json`, `discussion.jsonl` and `inbox/<id>.jsonl`. The team manifest lists members with their roles and a lead, which is the builder unless named otherwise. The bus checks direction by message type: only the harness sends `Assign`, `PhaseChange` and `Teardown`; `NeedHuman` goes to `harness`; `HumanAnswer` comes from `harness` or `user`. Sending to or from anyone outside the job's team fails. `read(agent, { since })` takes a message id and returns what follows it.
+- **Skills.** Proposals live in `state/skill-proposals.json`. A proposal needs an evidence job. The reviewer must differ from the proposer, a rejection closes it, and `accept` needs an approving review plus the user's approval when `needsNewTools` is not empty. Accepting a name already in the library writes the next version. `equip` takes only a library skill. `flagFailingSkills` reports library skills that `failingSkills` flags, with who has them equipped.
+- **Hiring.** `parseAgentsNeeded` reports every problem in the section at once and defaults a seat to `tier=low` and `scope=phase`. `fillSeats` picks, for each seat, the resident whose skills cover it and whose newest ten ledger entries with overlapping skills have the best completed share, ties going to the more recent record. A resident with no record counts as 0.5. A resident who failed 60% or more of at least three recent jobs on those skills is passed over for a hire. A resident fills one seat per job; seats with the fewest candidates choose first. Ledger entries are matched to a resident by `role` equal to the resident's id, so the harness must record a helper under the id of the agent that filled the seat. Hires are named `hire-<seat>`.
+- Writes to the roster, the proposals and the library index take a lock directory beside the file, so concurrent `mind` commands do not lose updates.
 
 ### The watcher
 
@@ -417,7 +430,7 @@ OpenClaw's plugin SDK changes between releases. MIND therefore:
 | M0 | Local install, first persona, Telegram, `mind setup` | In progress |
 | M1 | Extension framework and `mind-core` | Planned |
 | M2 | `mind-memory`: decision log, ledger, lessons | In progress: store and CLI done, extension pending |
-| M3 | `mind-agents`: roster, moving in, message bus, skill exchange, hiring | Planned |
+| M3 | `mind-agents`: roster, moving in, message bus, skill exchange, hiring | In progress: core done, extension pending |
 | M4 | `mind-execution`: harness, job phases, output checks, model tiers, queueing, the watcher's sweep | Planned |
 | M5 | `mind-policy`: policy service, approvals, budgets, audit | Planned |
 | M6 | `mind-projects` and `mind-observability`: project registry, the watcher's voice, cost, an office view of who is working | Planned |
