@@ -7,5 +7,5 @@ export default defineConfig({
       '@openclaw-mind/contracts': fileURLToPath(new URL('./packages/contracts/src/index.ts', import.meta.url)),
     },
   },
-  test: { include: ['packages/*/test/**/*.test.ts', 'apps/*/test/**/*.test.ts'] },
+  test: { include: ['packages/*/test/**/*.test.ts', 'apps/*/test/**/*.test.ts', 'extensions/*/test/**/*.test.ts'] },
 });

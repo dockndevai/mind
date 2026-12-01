@@ -1,3 +1,15 @@
 packages:
   - apps/*
   - packages/*
+  - extensions/*
+# Install scripts stay off. openclaw is a devDependency of the extensions only for its SDK types,
+# and esbuild ships its binary as a platform package.
+allowBuilds:
+  '@google/genai': false
+  esbuild: false
+  openclaw: false
+  protobufjs: false
+# openclaw@2026.11.13 was younger than pnpm's release-age gate when it was added.
+minimumReleaseAgeExclude:
+  - '@openclaw/ai@2026.11.13'
+  - openclaw@2026.11.13
