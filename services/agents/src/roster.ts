@@ -12,6 +12,8 @@ export interface MoveInInput {
   model?: string;
   /** An existing persona file to use. Without it a short template is written to `<home>/agents/<id>/PERSONA.md`. */
   persona?: string;
+  /** Text for the new persona file, in place of the short template. Ignored when `persona` names an existing file. */
+  personaText?: string;
 }
 
 /** `Sam Lee` becomes `sam-lee`. */
@@ -25,12 +27,13 @@ export const residentIdFor = (name: string): string =>
 const normalizeSkills = (skills: readonly string[]): string[] => [...new Set(skills.map((s) => s.trim().toLowerCase()).filter(Boolean))];
 
 /** The persona a new resident starts with. The user owns the file from then on. */
-export const renderPersona = (r: Pick<Resident, 'name' | 'role' | 'skills'>): string =>
+export const renderPersona = (r: Pick<Resident, 'name' | 'role' | 'skills'>, about?: string): string =>
   [
     `# ${r.name}`,
     '',
     `Role: ${r.role}`,
     `Skills: ${r.skills.join(', ') || 'none yet'}`,
+    ...(about === undefined ? [] : ['', about]),
     '',
     '## How I work',
     '- I follow the lead\'s assignments and stay inside my skills.',
@@ -78,7 +81,7 @@ export function openRoster(home: string, now: () => Date = () => new Date()) {
       return updateJson(file, rosterFileSchema, empty, async (cur) => {
         if (cur.residents.some((r) => r.id === id)) throw new Error(`"${id}" already lives here. Move them out first, or pick another name.`);
         await mkdir(workspace, { recursive: true });
-        if (input.persona === undefined) await writeFile(persona, renderPersona(resident), { flag: 'wx' }).catch((e: NodeJS.ErrnoException) => {
+        if (input.persona === undefined) await writeFile(persona, renderPersona(resident, input.personaText), { flag: 'wx' }).catch((e: NodeJS.ErrnoException) => {
           if (e.code !== 'EEXIST') throw e;
         });
         return { next: { residents: [...cur.residents, resident] }, result: resident };

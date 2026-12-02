@@ -3,8 +3,9 @@ import { mkdtemp, realpath, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { presetsDir } from '../src/paths.js';
 import { runHire } from '../src/commands/hire.js';
-import { runMoveIn, runMoveOut, runResidents } from '../src/commands/residents.js';
+import { runMoveIn, runMoveOut, runResidents, runSeed } from '../src/commands/residents.js';
 import { runSkill, runSkills, type SkillOptions } from '../src/commands/skills.js';
 
 async function session() {
@@ -14,7 +15,7 @@ async function session() {
 }
 
 const skill = (home: string, over: Partial<SkillOptions>): SkillOptions => ({
-  home, action: undefined, args: [], text: undefined, file: undefined, by: undefined, evidence: undefined, needsTools: undefined, verdict: undefined, notes: undefined, ...over,
+  home, action: undefined, args: [], text: undefined, file: undefined, by: undefined, evidence: undefined, needsTools: undefined, verdict: undefined, notes: undefined, model: undefined, ...over,
 });
 
 describe('agent commands', () => {
@@ -41,12 +42,33 @@ describe('agent commands', () => {
     s.out.length = 0;
     await runSkills({ home: s.home }, s.print);
     expect(s.out.join('\n')).toContain('awaiting review  needs tools browser (user has not approved)');
-    await runSkill(skill(s.home, { action: 'review', args: [id], verdict: 'approve', by: 'bo' }), s.print);
+    await runSkill(skill(s.home, { action: 'review', args: [id], verdict: 'approve', by: 'bo', model: 'claude-opus-5-5' }), s.print);
     await expect(runSkill(skill(s.home, { action: 'accept', args: [id] }), s.print)).rejects.toThrow(/user has not approved/);
     await runSkill(skill(s.home, { action: 'approve', args: [id] }), s.print);
     expect(await runSkill(skill(s.home, { action: 'accept', args: [id] }), s.print)).toBe(0);
     expect(await runSkill(skill(s.home, { action: 'equip', args: ['ana', 'triage'] }), s.print)).toBe(0);
     expect((await agents.roster.get('ana'))?.equipped).toEqual(['triage']);
+  });
+
+  it('seeds the team preset once, and says what it kept the second time', async () => {
+    const s = await session();
+    expect(await runSeed({ home: s.home, presetsDir, preset: undefined }, s.print)).toBe(0);
+    expect(s.out.at(-1)).toBe('Moved in: architect, developer, platform-engineer, security-reviewer, test-author');
+    s.out.length = 0;
+    expect(await runSeed({ home: s.home, presetsDir, preset: 'team' }, s.print)).toBe(0);
+    expect(s.out).toEqual([expect.stringContaining('Preset team'), 'Moved in: nobody new', 'Already here, unchanged: architect, developer, platform-engineer, security-reviewer, test-author']);
+    expect((await openAgents(s.home).roster.list()).length).toBe(5);
+    expect(await runSeed({ home: s.home, presetsDir, preset: 'nope' }, s.print)).toBe(2);
+    expect(await runSeed({ home: s.home, presetsDir, preset: '../x' }, s.print)).toBe(2);
+  });
+
+  it('cannot accept a skill reviewed on a lower tier, and refuses an unknown model', async () => {
+    const s = await session();
+    await runSkill(skill(s.home, { action: 'propose', args: ['triage'], text: 'Bisect first.', by: 'ana', evidence: 'job-1' }), s.print);
+    const id = (await openAgents(s.home).skills.list())[0]?.id as string;
+    expect(await runSkill(skill(s.home, { action: 'review', args: [id], verdict: 'approve', by: 'bo', model: 'gpt-x' }), s.print)).toBe(2);
+    expect(await runSkill(skill(s.home, { action: 'review', args: [id], verdict: 'approve', by: 'bo', model: 'claude-sonnet-5-5' }), s.print)).toBe(0);
+    await expect(runSkill(skill(s.home, { action: 'accept', args: [id] }), s.print)).rejects.toThrow(/high tier/);
   });
 
   it('dry-runs hiring for a plan without writing anything', async () => {

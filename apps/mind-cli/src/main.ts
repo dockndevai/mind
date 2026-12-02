@@ -15,7 +15,7 @@ import { createDispatcher } from '@openclaw-mind/notify';
 import { runLearn, runLessons } from './commands/learn.js';
 import { runLedger } from './commands/ledger.js';
 import { runApprovals, runAnswer, runAudit, runPolicy } from './commands/policy.js';
-import { runMoveIn, runMoveOut, runResidents } from './commands/residents.js';
+import { runMoveIn, runSeed, runMoveOut, runResidents } from './commands/residents.js';
 import { runSetup } from './commands/setup.js';
 import { runSkill, runSkills } from './commands/skills.js';
 import { runUninstall } from './commands/uninstall.js';
@@ -23,7 +23,7 @@ import type { Deps } from './deps.js';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { MIND_EXTENSIONS } from './extensions.js';
-import { defaultMindHome, expandHome, mcpPolicyFile, mindCliFile, repoRoot, rolesDir, templatesDir } from './paths.js';
+import { defaultMindHome, expandHome, mcpPolicyFile, mindCliFile, presetsDir, repoRoot, rolesDir, templatesDir } from './paths.js';
 import { resolveNotifier } from './notify/resolve.js';
 import { probeClaudeCode } from './probe.js';
 import { clackPrompts } from './prompts.js';
@@ -39,6 +39,7 @@ const USAGE = `Usage:
   mind decisions [--project <p>] [--home <dir>]
   mind ledger [--role <r>] [--skills a,b] [--failing] [--home <dir>]
   mind residents [--home <dir>]
+  mind residents seed [--preset team] [--home <dir>]
   mind move-in <name> --role <r> --skills a,b [--tier high|mid|low] [--home <dir>]
   mind move-out <id> [--home <dir>]
   mind skills [--home <dir>]
@@ -101,6 +102,8 @@ async function main(argv: string[]): Promise<number> {
       'needs-tools': { type: 'string' },
       verdict: { type: 'string' },
       notes: { type: 'string' },
+      preset: { type: 'string' },
+      model: { type: 'string' },
       plan: { type: 'string' },
       job: { type: 'string' },
       repo: { type: 'string' },
@@ -155,7 +158,7 @@ async function main(argv: string[]): Promise<number> {
     case 'ledger':
       return runLedger({ home, role: values.role, skills: values.skills, failing: values.failing }, deps.print);
     case 'residents':
-      return runResidents({ home }, deps.print);
+      return positionals[0] === 'seed' ? runSeed({ home, presetsDir, preset: values.preset }, deps.print) : runResidents({ home }, deps.print);
     case 'move-in':
       return runMoveIn({ home, name: positionals.join(' '), role: values.role, skills: values.skills, tier: values.tier }, deps.print);
     case 'move-out':
@@ -165,7 +168,7 @@ async function main(argv: string[]): Promise<number> {
     case 'skill': {
       const [action, ...args] = positionals;
       return runSkill(
-        { home, action, args, text: values.text, file: values.file, by: values.by, evidence: values.evidence, needsTools: values['needs-tools'], verdict: values.verdict, notes: values.notes },
+        { home, action, args, text: values.text, file: values.file, by: values.by, evidence: values.evidence, needsTools: values['needs-tools'], verdict: values.verdict, notes: values.notes, model: values.model },
         deps.print,
       );
     }

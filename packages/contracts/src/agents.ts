@@ -69,6 +69,16 @@ export const temporaryHireSchema = z.object({
 });
 export type TemporaryHire = z.infer<typeof temporaryHireSchema>;
 
+/** A temporary hire whose scope ended. One line of `state/hire-archive.jsonl`. */
+export const endedHireSchema = temporaryHireSchema.extend({
+  endedAt: isoTime,
+  /** What ended it: the phase the hire was scoped to, or the job. */
+  endedBy: z.enum(['phase', 'job']),
+  /** The phase that closed, or the job's final phase (done, cancelled, failed). */
+  endedAtPhase: nonEmpty,
+});
+export type EndedHire = z.infer<typeof endedHireSchema>;
+
 /** One line of a plan's `## Agents needed` section. */
 export const seatSpecSchema = z.object({
   id: slug,
@@ -122,7 +132,8 @@ export const skillProposalSchema = z.object({
   /** Tools or permissions the skill needs beyond what its users already have. */
   needsNewTools: z.array(nonEmpty),
   status: z.enum(PROPOSAL_STATUSES),
-  review: z.object({ by: nonEmpty, verdict: z.enum(REVIEW_VERDICTS), notes: z.string(), at: isoTime }).optional(),
+  /** `tier` and `model` say what the reviewer ran on. Accepting needs `tier: 'high'` (ADR-0013). */
+  review: z.object({ by: nonEmpty, verdict: z.enum(REVIEW_VERDICTS), notes: z.string(), at: isoTime, tier: tier.optional(), model: nonEmpty.optional() }).optional(),
   userApproval: z.object({ at: isoTime }).optional(),
 });
 export type SkillProposal = z.infer<typeof skillProposalSchema>;
@@ -145,4 +156,5 @@ export const AGENT_FILES = {
   roster: 'roster.json',
   rosterArchive: 'roster-archive.jsonl',
   skillProposals: 'skill-proposals.json',
+  hireArchive: 'hire-archive.jsonl',
 } as const;

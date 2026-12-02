@@ -1,4 +1,5 @@
-import { REVIEW_VERDICTS } from '@openclaw-mind/contracts';
+import { REVIEW_VERDICTS, TIERS, type Tier } from '@openclaw-mind/contracts';
+import { readTiers } from '@openclaw-mind/harness';
 import { openAgents } from '@openclaw-mind/agents';
 import { readFile } from 'node:fs/promises';
 
@@ -37,11 +38,20 @@ export interface SkillOptions {
   needsTools: string | undefined;
   verdict: string | undefined;
   notes: string | undefined;
+  /** The model the reviewer ran on. It must be one of the models in `tiers.json`. */
+  model: string | undefined;
+}
+
+/** The highest tier whose configured model is `model`, or undefined when no tier runs it. */
+async function tierOf(home: string, model: string): Promise<Tier | undefined> {
+  const tiers = await readTiers(home);
+  return [...TIERS].reverse().find((t) => tiers[t] === model);
 }
 
 const USAGE = `Usage:
   mind skill propose <name> (--text "<procedure>" | --file <path>) --by <agent> --evidence <job> [--needs-tools a,b]
-  mind skill review <proposal> --verdict approve|reject --by <agent> [--notes "<text>"]
+  mind skill review <proposal> --verdict approve|reject --by <agent> --model <model> [--notes "<text>"]
+                                     accept needs a review on the high tier: --model must be the model tiers.json gives high
   mind skill approve <proposal>      the user approves the new tools a proposal needs
   mind skill accept <proposal>       writes an approved proposal into the library
   mind skill equip <resident> <skill>`;
@@ -69,9 +79,14 @@ export async function runSkill(o: SkillOptions, print: Print): Promise<number> {
     }
     case 'review': {
       const verdict = REVIEW_VERDICTS.find((v) => v === o.verdict);
-      if (first === undefined || o.by === undefined || verdict === undefined) return usage();
-      const p = await agents.skills.review(first, verdict, o.by, o.notes ?? '');
-      print(`${p.name}: ${verdict} by ${o.by}. Status is ${p.status}.`);
+      if (first === undefined || o.by === undefined || verdict === undefined || o.model === undefined) return usage();
+      const tier = await tierOf(o.home, o.model);
+      if (tier === undefined) {
+        print(`${o.model} is not a model in tiers.json, so its tier is unknown. Review on the high tier's model.`);
+        return 2;
+      }
+      const p = await agents.skills.review(first, verdict, o.by, { tier, model: o.model }, o.notes ?? '');
+      print(`${p.name}: ${verdict} by ${o.by} on the ${tier} tier. Status is ${p.status}.${tier === 'high' ? '' : ' It cannot be accepted: acceptance needs a review on the high tier.'}`);
       return 0;
     }
     case 'approve': {
