@@ -48,10 +48,10 @@ For each publishable extension it builds, checks that `openclaw.plugin.json` is 
 1. Make sure the source is public and pushed. ClawHub reads source metadata and the `repository` field points at `github.com/dockndevai/mind`, which is private at the time of writing. Check out the commit to release on a clean tree.
 2. Bump `version` in the extension's `package.json` and run `pnpm --filter @openclaw-mind/<id> plugin:build` so `openclaw.plugin.json` carries the same version. The dry run fails when they differ. ClawHub will not accept a version twice.
 3. `scripts/release-dry-run.sh`. Read its output.
-4. `npm i -g clawhub`, then `clawhub login`. Check that the account owns the `openclaw-mind` scope, or rename the package to one it does own.
+4. `npm i -g clawhub`, then `clawhub login` as `dockndevai`. The dry run renames the published package to `@dockndevai/<id>`, the publisher that account owns; the workspace keeps its `@openclaw-mind` names.
 5. Run the printed `clawhub package publish <folder> ... --dry-run`. It passes `--family code-plugin`, `--source-path`, and `--source-repo` with `--source-commit`; clawhub 0.27.0 refuses one of the last two without the other.
 6. Run the printed `clawhub package publish <folder>`.
-7. Check it. `openclaw plugins search mind-memory`, then install it on a throwaway profile with `openclaw --profile try plugins install @openclaw-mind/mind-memory`.
+7. Check it. `openclaw plugins search mind-memory`, then install it on a throwaway profile with `openclaw --profile try plugins install @dockndevai/mind-memory`.
 
 ## Not verified
 

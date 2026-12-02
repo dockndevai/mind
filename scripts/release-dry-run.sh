@@ -76,6 +76,8 @@ for id in "${PUBLISHABLE[@]}"; do
     for (const [k, v] of Object.entries(d)) { out[k] = v; if (k === "description") for (const f of ["keywords", "homepage", "bugs", "repository"]) out[f] = s[f]; }
     fs.writeFileSync(dst, JSON.stringify(out, null, 2) + "\n");
   ' "$pkg" "$pub/package.json"
+  # ClawHub publishes under the owner's publisher handle; the workspace keeps its @openclaw-mind names.
+  sed -i.bak "s#@openclaw-mind/$id#@dockndevai/$id#g" "$pub/package.json" "$pub/README.md" && rm -f "$pub"/*.bak
   # A published package must stand alone: no workspace dependency may survive into it.
   if grep -q 'workspace:' "$pub/package.json"; then fail "$id: workspace: dependency in the packed package.json"; fi
   node -e 'const p=require(process.argv[1]);if(p.license!=="Apache-2.0"||!p.repository||!p.keywords?.length)process.exit(1)' "$pub/package.json" || fail "$id: publish package.json lacks licence, repository or keywords"
