@@ -8,6 +8,7 @@ export default defineConfig({
       '@openclaw-mind/agents': fileURLToPath(new URL('./services/agents/src/index.ts', import.meta.url)),
       '@openclaw-mind/harness': fileURLToPath(new URL('./services/harness/src/index.ts', import.meta.url)),
       '@openclaw-mind/policy': fileURLToPath(new URL('./services/policy/src/index.ts', import.meta.url)),
+      '@openclaw-mind/notify': fileURLToPath(new URL('./services/notify/src/index.ts', import.meta.url)),
       '@openclaw-mind/memory': fileURLToPath(new URL('./services/memory/src/index.ts', import.meta.url)),
     },
   },

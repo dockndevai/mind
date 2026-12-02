@@ -7,9 +7,6 @@ const JOB = '/real/home/state/jobs/j1';
 const extras = { jobDir: JOB, deliverables: [`${JOB}/review.md`], team: true };
 
 const bash = (rules: string[]): string[] => rules.filter((r) => r.startsWith('Bash(')).map((r) => r.slice(5, -1));
-const words = (pattern: string): string[] => pattern.replace(/ \*$/, '').split(' ');
-/** Whether `outer`'s words begin `inner`'s words. */
-const startsWith = (outer: string[], inner: string[]): boolean => inner.every((w, i) => outer[i] === w);
 
 describe('claudeToolRules', () => {
   it('gives a reviewer no tool that writes, and no rule that edits the worktree', () => {
