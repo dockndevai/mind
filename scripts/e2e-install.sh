@@ -69,8 +69,8 @@ expected_extensions() {
     node -e 'const m=require(process.argv[1]);const p=require(process.argv[2]);console.log(m.id+" loaded true "+p.version+" "+[...m.contracts.tools].sort().join(","))' "$manifest" "$(dirname "$manifest")/package.json"
   done
 }
-EXT=mind-core   # the extension the repair and config checks use
-plugin_config_home() { "${OC[@]}" config get "plugins.entries.$1.config.mindHome" 2>/dev/null | tail -1; }
+EXT=mind-core   # the extension the repair check breaks
+plugin_config() { "${OC[@]}" config get "plugins.entries.$1.config.$2" 2>/dev/null | tail -1; }
 BASE_PLUGINS="$(plugin_ids)"
 EXPECTED_EXTENSIONS="$(expected_extensions)"
 [[ -n "$EXPECTED_EXTENSIONS" ]] || fail "no extensions found under extensions/"
@@ -118,25 +118,34 @@ while read -r id expected; do
   [[ -n "$id" ]] || continue
   [[ "$(plugin_state "$id")" == "$expected" ]] || fail "$id should be '$expected' but is '$(plugin_state "$id")'"
 done <<<"$EXPECTED_EXTENSIONS"
-[[ "$(plugin_config_home "$EXT")" == "$HOME_DIR" ]] || fail "$EXT is not configured for $HOME_DIR: $(plugin_config_home "$EXT")"
+while read -r id _; do
+  [[ -n "$id" ]] || continue
+  [[ "$(plugin_config "$id" mindHome)" == "$HOME_DIR" ]] || fail "$id is not configured for $HOME_DIR: $(plugin_config "$id" mindHome)"
+done <<<"$EXPECTED_EXTENSIONS"
+[[ "$(plugin_config mind-execution mindCli)" == "$ROOT/apps/mind-cli/dist/main.js" ]] || fail "mind-execution does not know the built CLI: $(plugin_config mind-execution mindCli)"
 [[ "$(plugin_ids)" == "$(echo "$BASE_PLUGINS $(cut -d' ' -f1 <<<"$EXPECTED_EXTENSIONS" | paste -sd' ' -)" | tr ' ' '\n' | sort | paste -sd' ' -)" ]] || fail "setup changed plugins other than the MIND extensions: $(plugin_ids)"
 "${OC[@]}" plugins doctor --json 2>/dev/null | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8"));process.exit(j.ok&&j.pluginErrors.length===0?0:1)' || fail "openclaw plugins doctor reports a plugin error"
 pass "MIND extensions installed, enabled, loaded, tools registered: $(cut -d' ' -f1 <<<"$EXPECTED_EXTENSIONS" | paste -sd' ' -)"
 
-# 2c. With a Claude Code login the persona can run a real turn, so the tool is exercised end to end: the persona
-# calls mind_status through OpenClaw and the answer carries the MIND version setup wrote. Skipped without a login.
+# 2c. With a Claude Code login the persona can run a real turn, so the tools are exercised end to end. In one turn it
+# calls mind_status (the answer carries the MIND version setup wrote), then mind_learn and mind_lessons (the lesson must
+# land in the temp MIND home's state/lessons.json). Skipped without a login.
 if [[ $CLAUDE == 1 ]]; then
   MIND_VERSION_WRITTEN="$(node -p 'require(process.argv[1]).mindVersion' "$HOME_DIR/mind.config.json")"
-  "${OC[@]}" agent --local --agent ada --json --timeout 150 \
-    --message "Call the mind_status tool exactly once, then reply with only the mindVersion and the persona id it returned." \
+  LESSON="Always run pnpm check before opening a PR (e2e $$)"
+  "${OC[@]}" agent --local --agent ada --json --timeout 240 \
+    --message "Do these in order, one tool call each. 1. Call mind_status. 2. Call mind_learn with the text: $LESSON 3. Call mind_lessons. Then reply with only the mindVersion from step 1 and the lesson texts from step 3." \
     >"$TMP/turn.json" 2>"$TMP/turn.err" || { tail -5 "$TMP/turn.err"; fail "agent turn failed"; }
   node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const t=j.meta.toolSummary;
-    if(!t.tools.includes("mcp__openclaw__mind_status")||t.failures!==0){console.error(JSON.stringify(t));process.exit(1)}
+    for(const n of ["mind_status","mind_learn","mind_lessons"]) if(!t.tools.includes("mcp__openclaw__"+n)){console.error("not called: "+n+" "+JSON.stringify(t));process.exit(1)}
+    if(t.failures!==0){console.error(JSON.stringify(t));process.exit(1)}
     if(!j.payloads.map((p)=>p.text).join(" ").includes(process.argv[2])){console.error(JSON.stringify(j.payloads));process.exit(2)}' "$TMP/turn.json" "$MIND_VERSION_WRITTEN" \
-    || fail "the persona did not call mind_status and report version $MIND_VERSION_WRITTEN"
-  pass "a real persona turn called mind_status and reported MIND $MIND_VERSION_WRITTEN"
+    || fail "the persona did not call mind_status, mind_learn and mind_lessons and report version $MIND_VERSION_WRITTEN"
+  node -e 'const l=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(l.some((x)=>x.text===process.argv[2])?0:1)' "$HOME_DIR/state/lessons.json" "$LESSON" \
+    || fail "the lesson did not land in $HOME_DIR/state/lessons.json: $(cat "$HOME_DIR/state/lessons.json" 2>&1)"
+  pass "a real persona turn called mind_status, mind_learn and mind_lessons; the lesson is in state/lessons.json"
 else
-  echo "skip a real persona turn: Claude Code is not logged in; plugin inspect proves the tool is registered"
+  echo "skip a real persona turn: Claude Code is not logged in; plugin inspect proves the tools are registered"
 fi
 
 # 3. Doctor. The throwaway profile has no Gateway running, so the Gateway must be the only failure.
