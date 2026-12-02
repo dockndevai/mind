@@ -1,0 +1,85 @@
+import type { AgentPhase, ParkKind, UserEvent } from '@openclaw-mind/contracts';
+
+/** A list longer than this is cut and ends with "and N more". */
+export const MAX_LIST_ITEMS = 5;
+const MAX_QUOTE = 300;
+
+const isControl = (ch: string): boolean => {
+  const code = ch.charCodeAt(0);
+  return code < 32 || code === 127;
+};
+
+/** Text an agent or a tool wrote becomes one line, without control characters, no longer than `max`. */
+const oneLine = (text: string, max = MAX_QUOTE): string => {
+  const flat = [...text].map((ch) => (isControl(ch) ? ' ' : ch)).join('').replace(/\s+/g, ' ').trim();
+  return flat.length <= max ? flat : `${flat.slice(0, max - 1).trimEnd()}…`;
+};
+const sentence = (text: string): string => {
+  const t = oneLine(text);
+  return /[.?!…]$/.test(t) ? t : `${t}.`;
+};
+const words = (s: string): string => s.replace(/[-_]+/g, ' ');
+const dollars = (usd: number): string => `$${usd.toFixed(2)}`;
+
+/** Lines for list-shaped data: at most five, then how many more there are. */
+export function listLines(items: readonly string[]): string[] {
+  const shown = items.slice(0, MAX_LIST_ITEMS).map((i) => `- ${oneLine(i, 120)}`);
+  return items.length > MAX_LIST_ITEMS ? [...shown, `and ${items.length - MAX_LIST_ITEMS} more`] : shown;
+}
+
+const about = (e: { job: string; title: string }): string => `Job ${e.job} (${oneLine(e.title, 80)})`;
+
+/** The question that ends a parked job's message, by why it parked. How to reply is part of the question. */
+function parkedAsk(kind: ParkKind, job: string): string {
+  switch (kind) {
+    case 'missing_outputs':
+    case 'no_verdict':
+    case 'agent_failed':
+    case 'timeout':
+      return `Retry it? Reply: answer ${job} go, answer ${job} <what to do differently>, or cancel ${job}.`;
+    case 'rounds_exhausted':
+    case 'verdict_need_human':
+      return `Build the plan anyway, or send it back? Reply: approve ${job} to build, say what to change, or cancel ${job}.`;
+    case 'review_blocked':
+      return `Accept the change as it is, or send it back to the builder? Reply: approve ${job} to finish, say what to fix, or cancel ${job}.`;
+    case 'review_question':
+      return `What is your call? Reply: answer ${job} <your decision>, or cancel ${job}.`;
+    case 'plan_hold':
+    case 'agent_question':
+      return `Reply: answer ${job} <your answer>, or cancel ${job}.`;
+  }
+}
+
+const phaseName = (p: AgentPhase | string): string => words(p);
+
+/**
+ * ARCHITECTURE: Talking to the user. The one place a message to the user is written.
+ * Two to six short sentences, what happened first. A list only for list-shaped data. When the user must decide,
+ * the last line is one concrete question with the options and how to reply: "approve <job>", "cancel <job>"
+ * or "answer <job> <text>", which the persona turns into the matching tool call.
+ */
+export function formatForUser(event: UserEvent): string {
+  switch (event.type) {
+    case 'question':
+      return [`${about(event)} is paused: the ${words(event.asker)} has a question for you.`, `${sentence(event.question)} Reply with your answer, or: answer ${event.job} <your answer>`].join('\n');
+    case 'plan_hold':
+      return [`${about(event)} has a plan that passed review. It is paused before any code is written.`, `Build it as planned, or change the plan? Reply: approve ${event.job}, or say what to change.`].join('\n');
+    case 'parked': {
+      const missingOutput = event.kind === 'missing_outputs' || event.kind === 'no_verdict';
+      const lead = missingOutput ? `${about(event)} is paused: the ${phaseName(event.from)} phase ended without what it must produce.` : `${about(event)} is paused in ${phaseName(event.from)}: ${sentence(event.reason)}`;
+      return [lead, ...(missingOutput ? listLines(event.missing) : []), parkedAsk(event.kind, event.job)].join('\n');
+    }
+    case 'approval':
+      return [sentence(event.context), `${sentence(event.question)} Reply: approve ${event.id}, or deny ${event.id}.`].join('\n');
+    case 'stalled':
+      return [`${about(event)} has been in ${phaseName(event.phase)} for ${event.minutes} minutes without finishing the phase.`, `Keep waiting, or stop it? Reply: cancel ${event.job} to stop it, or ignore this to keep waiting.`].join('\n');
+    case 'dead_agent':
+      return [`The ${words(event.agent)} on ${about(event).replace(/^Job/, 'job')} stopped running: its process is gone.`, 'The job is paused.', `Retry it? Reply: answer ${event.job} go, or cancel ${event.job}.`].join('\n');
+    case 'done':
+      return `${about(event)} is done. ${sentence(event.outcome)} The work is on branch ${event.branch}, which is not pushed.${event.costUsd > 0 ? ` It cost ${dollars(event.costUsd)}.` : ''}`;
+    case 'cancelled':
+      return `${about(event)} was cancelled. Its branches and files are kept.`;
+    case 'test':
+      return 'This is a test message from MIND. If you can read it, job updates will reach you here. There is nothing to answer.';
+  }
+}

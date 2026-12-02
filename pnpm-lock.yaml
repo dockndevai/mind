@@ -41,6 +41,9 @@ importers:
       '@openclaw-mind/memory':
         specifier: workspace:*
         version: link:../../services/memory
+      '@openclaw-mind/notify':
+        specifier: workspace:*
+        version: link:../../services/notify
       '@openclaw-mind/policy':
         specifier: workspace:*
         version: link:../../services/policy
@@ -107,6 +110,9 @@ importers:
       '@openclaw-mind/harness':
         specifier: workspace:*
         version: link:../../services/harness
+      '@openclaw-mind/policy':
+        specifier: workspace:*
+        version: link:../../services/policy
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -165,6 +171,9 @@ importers:
       '@openclaw-mind/memory':
         specifier: workspace:*
         version: link:../memory
+      '@openclaw-mind/policy':
+        specifier: workspace:*
+        version: link:../policy
       zod:
         specifier: ^4.6.7
         version: 4.6.7
@@ -174,6 +183,21 @@ importers:
       '@openclaw-mind/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
+  services/notify:
+    dependencies:
+      '@openclaw-mind/agents':
+        specifier: workspace:*
+        version: link:../agents
+      '@openclaw-mind/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@openclaw-mind/memory':
+        specifier: workspace:*
+        version: link:../memory
       zod:
         specifier: ^4.6.7
         version: 4.6.7

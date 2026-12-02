@@ -1,6 +1,6 @@
-import { projectPolicySchema, roleCeilingSchema, type Policy, type ProjectPolicy, type RoleCeiling } from '@openclaw-mind/contracts';
+import { projectConfigSchema, projectPolicySchema, roleCeilingSchema, type Policy, type ProjectPolicy, type RoleCeiling } from '@openclaw-mind/contracts';
 import { readJsonFile } from '@openclaw-mind/memory';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { defaultPolicy, READ_ONLY_ROLES } from './defaults.js';
 
 const PROJECT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -9,6 +9,16 @@ const PROJECT_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 export function projectPolicyFile(home: string, project: string): string {
   if (!PROJECT_NAME.test(project)) throw new Error(`"${project}" is not a project name: use letters, digits, dot, dash and underscore.`);
   return join(home, 'projects', project, 'policy.json');
+}
+
+/**
+ * Where a project's policy overrides are: the `policy` the registry entry (`project.json`) names, or `policy.json`
+ * beside it. A relative path is read from the project's directory.
+ */
+export async function resolveProjectPolicyFile(home: string, project: string): Promise<string> {
+  const fallback = projectPolicyFile(home, project);
+  const config = await readJsonFile(join(dirname(fallback), 'project.json'), projectConfigSchema, projectConfigSchema.parse({}));
+  return config.policy === undefined ? fallback : resolve(dirname(fallback), config.policy);
 }
 
 /** A read-only role stays read-only and below its ceiling, whatever a project's file says. */
@@ -47,6 +57,6 @@ export function mergePolicy(base: Policy, override: ProjectPolicy, project?: str
 export async function loadPolicy(home: string, project?: string): Promise<Policy> {
   const base = defaultPolicy();
   if (project === undefined) return base;
-  const override = await readJsonFile(projectPolicyFile(home, project), projectPolicySchema, {});
+  const override = await readJsonFile(await resolveProjectPolicyFile(home, project), projectPolicySchema, {});
   return mergePolicy(base, override, project);
 }

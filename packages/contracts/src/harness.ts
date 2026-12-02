@@ -30,8 +30,18 @@ export const harnessConfigSchema = z.object({
 });
 export type HarnessConfig = z.infer<typeof harnessConfigSchema>;
 
-/** `<MIND home>/projects/<project>/project.json`. */
-export const projectConfigSchema = z.object({ maxActiveJobs: z.number().int().positive().default(1) });
+/**
+ * `<MIND home>/projects/<project>/project.json`: the project registry entry. Every key is optional, so a file that
+ * only sets `maxActiveJobs` still reads. `repos` are absolute paths of the git repositories the project owns, and a
+ * job started in one of them belongs to the project. `policy` is the project's policy overrides file, absolute or
+ * relative to the project's directory; it defaults to `policy.json` beside this file.
+ */
+export const projectConfigSchema = z.object({
+  name: jobId.optional(),
+  repos: z.array(z.string().min(1)).default([]),
+  maxActiveJobs: z.number().int().positive().default(1),
+  policy: z.string().min(1).optional(),
+});
 export type ProjectConfig = z.infer<typeof projectConfigSchema>;
 
 /** One line of `state/watcher/alerts.jsonl`. An alert is active from `raised` until a later `cleared` for the same key. */

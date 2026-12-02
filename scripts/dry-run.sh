@@ -2,7 +2,9 @@
 # Dry run of the job harness with the stub runner against a throwaway git repo and a temp MIND home.
 # Runs three jobs in one project (the second and third queue), one with a helper, one whose plan is rejected once,
 # one plan-first that is held and then approved, and watches the office's mind source while they run.
-# Never touches ~/mind-home or ~/.openclaw. Requires `pnpm build` done.
+# Every message MIND would send the user goes to a file through the fake notifier (MIND_NOTIFY_FILE), and the script
+# asserts exactly what was said and when, and that the watcher repeats none of it.
+# Never touches ~/mind-home or ~/.openclaw, and sends no message to anyone. Requires `pnpm build` done.
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -23,6 +25,12 @@ trap cleanup EXIT
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 pass() { printf 'ok   %s\n' "$*"; }
 [[ -f "$ROOT/apps/mind-cli/dist/main.js" ]] || fail "run pnpm build first"
+
+# The fake notifier: messages are appended to this file instead of being sent anywhere.
+export MIND_NOTIFY_FILE="$TMP/notifications.jsonl"
+sent() { node -e 'const f=process.argv[1],fs=require("fs");console.log(JSON.stringify(fs.existsSync(f)?fs.readFileSync(f,"utf8").trim().split("\n").filter(Boolean).map((l)=>JSON.parse(l).text):[]))' "$MIND_NOTIFY_FILE"; }
+sent_count() { node -e 'console.log(JSON.parse(process.argv[1]).length)' "$(sent)"; }
+sent_at() { node -e 'console.log(JSON.parse(process.argv[1])[Number(process.argv[2])] ?? "")' "$(sent)" "$1"; }
 
 # mind <args...>: run the CLI, echo its output indented, and leave the exit code in $RC.
 RC=0
@@ -78,10 +86,12 @@ pass "builder prompt carries the helper's notes"
 git -C "$REPO" log --format=%s "$(field "$A" j.baseRef)..mind/$A/builder" | grep -q "^stub: Add a greeting helper" || fail "builder branch should have the stub commit"
 pass "builder branch has a commit beyond the base"
 expect_eq "$(field "$B" j.phase)" plan "second job was promoted when the first ended"
+expect_eq "$(sent_count)" 1 "job A produced exactly one message: it was done, nothing for its phases or its helpers"
+expect_eq "$(sent_at 0)" "Job $A (Add a greeting helper) is done. The reviewer passed it. The work is on branch mind/$A/builder, which is not pushed." "the done message names the outcome and the branch"
 expect_eq "$(field "$C" j.phase)" queued "third job still waits"
 
 # ---- job B: the plan is rejected once ---------------------------------------------------------------------------------
-stub "$B" '{"planReviewVerdicts":["fail","pass"]}'
+stub "$B" '{"planReviewVerdicts":["fail","pass"],"usage":{"costUsd":0.1,"inputTokens":1000,"outputTokens":100}}'
 mind job run "$B"; expect_rc 0 "run B"
 expect_eq "$(field "$B" j.phase)" done "job B ends in done"
 expect_eq "$(field "$B" 'j.history.map(h=>h.from+">"+h.to).join(" ")')" "intake>queued queued>plan plan>plan_review plan_review>plan plan>plan_review plan_review>build build>review review>done" "job B transitions include the rejected plan"
@@ -89,17 +99,72 @@ expect_eq "$(field "$B" j.planRounds)" 2 "job B had two plan reviews"
 has_file "$B" plan-review.round1.md; has_file "$B" plan.round1.md
 grep -q 'acceptance criteria are not testable' "$HOME_DIR/state/jobs/$B/agents/planner.prompt.md" || fail "the second planner prompt should carry the critique"
 pass "the critique reached the planner"
+expect_eq "$(sent_count)" 2 "job B added one message, none for its rejected plan"
+expect_eq "$(sent_at 1)" "Job $B (Rework the parser) is done. The reviewer passed it. The work is on branch mind/$B/builder, which is not pushed. It cost \$0.60." "the done message carries the job's cost, summed over every attempt"
+mind job status "$B"; grep -q 'cost \$0.60 so far (6.0k in, 600 out)' <<<"$LAST" || fail "job status should show the summed cost and tokens"
+pass "mind job status shows what job B cost"
 
 # ---- job C: plan-first, held, then approved ---------------------------------------------------------------------------
 mind job run "$C"; expect_rc 3 "run C parks for the user"
 expect_eq "$(field "$C" j.phase)" need_human "job C is held"
 expect_eq "$(field "$C" j.park.kind)" plan_hold "job C is held as a plan hold"
 grep -q 'mind job answer' <<<"$LAST" || fail "the CLI should say how to answer"
+expect_eq "$(sent_count)" 3 "the plan-first hold produced one message"
+expect_eq "$(sent_at 2)" "$(printf 'Job %s (Careful change) has a plan that passed review. It is paused before any code is written.\nBuild it as planned, or change the plan? Reply: approve %s, or say what to change.' "$C" "$C")" "the hold message asks to build or change, and how to reply"
+mind watch --once; expect_rc 0 "watch while C is held"
+expect_eq "$(sent_count)" 3 "the watcher does not repeat what the job runner already said"
 sleep 2.5   # long enough for the office to show who the held job is waiting on
 mind job answer "$C" "lgtm"; expect_rc 0 "answer C"
 mind job run "$C"; expect_rc 0 "run C after approval"
 expect_eq "$(field "$C" j.phase)" done "job C ends in done after approval"
 expect_eq "$(field "$C" 'j.history.map(h=>h.from+">"+h.to).join(" ")')" "intake>queued queued>plan plan>plan_review plan_review>need_human need_human>queued queued>build build>review review>done" "job C transitions"
+expect_eq "$(sent_count)" 4 "job C's approval and completion produced one more message"
+expect_eq "$(sent_at 3)" "Job $C (Careful change) is done. The reviewer passed it. The work is on branch mind/$C/builder, which is not pushed." "the done message follows the approval"
+
+# ---- a question from an agent, answered in chat ---------------------------------------------------------------------
+mind job new --repo "$REPO" --title "Pick a style" --project dry --runner stub; D="$(job_id)"
+stub "$D" '{"behavior":{"builder":{"ask":"Formal or casual?"}}}'
+mind job run "$D"; expect_rc 3 "run D parks on the builder's question"
+expect_eq "$(sent_count)" 5 "the question produced one message"
+expect_eq "$(sent_at 4)" "$(printf 'Job %s (Pick a style) is paused: the builder has a question for you.\nFormal or casual? Reply with your answer, or: answer %s <your answer>' "$D" "$D")" "the question message ends on the question and how to answer"
+mind job answer "$D" "casual"; expect_rc 0 "answer D"
+grep -q casual "$HOME_DIR/state/jobs/$D/a2a/inbox/builder.jsonl" || fail "the user's answer should reach the builder through the bus"
+pass "the reply reached the job that asked"
+mind job run "$D"; expect_rc 0 "run D after the answer"
+expect_eq "$(sent_count)" 6 "job D's completion produced one more message"
+
+# ---- the registry, a cancelled job, a policy approval, a test message ------------------------------------------------
+mind project add dry --repo "$REPO" --max-active 1; expect_rc 0 "project add"
+mind projects; grep -q "^dry  0/1 running" <<<"$LAST" || fail "projects should show the registered project idle"
+mind job new --repo "$REPO" --title "Changed my mind"; E="$(job_id)"
+expect_eq "$(field "$E" j.project)" dry "a job in a registered repository belongs to its project without --project"
+expect_eq "$(field "$E" j.phase)" plan "the registry's limit of one job leaves a free slot once the others ended"
+mind job cancel "$E"; expect_rc 0 "cancel E"
+expect_eq "$(sent_count)" 7 "cancelling produced one message"
+expect_eq "$(sent_at 6)" "Job $E (Changed my mind) was cancelled. Its branches and files are kept." "the cancelled message"
+mind policy authorize "curl https://example.com" --role persona --cwd "$REPO" --job "$A"; expect_rc 3 "authorize asks about curl"
+AP="$(sed -n 's/^Waiting for you: \(ap_[0-9a-f]*\)\..*/\1/p' <<<"$LAST")"
+[[ -n "$AP" ]] || fail "authorize should file a request"
+expect_eq "$(sent_count)" 8 "the approval request produced one message"
+expect_eq "$(sent_at 7 | tail -n 1)" "Should it go ahead? Reply: approve $AP, or deny $AP." "the approval message ends on the question and both answers"
+mind watch --once; expect_rc 0 "watch with an approval waiting"
+expect_eq "$(sent_count)" 8 "the watcher does not repeat the approval"
+mind approve "$AP"; expect_rc 0 "approve"
+mind watch --once
+expect_eq "$(sent_count)" 8 "answering an approval says nothing more"
+mind audit --job "$A"; grep -q "approve\|allow" <<<"$LAST" || fail "the answer should be in the audit trail"
+mind notify test; expect_rc 0 "notify test"
+expect_eq "$(sent_count)" 9 "notify test sends one test message"
+expect_eq "$(sent_at 8)" "This is a test message from MIND. If you can read it, job updates will reach you here. There is nothing to answer." "the test message"
+
+# ---- the watcher as a launchd agent: written, not loaded --------------------------------------------------------------
+FAKE_HOME="$TMP/fake-home"
+HOME="$FAKE_HOME" "${MIND[@]}" watch --install-service --home "$HOME_DIR" > "$TMP/service.out" 2>&1 || fail "watch --install-service failed: $(cat "$TMP/service.out")"
+PLIST="$FAKE_HOME/Library/LaunchAgents/ai.mind.watcher.plist"
+[[ -s "$PLIST" ]] || fail "the plist was not written to $PLIST"
+grep -q "<string>$HOME_DIR</string>" "$PLIST" && grep -q '<string>watch</string>' "$PLIST" && grep -q 'ai.mind.watcher' "$PLIST" || fail "the plist should run mind watch against this MIND home"
+grep -q "launchctl bootstrap gui/$(id -u) $PLIST" "$TMP/service.out" || fail "the output should say how to load it"
+pass "mind watch --install-service wrote $PLIST and loaded nothing"
 
 # ---- ledger, branches, worktrees, watcher -----------------------------------------------------------------------------
 mind ledger; LEDGER_LINES="$(grep -c 'job=' <<<"$LAST" || true)"
@@ -114,6 +179,7 @@ mind watch --once; expect_rc 0 "watch --once"
 [[ -s "$HOME_DIR/state/watcher/last-report.txt" ]] || fail "watch should write last-report.txt"
 grep -q '0 active, 0 queued, 0 waiting for you' "$HOME_DIR/state/watcher/last-report.txt" || fail "report should show an idle system"
 pass "watcher swept, report written"
+expect_eq "$(sent_count)" 9 "a final sweep of a finished system says nothing new"
 mind job status; grep -q "$A  done" <<<"$LAST" || fail "status should list the jobs"
 mind job prune --older-than 0; grep -q 'Dry run' <<<"$LAST" || fail "prune should dry-run by default"
 [[ -d "$HOME_DIR/projects/dry/worktrees/$A/builder" ]] || fail "a dry run must not remove worktrees"

@@ -14,7 +14,6 @@ export interface StepContext {
   mindVersion: string;
   templatesDir: string;
   extensions: readonly MindExtension[];
-  allowlistFile: string;
   /** Whether the Claude Code CLI is installed and logged in on this machine. */
   claudeCode: ClaudeCodeProbe;
   /** Only ever held in memory. Absent when the user has not supplied one. */

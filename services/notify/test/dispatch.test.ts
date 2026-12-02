@@ -1,0 +1,115 @@
+import { mkdtemp, readFile, realpath } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { UserEvent } from '@openclaw-mind/contracts';
+import { describe, expect, it } from 'vitest';
+import { createDispatcher, createFakeNotifier, RATE_WINDOW_MS, sentLog } from '../src/index.js';
+
+const home = async (): Promise<string> => join(await realpath(await mkdtemp(join(tmpdir(), 'mind-notify-'))), 'mind-home');
+/** A clock that moves only when told to. */
+const clock = (start = Date.UTC(2026, 11, 2, 9, 0)) => {
+  let t = start;
+  return { now: (): Date => new Date(t), advance: (ms: number): void => void (t += ms) };
+};
+
+const about = (job: string, at: string) => ({ job, title: `Title of ${job}`, at });
+const parked = (job: string, at = '2026-12-02T09:00:00.000Z'): UserEvent => ({ type: 'parked', kind: 'agent_failed', from: 'build', reason: 'builder exited with code 1', missing: [], ...about(job, at) });
+
+describe('the dispatcher', () => {
+  it('sends an event once, as the formatter wrote it', async () => {
+    const notifier = createFakeNotifier();
+    const d = createDispatcher({ home: await home(), notifier });
+    const r = await d.notify(parked('j1'));
+    expect(r.delivery).toBe('sent');
+    expect(notifier.sent).toEqual([r.text]);
+    expect(r.text).toContain('Job j1 (Title of j1) is paused in build');
+  });
+
+  it('skips an event whose key it already sent, even from another dispatcher and even after the window', async () => {
+    const h = await home();
+    const c = clock();
+    const notifier = createFakeNotifier();
+    const first = createDispatcher({ home: h, notifier, now: c.now });
+    expect((await first.notify(parked('j1'))).delivery).toBe('sent');
+    c.advance(RATE_WINDOW_MS * 6);
+    const second = createDispatcher({ home: h, notifier, now: c.now });
+    expect((await second.notify(parked('j1'))).delivery).toBe('duplicate');
+    expect(notifier.sent).toHaveLength(1);
+  });
+
+  it('allows one message per job per kind in ten minutes, and the next kind or job is not held back', async () => {
+    const c = clock();
+    const notifier = createFakeNotifier();
+    const d = createDispatcher({ home: await home(), notifier, now: c.now });
+    expect((await d.notify(parked('j1', '2026-12-02T09:00:00.000Z'))).delivery).toBe('sent');
+    c.advance(5 * 60_000);
+    expect((await d.notify(parked('j1', '2026-12-02T09:05:00.000Z'))).delivery).toBe('rate_limited');
+    expect((await d.notify(parked('j2', '2026-12-02T09:05:00.000Z'))).delivery).toBe('sent');
+    expect((await d.notify({ type: 'stalled', phase: 'build', minutes: 90, ...about('j1', '2026-12-02T08:00:00.000Z') })).delivery).toBe('sent');
+    expect(notifier.sent).toHaveLength(3);
+  });
+
+  it('lets the same kind through again once ten minutes have passed', async () => {
+    const c = clock();
+    const notifier = createFakeNotifier();
+    const d = createDispatcher({ home: await home(), notifier, now: c.now });
+    await d.notify(parked('j1', '2026-12-02T09:00:00.000Z'));
+    c.advance(RATE_WINDOW_MS - 1);
+    expect((await d.notify(parked('j1', '2026-12-02T09:09:00.000Z'))).delivery).toBe('rate_limited');
+    c.advance(2);
+    expect((await d.notify(parked('j1', '2026-12-02T09:09:00.000Z'))).delivery).toBe('sent');
+  });
+
+  it('does not count a rate-limited event as sent, so a later sweep can still deliver it', async () => {
+    const c = clock();
+    const notifier = createFakeNotifier();
+    const d = createDispatcher({ home: await home(), notifier, now: c.now });
+    await d.notify(parked('j1', '2026-12-02T09:00:00.000Z'));
+    const later = parked('j1', '2026-12-02T09:03:00.000Z');
+    expect((await d.notify(later)).delivery).toBe('rate_limited');
+    c.advance(RATE_WINDOW_MS + 1);
+    expect((await d.notify(later)).delivery).toBe('sent');
+  });
+
+  it('leaves no record of a send that failed, so the next attempt sends it', async () => {
+    const h = await home();
+    const notifier = createFakeNotifier({ failures: 1 });
+    const d = createDispatcher({ home: h, notifier });
+    const failed = await d.notify(parked('j1'));
+    expect(failed).toMatchObject({ delivery: 'failed', error: expect.stringContaining('told to fail') });
+    expect(await readFile(sentLog(h), 'utf8').catch(() => '')).toBe('');
+    expect((await d.notify(parked('j1'))).delivery).toBe('sent');
+    expect(notifier.sent).toHaveLength(1);
+  });
+
+  it('sends once when two dispatchers race on the same event', async () => {
+    const h = await home();
+    const notifier = createFakeNotifier();
+    const results = await Promise.all([1, 2, 3, 4].map(() => createDispatcher({ home: h, notifier }).notify(parked('j1'))));
+    expect(results.filter((r) => r.delivery === 'sent')).toHaveLength(1);
+    expect(notifier.sent).toHaveLength(1);
+  });
+
+  it('keeps approvals with no job in one bucket per kind', async () => {
+    const c = clock();
+    const notifier = createFakeNotifier();
+    const d = createDispatcher({ home: await home(), notifier, now: c.now });
+    const approval = (id: string): UserEvent => ({ type: 'approval', id, role: 'persona', context: 'The persona wants to run "x".', question: 'Should it go ahead?', at: '2026-12-02T09:00:00.000Z' });
+    expect((await d.notify(approval('ap_1'))).delivery).toBe('sent');
+    expect((await d.notify(approval('ap_1'))).delivery).toBe('duplicate');
+    expect((await d.notify(approval('ap_2'))).delivery).toBe('rate_limited');
+  });
+});
+
+describe('the fake notifier', () => {
+  it('records to a file as well when given one', async () => {
+    const dir = await home();
+    const file = join(dir, 'out', 'sent.jsonl');
+    const n = createFakeNotifier({ file });
+    await n.send('one');
+    await n.send('two\nlines');
+    const lines = (await readFile(file, 'utf8')).trim().split('\n').map((l) => JSON.parse(l) as { text: string });
+    expect(lines.map((l) => l.text)).toEqual(['one', 'two\nlines']);
+    expect(n.sent).toEqual(['one', 'two\nlines']);
+  });
+});

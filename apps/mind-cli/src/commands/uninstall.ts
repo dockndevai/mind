@@ -32,7 +32,6 @@ export async function runUninstall(opts: UninstallOptions, deps: Deps): Promise<
     mindVersion: MIND_VERSION,
     templatesDir: deps.templatesDir,
     extensions: deps.extensions,
-    allowlistFile: deps.allowlistFile,
     mcpPolicyFile: deps.mcpPolicyFile,
     claudeConfigFile: deps.claudeConfigFile,
     claudeCode: await deps.claudeCode(),

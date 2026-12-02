@@ -66,11 +66,20 @@ export function claudeToolRules(policy: Policy, role: string, worktree: string, 
   if (ceiling === undefined) throw new Error(`"${role}" is not a role policy knows.`);
   const applies = policy.rules.filter((r) => r.roles === undefined || r.roles.includes(role));
 
-  const bashAllow = applies
+  // An allow is written only when Claude Code can state it exactly.
+  const stated = applies
     .filter((r) => r.effect === 'allow' && !deniedFor(r, ceiling) && r.match.anyOf === undefined && !hasWildcard(r) && !BUILTINS.has(r.match.program))
     .filter((r) => r.when?.paths === undefined && r.when?.branch === undefined)
-    .map((r) => bashRule(words(r)));
-  const bashDeny = applies.filter((r) => deniedFor(r, ceiling)).flatMap(denyPatterns);
+    .map(words);
+  const bashAllow = stated.map((w) => bashRule(w));
+  // Claude Code lets a deny beat an allow, but policy lets the more specific rule win. A rule that is denied whole
+  // while a longer allow extends it (`pnpm install` asks, `pnpm install --frozen-lockfile` allows) would shadow the
+  // allow, so its deny is left out. `dontAsk` mode still refuses everything the allow list does not name.
+  const shadowed = (r: CommandRule): boolean => {
+    const base = words(r);
+    return r.match.anyOf === undefined && stated.some((a) => a.length > base.length && base.every((w, i) => a[i] === w));
+  };
+  const bashDeny = applies.filter((r) => deniedFor(r, ceiling) && !shadowed(r)).flatMap(denyPatterns);
 
   const deliverables = (extras.deliverables ?? []).map(editRule);
   const allow = [

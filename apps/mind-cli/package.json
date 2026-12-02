@@ -22,6 +22,7 @@
     "@openclaw-mind/memory": "workspace:*",
     "@openclaw-mind/agents": "workspace:*",
     "@openclaw-mind/harness": "workspace:*",
-    "@openclaw-mind/policy": "workspace:*"
+    "@openclaw-mind/policy": "workspace:*",
+    "@openclaw-mind/notify": "workspace:*"
   }
 }

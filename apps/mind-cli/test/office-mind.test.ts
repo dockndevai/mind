@@ -45,6 +45,16 @@ describe('mapJobs', () => {
     expect(snap.jobs[0]?.phase).toBe('needs you');
   });
 
+  it('puts what a job has cost so far on the whiteboard, and nothing for a job that has cost nothing', () => {
+    const spent = job({ id: 'a', agents: [agent({ costUsd: 0.25 }), agent({ id: 'reviewer', role: 'reviewer', costUsd: 0.5 })] });
+    const snap = mapJobs([spent, job({ id: 'b', title: 'Free' })], T0 + 1000);
+    expect(snap.jobs).toEqual([
+      { id: 'a', title: 'Add export', phase: 'plan', costUsd: 0.75 },
+      { id: 'b', title: 'Free', phase: 'plan' },
+    ]);
+    expect(parseOfficeSnapshot(snap).ok).toBe(true);
+  });
+
   it('keeps ended jobs and queued jobs out of the office, listing only queued and live jobs on the board', () => {
     const snap = mapJobs([job({ id: 'a', phase: 'done', agents: [agent({ status: 'done', endedAt: iso(1) })] }), job({ id: 'b', phase: 'queued' }), job({ id: 'c', phase: 'cancelled' })], T0 + 1000);
     expect(snap.agents).toEqual([]);

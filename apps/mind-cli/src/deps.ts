@@ -8,7 +8,6 @@ export interface Deps {
   nodeVersion: string;
   templatesDir: string;
   extensions: readonly MindExtension[];
-  allowlistFile: string;
   mcpPolicyFile: string;
   /** The MIND checkout and the user's home, for the protected-folder warning. */
   repoRoot: string;

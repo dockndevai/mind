@@ -2,7 +2,8 @@ import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { parseSetupAnswers } from '@openclaw-mind/contracts';
+import { parseSetupAnswers, type UserEvent } from '@openclaw-mind/contracts';
+import { formatForUser } from '@openclaw-mind/notify';
 import { runDoctor } from '../src/commands/doctor.js';
 import { runSetup } from '../src/commands/setup.js';
 import { runUninstall } from '../src/commands/uninstall.js';
@@ -73,6 +74,24 @@ describe('the persona workspace template', () => {
       for (const tool of manifest.contracts.tools) expect(template, `${tool} is missing from templates/workspace/AGENTS.md`).toContain(`\`${tool}\``);
     }
     expect(template).not.toMatch(/banner/i);
+  });
+
+  it('maps every way a message from MIND tells the user to reply onto a tool call', async () => {
+    const template = await readFile(join(templatesDir, 'AGENTS.md'), 'utf8');
+    const job = 'j-1';
+    const events: UserEvent[] = [
+      { type: 'question', asker: 'builder', question: 'Which?', job, title: 'T', at: 'x' },
+      { type: 'plan_hold', job, title: 'T', at: 'x' },
+      ...(['missing_outputs', 'agent_failed', 'rounds_exhausted', 'review_blocked', 'review_question'] as const).map((kind): UserEvent => ({ type: 'parked', kind, from: 'build', reason: 'r', missing: [], job, title: 'T', at: 'x' })),
+      { type: 'stalled', phase: 'build', minutes: 90, job, title: 'T', at: 'x' },
+      { type: 'dead_agent', agent: 'builder', job, title: 'T', at: 'x' },
+      { type: 'approval', id: 'ap_1a2b3c4d', role: 'builder', context: 'The builder wants to run "x".', question: 'Should it go ahead?', at: 'x' },
+    ];
+    const replies = new Set(events.flatMap((e) => [...formatForUser(e).matchAll(/\b(approve|deny|answer|cancel) (j-1|ap_1a2b3c4d)\b/g)].map((m) => `${m[1]} ${m[2] === job ? '<job-id>' : '<approval-id>'}`)));
+    expect([...replies].sort()).toEqual(['answer <job-id>', 'approve <approval-id>', 'approve <job-id>', 'cancel <job-id>', 'deny <approval-id>']);
+    for (const form of replies) expect(template, `AGENTS.md does not say what to do with "${form}"`).toContain(`"${form}`);
+    expect(template).toContain('`mind_approval_answer`');
+    expect(template).toMatch(/notices, not requests/);
   });
 });
 

@@ -1,19 +1,13 @@
-import { readFile } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { defaultPolicy, openclawAllowlist } from '../src/index.js';
-
-const starter = fileURLToPath(new URL('../../../apps/mind-cli/data/exec-allowlist.json', import.meta.url));
 
 describe('openclawAllowlist', () => {
   const { patterns, broader } = openclawAllowlist(defaultPolicy());
 
-  it('covers every program in the starter allowlist', async () => {
-    const { patterns: starterPatterns } = JSON.parse(await readFile(starter, 'utf8')) as { patterns: string[] };
-    expect(patterns).toEqual(expect.arrayContaining(starterPatterns));
+  it('lists the programs that were on the old starter allowlist, now that policy is the only source', () => {
+    for (const p of ['/bin/ls', '/bin/cat', '/usr/bin/git', '/opt/homebrew/bin/git', '/opt/homebrew/bin/rg', '/opt/homebrew/bin/node', '/opt/homebrew/bin/npm', '/opt/homebrew/bin/pnpm']) expect(patterns).toContain(p);
   });
-
   it('lists no program that policy denies or asks about as a whole', () => {
     const programs = patterns.map((p) => basename(p));
     for (const p of ['rm', 'sudo', 'curl', 'docker', 'gh', 'kubectl', 'terraform', 'ssh', 'find']) expect(programs).not.toContain(p);

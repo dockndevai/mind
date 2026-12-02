@@ -1,4 +1,4 @@
-import { JOB_TYPES, RUNNERS, isActive, type Job, type JobType, type RunnerId } from '@openclaw-mind/contracts';
+import { JOB_TYPES, RUNNERS, isActive, jobCost, type Job, type JobType, type RunnerId } from '@openclaw-mind/contracts';
 import { defaultRunners, exitCodeFor, openHarness, phaseSince, type Harness } from '@openclaw-mind/harness';
 import { join } from 'node:path';
 import { rolesDir } from '../paths.js';
@@ -45,6 +45,9 @@ const ago = (iso: string, nowMs: number): string => {
   return m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
 };
 
+const kilo = (n: number): string => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n));
+const tokensText = (input: number, output: number): string => (input === 0 && output === 0 ? '' : `${kilo(input)} in, ${kilo(output)} out`);
+
 function describePark(job: Job, print: Print): void {
   const park = job.park;
   if (park === undefined) return;
@@ -61,8 +64,12 @@ function printDetail(job: Job, home: string, print: Print): void {
   if (job.phase === 'queued') print(`  Queued behind another ${job.project} job.${job.resumeAt === undefined ? '' : ` Resumes in ${job.resumeAt}.`}`);
   for (const a of job.agents) {
     const cost = a.costUsd === undefined || a.costUsd === 0 ? '' : `  $${a.costUsd.toFixed(2)}`;
-    print(`  agent ${a.id.padEnd(14)} ${a.status.padEnd(8)} ${a.model}${a.modelNote === undefined ? '' : ' (not the tier default)'}  attempt ${a.attempts}  ${a.branch}${cost}`);
+    const tokens = tokensText(a.inputTokens ?? 0, a.outputTokens ?? 0);
+    print(`  agent ${a.id.padEnd(14)} ${a.status.padEnd(8)} ${a.model}${a.modelNote === undefined ? '' : ' (not the tier default)'}  attempt ${a.attempts}  ${a.branch}${cost}${tokens === '' ? '' : ` (${tokens})`}`);
   }
+  const total = jobCost(job);
+  const totalTokens = tokensText(total.inputTokens, total.outputTokens);
+  if (total.costUsd > 0 || totalTokens !== '') print(`  cost $${total.costUsd.toFixed(2)} so far${totalTokens === '' ? '' : ` (${totalTokens})`}`);
   print('  timeline:');
   for (const h of job.history.slice(-8)) print(`    ${h.at.slice(11, 19)} ${h.from} -> ${h.to} (${h.event})${h.note === undefined ? '' : `: ${h.note}`}`);
   print(`  files: ${join(home, 'state', 'jobs', job.id)}`);
@@ -123,7 +130,8 @@ export async function runJob(opts: JobOptions, print: Print, makeHarness: (home:
       if (jobs.length === 0) print('No jobs yet. Create one with: mind job new --repo <path> --title "..."');
       const nowMs = Date.now();
       for (const j of jobs) {
-        print(`${j.id}  ${j.phase.padEnd(11)} ${j.project.padEnd(12)} ${j.type.padEnd(8)} ${j.title}  (${ago(isActive(j.phase) ? new Date(phaseSince(j)).toISOString() : j.updatedAt, nowMs)})`);
+        const spent = jobCost(j).costUsd;
+        print(`${j.id}  ${j.phase.padEnd(11)} ${j.project.padEnd(12)} ${j.type.padEnd(8)} ${j.title}  (${ago(isActive(j.phase) ? new Date(phaseSince(j)).toISOString() : j.updatedAt, nowMs)})${spent > 0 ? `  $${spent.toFixed(2)}` : ''}`);
         if (j.park !== undefined) print(`    needs you: ${j.park.reason}`);
       }
       if (unreadable.length > 0) print(`(could not read job.json in: ${unreadable.join(', ')})`);

@@ -6,7 +6,12 @@ import { runDecide, runDecisions } from './commands/decide.js';
 import { runDoctor } from './commands/doctor.js';
 import { runHire } from './commands/hire.js';
 import { runJob } from './commands/job.js';
+import { runNotify } from './commands/notify.js';
+import { runProject, runProjects } from './commands/project.js';
+import { installService } from './commands/service.js';
 import { runWatch } from './commands/watch.js';
+import { defaultRunners, openHarness } from '@openclaw-mind/harness';
+import { createDispatcher } from '@openclaw-mind/notify';
 import { runLearn, runLessons } from './commands/learn.js';
 import { runLedger } from './commands/ledger.js';
 import { runApprovals, runAnswer, runAudit, runPolicy } from './commands/policy.js';
@@ -18,7 +23,8 @@ import type { Deps } from './deps.js';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { MIND_EXTENSIONS } from './extensions.js';
-import { repoRoot, allowlistFile, defaultMindHome, expandHome, mcpPolicyFile, templatesDir } from './paths.js';
+import { defaultMindHome, expandHome, mcpPolicyFile, mindCliFile, repoRoot, rolesDir, templatesDir } from './paths.js';
+import { resolveNotifier } from './notify/resolve.js';
 import { probeClaudeCode } from './probe.js';
 import { clackPrompts } from './prompts.js';
 
@@ -44,7 +50,12 @@ const USAGE = `Usage:
   mind approvals [--home <dir>]   requests waiting for an answer
   mind approve|deny <id> [--home <dir>]
   mind audit [--job <id>] [--since 1d] [--actor a] [--effect allow|ask|deny] [--home <dir>]
-  mind watch [--once] [--home <dir>]   sweep running jobs for stalls, dead agents and free queue slots
+  mind policy authorize "<command>" [--role r] [--project p] [--job id] [--actor a] [--cwd dir] [--worktree dir] [--branch b] [--home <dir>]
+  mind project add <name> --repo <path> [--max-active <n>] [--policy <file>] [--home <dir>]
+  mind projects [--home <dir>]
+  mind notify test [--dry-run] [--channel whatsapp|telegram] [--account id] [--profile <name>] [--home <dir>]
+  mind watch [--once] [--home <dir>]   sweep running jobs for stalls, dead agents and free queue slots, and message you
+  mind watch --install-service [--home <dir>]   write the launchd agent ai.mind.watcher.plist (it does not load it)
 
 --home defaults to $MIND_HOME, then ~/mind-home. --profile selects an OpenClaw profile.`;
 
@@ -53,7 +64,6 @@ const deps: Deps = {
   nodeVersion: process.version,
   templatesDir,
   extensions: MIND_EXTENSIONS,
-  allowlistFile,
   mcpPolicyFile,
   repoRoot,
   homeDir: homedir(),
@@ -112,6 +122,13 @@ async function main(argv: string[]): Promise<number> {
       since: { type: 'string' },
       effect: { type: 'string' },
       'no-openclaw': { type: 'boolean', default: false },
+      'dry-run': { type: 'boolean', default: false },
+      'install-service': { type: 'boolean', default: false },
+      'launch-agents-dir': { type: 'string' },
+      'max-active': { type: 'string' },
+      policy: { type: 'string' },
+      channel: { type: 'string' },
+      account: { type: 'string' },
       help: { type: 'boolean', default: false },
     },
   });
@@ -156,14 +173,43 @@ async function main(argv: string[]): Promise<number> {
       return runHire({ home, plan: values.plan, job: values.job }, deps.print);
     case 'job': {
       const [action, ...args] = positionals;
+      // A job tells the user the moment it needs them or ends, from whichever process moved it.
+      const notifier = await resolveNotifier(home, deps);
+      const dispatcher = notifier === undefined ? undefined : createDispatcher({ home, notifier });
+      const makeHarness = (h: string) =>
+        openHarness({
+          home: h,
+          runners: defaultRunners(),
+          rolesDir,
+          ...(dispatcher === undefined
+            ? {}
+            : {
+                onEvent: async (event) => {
+                  const r = await dispatcher.notify(event);
+                  if (r.delivery === 'failed') throw new Error(`the message to you failed: ${r.error ?? 'unknown error'}`);
+                },
+              }),
+        });
       return runJob(
         { home, action, args, repo: values.repo, title: values.title, type: values.type, project: values.project, tags: values.tags, planFirst: values['plan-first'], runner: values.runner, issue: values.issue, base: values.base, olderThan: values['older-than'], apply: values.apply },
         deps.print,
+        makeHarness,
       );
+    }
+    case 'project':
+    case 'projects': {
+      const [action, ...args] = positionals;
+      if (command === 'projects') return runProjects({ home }, deps.print);
+      return runProject({ home, action, args, repo: values.repo, maxActive: values['max-active'], policy: values.policy }, deps.print);
+    }
+    case 'notify': {
+      const [action] = positionals;
+      return runNotify({ home, action, profile: values.profile, channel: values.channel, account: values.account, dryRun: values['dry-run'] }, deps, deps.print);
     }
     case 'policy': {
       const [action, ...args] = positionals;
-      return runPolicy({ home, action, args, role: values.role, project: values.project, cwd: values.cwd, worktree: values.worktree, branch: values.branch, actor: values.actor, job: values.job }, deps.print);
+      const notifier = action === 'authorize' ? await resolveNotifier(home, deps) : undefined;
+      return runPolicy({ home, action, args, role: values.role, project: values.project, cwd: values.cwd, worktree: values.worktree, branch: values.branch, actor: values.actor, job: values.job }, deps.print, notifier);
     }
     case 'approvals':
       return runApprovals({ home }, deps.print);
@@ -173,10 +219,14 @@ async function main(argv: string[]): Promise<number> {
     case 'audit':
       return runAudit({ home, job: values.job, since: values.since, actor: values.actor, effect: values.effect }, deps.print);
     case 'watch': {
+      if (values['install-service']) {
+        await installService({ home, mindCli: mindCliFile, ...(values['launch-agents-dir'] === undefined ? {} : { launchAgentsDir: values['launch-agents-dir'] }) }, deps.print);
+        return 0;
+      }
       const stop = new AbortController();
       process.once('SIGINT', () => stop.abort());
       process.once('SIGTERM', () => stop.abort());
-      return runWatch({ home, once: values.once, signal: stop.signal }, deps.print);
+      return runWatch({ home, once: values.once, signal: stop.signal, notifier: await resolveNotifier(home, deps) }, deps.print);
     }
     case 'office': {
       const port = values.port === undefined ? DEFAULT_OFFICE_PORT : Number(values.port);

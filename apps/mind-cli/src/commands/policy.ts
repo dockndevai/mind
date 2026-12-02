@@ -1,6 +1,8 @@
 import { LEVEL_NAMES, type Approval, type AuditRecord, type CommandRule, type Effect, type PolicyDecision } from '@openclaw-mind/contracts';
+import { createDispatcher, type Notifier } from '@openclaw-mind/notify';
 import { decide, openclawAllowlist, openPolicy, type DecideInput } from '@openclaw-mind/policy';
 import { resolve } from 'node:path';
+import { approvalEvent } from './watch.js';
 
 type Print = (line: string) => void;
 
@@ -24,8 +26,11 @@ export interface PolicyOptions {
 
 const USAGE = `Usage:
   mind policy check "<command>" [--role builder] [--project p] [--cwd dir] [--worktree dir] [--branch b] [--home dir]
+  mind policy authorize "<command>" [--role builder] [--project p] [--job id] [--actor a] [--cwd dir] [--worktree dir] [--branch b] [--home dir]
   mind policy show [--project p] [--home dir]
 check prints the decision and the rule behind it. It is a dry run and records nothing. It exits 0 for allow, 3 for ask, 1 for deny.
+authorize is what an enforcement point calls: the same decision, recorded in the audit trail, and for an ask a request
+waiting for your answer, which you hear about in chat when MIND is set to message you. Same exit codes.
 --role defaults to persona. --worktree defaults to --cwd, which defaults to the current directory.`;
 
 const levelText = (l: 0 | 1 | 2 | 3): string => `level ${l} ${LEVEL_NAMES[l]}`;
@@ -47,8 +52,28 @@ const ruleLine = (r: CommandRule): string => {
   return `${r.origin === 'project' ? '*' : ' '} L${r.level} ${r.effect.padEnd(5)} ${shape}${flags.length === 0 ? '' : `  {${flags.join(' ')}}`}  (${r.id})`;
 };
 
-export async function runPolicy(opts: PolicyOptions, print: Print): Promise<number> {
+export async function runPolicy(opts: PolicyOptions, print: Print, notifier?: Notifier): Promise<number> {
   const svc = openPolicy(opts.home);
+  if (opts.action === 'authorize') {
+    const command = opts.args.join(' ');
+    if (command.trim() === '') {
+      print(USAGE);
+      return 2;
+    }
+    const cwd = resolve(opts.cwd ?? process.cwd());
+    const role = opts.role ?? 'persona';
+    const input: DecideInput = { actor: opts.actor ?? role, role, cwd, worktree: resolve(opts.worktree ?? cwd), branch: opts.branch, command };
+    const { decision, approval } = await svc.authorize({ input, jobId: opts.job, project: opts.project });
+    printDecision(decision, print);
+    if (approval !== undefined) {
+      print(`Waiting for you: ${approval.id}. Answer with: mind approve ${approval.id}  |  mind deny ${approval.id}`);
+      if (notifier !== undefined) {
+        const sent = await createDispatcher({ home: opts.home, notifier }).notify(approvalEvent(approval));
+        if (sent.delivery === 'failed') print(`Could not message you: ${sent.error ?? 'unknown error'}. The watcher will try again.`);
+      }
+    }
+    return CHECK_EXIT[decision.effect];
+  }
   if (opts.action === 'check') {
     const command = opts.args.join(' ');
     if (command.trim() === '') {

@@ -6,6 +6,7 @@ import { join } from 'node:path';
 export const paths = (home: string) => ({
   tiers: join(home, 'tiers.json'),
   config: join(home, 'harness.json'),
+  projects: join(home, 'projects'),
   jobs: join(home, 'state', 'jobs'),
   jobDir: (job: string): string => join(home, 'state', 'jobs', job),
   projectConfig: (project: string): string => join(home, 'projects', project, 'project.json'),

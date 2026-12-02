@@ -102,12 +102,22 @@ function packageRules(): Draft[] {
       if (pm !== 'npm' || s === 'test') out.push(rule(`${pm}-${s}`, pm, [s], 1, 'allow', 'Runs the project\'s own script.', { when: IN_WORKTREE }));
       out.push(rule(`${pm}-run-${s}`, pm, ['run', s], 1, 'allow', 'Runs the project\'s own script.', { when: IN_WORKTREE }));
     }
-    for (const s of ['install', 'i', 'ci', 'add', 'update', 'up', 'upgrade', 'remove', 'rm', 'uninstall', 'link', 'unlink', 'dlx', 'create'])
+    // `npm ci` only exists for npm, and it installs exactly what the lockfile says.
+    for (const s of ['install', 'i', ...(pm === 'npm' ? [] : ['ci']), 'add', 'update', 'up', 'upgrade', 'remove', 'rm', 'uninstall', 'link', 'unlink', 'dlx', 'create'])
       out.push(rule(`${pm}-${s}`, pm, [s], 2, 'ask', 'Changes installed packages, which run code from the network.', { writes: true }));
     out.push(rule(`${pm}-publish`, pm, ['publish'], 3, 'ask', 'Publishes a package.'));
     out.push(rule(`${pm}-run-deploy`, pm, ['run', 'deploy'], 3, 'ask', 'Looks like a deploy.'));
   }
   out.push(rule('pnpm-deploy', 'pnpm', ['deploy'], 3, 'ask', 'Looks like a deploy.'));
+  // A fresh worktree has no node_modules, so a job could not run its tests. Installing what the lockfile pins adds
+  // nothing new to the project, so these are level 1. Every other install stays level 2. `writes` is false because
+  // only node_modules changes, and a reviewer has to run the builder's tests.
+  const locked = 'Installs exactly the dependencies the lockfile pins into the worktree. It adds and upgrades nothing.';
+  out.push(rule('npm-ci', 'npm', ['ci'], 1, 'allow', locked, { when: IN_WORKTREE }));
+  out.push(rule('pnpm-install-frozen', 'pnpm', ['install', '--frozen-lockfile'], 1, 'allow', locked, { when: IN_WORKTREE }));
+  out.push(rule('pnpm-i-frozen', 'pnpm', ['i', '--frozen-lockfile'], 1, 'allow', locked, { when: IN_WORKTREE }));
+  out.push(rule('yarn-install-frozen', 'yarn', ['install', '--frozen-lockfile'], 1, 'allow', locked, { when: IN_WORKTREE }));
+  out.push(rule('yarn-install-immutable', 'yarn', ['install', '--immutable'], 1, 'allow', locked, { when: IN_WORKTREE }));
   for (const s of SCRIPTS) out.push(rule(`pnpm-r-${s}`, 'pnpm', ['-r', s], 1, 'allow', 'Runs the workspace\'s own script.', { when: IN_WORKTREE }));
   for (const tool of ['vitest', 'tsc', 'jest', 'eslint', 'prettier']) {
     out.push(rule(`pnpm-exec-${tool}`, 'pnpm', ['exec', tool], 1, 'allow', 'Runs a local development tool.', { when: IN_WORKTREE }));

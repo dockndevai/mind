@@ -1,5 +1,6 @@
 import { isAbsolute } from 'node:path';
 import { z } from 'zod';
+import { NOTIFY_MODES } from './notify.js';
 import { DEFAULT_PERSONA_MODEL } from './versions.js';
 
 /** A lowercase slug that names an OpenClaw agent. Built only by `toPersonaId` or the schema. */
@@ -57,6 +58,11 @@ export const setupAnswersSchema = z
       .regex(/^anthropic\/claude-[a-z0-9.-]+$/, 'must be an Anthropic model ref such as anthropic/claude-sonnet-5-5')
       .default(DEFAULT_PERSONA_MODEL),
     profile: profileSchema.optional(),
+    /**
+     * `chat` lets MIND message the user on their channel when a job needs them, something stalls or a job ends.
+     * Unset means `chat` for WhatsApp and Telegram and `none` otherwise (`notifyMode`).
+     */
+    notify: z.enum(NOTIFY_MODES).optional(),
   })
   .strict();
 

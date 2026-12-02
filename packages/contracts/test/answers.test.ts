@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mindConfigSchema, parseSetupAnswers, toPersonaId } from '../src/index.js';
+import { eventKey, mindConfigSchema, notifyMode, parseSetupAnswers, toPersonaId, type UserEvent } from '../src/index.js';
 
 const valid = { persona: { name: 'Jarvis', role: 'chief of staff' }, mindHome: '/tmp/mind-home', channel: 'none' };
 
@@ -57,5 +57,34 @@ describe('mindConfigSchema', () => {
     if (!a.ok) throw new Error('setup');
     const config = { mindVersion: '0.1.0', answers: a.value, applied: ['mind-home'], restore: { 'whatsapp-channel': 'main' } };
     expect(mindConfigSchema.parse(JSON.parse(JSON.stringify(config)))).toEqual(config);
+  });
+});
+
+describe('the notify answer', () => {
+  it('defaults to chat on WhatsApp and Telegram and to none otherwise', () => {
+    expect(notifyMode({ channel: 'whatsapp' })).toBe('chat');
+    expect(notifyMode({ channel: 'telegram' })).toBe('chat');
+    expect(notifyMode({ channel: 'none' })).toBe('none');
+  });
+  it('is the user\'s choice when they made one', () => {
+    expect(notifyMode({ channel: 'whatsapp', notify: 'none' })).toBe('none');
+    expect(notifyMode({ channel: 'none', notify: 'chat' })).toBe('chat');
+  });
+  it('is accepted in the answers, and refuses anything else', () => {
+    const ok = parseSetupAnswers({ ...valid, channel: 'whatsapp', notify: 'none' });
+    expect(ok.ok && ok.value.notify).toBe('none');
+    expect(parseSetupAnswers({ ...valid, notify: 'sms' }).ok).toBe(false);
+    const unset = parseSetupAnswers({ ...valid, channel: 'whatsapp' });
+    expect(unset.ok && unset.value.notify).toBeUndefined();
+  });
+});
+
+describe('event keys', () => {
+  const base = { job: 'j1', title: 'T', at: '2026-12-02T10:00:00.000Z' };
+  it('identify one occurrence: the same event twice is one key, a later one is another', () => {
+    const parked: UserEvent = { type: 'parked', kind: 'agent_failed', from: 'build', reason: 'x', missing: [], ...base };
+    expect(eventKey(parked)).toBe(eventKey({ ...parked }));
+    expect(eventKey(parked)).not.toBe(eventKey({ ...parked, at: '2026-12-02T11:00:00.000Z' }));
+    expect(eventKey({ type: 'done', outcome: 'x', branch: 'b', costUsd: 1, ...base })).toBe('done:j1');
   });
 });

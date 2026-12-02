@@ -127,6 +127,44 @@ done <<<"$EXPECTED_EXTENSIONS"
 "${OC[@]}" plugins doctor --json 2>/dev/null | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8"));process.exit(j.ok&&j.pluginErrors.length===0?0:1)' || fail "openclaw plugins doctor reports a plugin error"
 pass "MIND extensions installed, enabled, loaded, tools registered: $(cut -d' ' -f1 <<<"$EXPECTED_EXTENSIONS" | paste -sd' ' -)"
 
+# 2d. The persona's exec allowlist is exactly what the policy service says, and the persona's notifier reaches the
+# channel's owner. Policy is the source: `mind policy show` lists the patterns it would install.
+allowlist_of() { "${OC[@]}" approvals get --json 2>/dev/null | node -e 'const s=require("fs").readFileSync(0,"utf8");const j=JSON.parse(s.slice(s.indexOf("{")));console.log(((j.file.agents[process.argv[1]]||{}).allowlist||[]).map((e)=>e.pattern).sort().join(" "))' "$1"; }
+policy_patterns() { "${MIND[@]}" policy show --home "$HOME_DIR" | sed -n '/^OpenClaw exec allowlist/,/^Broader/p' | grep '^  /' | sed 's/^  //' | sort | paste -sd' ' -; }
+[[ -n "$(policy_patterns)" ]] || fail "mind policy show listed no allowlist patterns"
+[[ "$(allowlist_of ada)" == "$(policy_patterns)" ]] || fail "the persona's allowlist is not the policy's: $(allowlist_of ada) vs $(policy_patterns)"
+pass "the persona's exec allowlist is exactly what the policy service lists ($(policy_patterns | wc -w | tr -d ' ') programs)"
+
+# 2e. Messaging. The owner is read from the channel's allowlist in OpenClaw's config, and `--dry-run` makes OpenClaw print
+# the outbound payload and deliver nothing. Telegram is bundled, so its dry run works on a fresh profile. WhatsApp is an
+# external plugin that a fresh profile does not have, so there its dry run can only report that.
+"${OC[@]}" config set channels.telegram.allowFrom '["123456789"]' --strict-json >/dev/null 2>&1 || fail "could not set the telegram allowlist on the throwaway profile"
+"${MIND[@]}" notify test --channel telegram --dry-run --profile "$PROFILE" --home "$HOME_DIR" >"$TMP/notify-telegram.out" 2>&1 || { cat "$TMP/notify-telegram.out"; fail "mind notify test --dry-run failed"; }
+cat "$TMP/notify-telegram.out"
+grep -q '^Dry run: nothing was delivered' "$TMP/notify-telegram.out" || fail "notify test did not say it was a dry run"
+grep -q 'This is a test message from MIND' "$TMP/notify-telegram.out" || fail "notify test did not show the message"
+grep -q '"dryRun": true' "$TMP/notify-telegram.out" && grep -q '"to": "telegram:123456789"' "$TMP/notify-telegram.out" || fail "the dry run payload does not address the owner from the channel's allowlist"
+pass "a telegram dry run addressed the owner from the allowlist and delivered nothing"
+"${OC[@]}" config set channels.whatsapp.allowFrom '["+15550100123"]' --strict-json >/dev/null 2>&1 || fail "could not set the whatsapp allowlist on the throwaway profile"
+set +e
+"${MIND[@]}" notify test --channel whatsapp --dry-run --profile "$PROFILE" --home "$HOME_DIR" >"$TMP/notify-whatsapp.out" 2>&1
+wa=$?
+set -e
+if [[ $wa -eq 0 ]]; then
+  grep -q '"to": "+15550100123"' "$TMP/notify-whatsapp.out" || fail "the whatsapp dry run payload does not address +15550100123: $(cat "$TMP/notify-whatsapp.out")"
+  pass "a whatsapp dry run addressed +15550100123 and delivered nothing"
+else
+  grep -q 'Channel is unavailable: whatsapp' "$TMP/notify-whatsapp.out" || { cat "$TMP/notify-whatsapp.out"; fail "the whatsapp dry run failed for a reason other than the plugin being absent"; }
+  echo "skip whatsapp dry run: the WhatsApp plugin is not installed on a fresh profile (OpenClaw: Channel is unavailable: whatsapp)"
+fi
+
+# 2f. The watcher as a launchd agent is written under a temp HOME and never loaded.
+HOME="$TMP/fake-home" "${MIND[@]}" watch --install-service --home "$HOME_DIR" >"$TMP/service.out" 2>&1 || { cat "$TMP/service.out"; fail "watch --install-service failed"; }
+PLIST="$TMP/fake-home/Library/LaunchAgents/ai.mind.watcher.plist"
+[[ -s "$PLIST" ]] && grep -q "<string>$HOME_DIR</string>" "$PLIST" && grep -q "<string>$ROOT/apps/mind-cli/dist/main.js</string>" "$PLIST" || fail "the plist does not run this checkout's CLI against $HOME_DIR"
+grep -q "launchctl bootstrap gui/$(id -u) $PLIST" "$TMP/service.out" || fail "no launchctl bootstrap instruction"
+pass "the watcher's launchd agent was written to $PLIST and not loaded"
+
 # 2c. With a Claude Code login the persona can run a real turn, so the tools are exercised end to end. In one turn it
 # calls mind_status (the answer carries the MIND version setup wrote), then mind_learn and mind_lessons (the lesson must
 # land in the temp MIND home's state/lessons.json). Skipped without a login.
@@ -144,6 +182,23 @@ if [[ $CLAUDE == 1 ]]; then
   node -e 'const l=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(l.some((x)=>x.text===process.argv[2])?0:1)' "$HOME_DIR/state/lessons.json" "$LESSON" \
     || fail "the lesson did not land in $HOME_DIR/state/lessons.json: $(cat "$HOME_DIR/state/lessons.json" 2>&1)"
   pass "a real persona turn called mind_status, mind_learn and mind_lessons; the lesson is in state/lessons.json"
+
+  # The user answers a policy approval in chat. The persona must turn "approve <id>" into mind_approval_answer, and the
+  # answer must land in state/approvals. `authorize` files the request; the throwaway home has no chat channel, so
+  # nothing is sent.
+  "${MIND[@]}" policy authorize "curl https://example.com" --role persona --cwd "$TMP" --home "$HOME_DIR" >"$TMP/authorize.out" 2>&1 || [[ $? -eq 3 ]] || fail "policy authorize failed: $(cat "$TMP/authorize.out")"
+  AP="$(sed -n 's/^Waiting for you: \(ap_[0-9a-f]*\)\..*/\1/p' "$TMP/authorize.out")"
+  [[ -n "$AP" ]] || fail "policy authorize did not file a request: $(cat "$TMP/authorize.out")"
+  "${OC[@]}" agent --local --agent ada --json --timeout 240 \
+    --message "approve $AP" \
+    >"$TMP/turn2.json" 2>"$TMP/turn2.err" || { tail -5 "$TMP/turn2.err"; fail "second agent turn failed"; }
+  node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const t=j.meta.toolSummary;
+    if(!t.tools.includes("mcp__openclaw__mind_approval_answer")){console.error("not called: "+JSON.stringify(t));process.exit(1)}
+    if(t.failures!==0){console.error(JSON.stringify(t));process.exit(1)}' "$TMP/turn2.json" || fail "the persona did not call mind_approval_answer for 'approve $AP'"
+  node -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit(a.status==="approved"?0:1)' "$HOME_DIR/state/approvals/$AP.json" \
+    || fail "the approval is not approved in state/approvals: $(cat "$HOME_DIR/state/approvals/$AP.json" 2>&1)"
+  grep -q '"actor":"user via persona"' "$HOME_DIR/state/audit.jsonl" || fail "the audit trail does not record the persona relaying the user's answer"
+  pass "the user's 'approve $AP' reached the policy service through the persona and mind_approval_answer"
 else
   echo "skip a real persona turn: Claude Code is not logged in; plugin inspect proves the tools are registered"
 fi

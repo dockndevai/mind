@@ -1,4 +1,5 @@
 import { fillSeats, openAgents, parseAgentsNeeded, renderHireInstructions, buildManifest, renderTeamProtocol, withLock, AgentsNeededError } from '@openclaw-mind/agents';
+import { claudeToolRules, loadPolicy, openPolicy } from '@openclaw-mind/policy';
 import { hiringHistory, openMemory, priorExperience, renderHiringHistory, renderLessons, renderPriorExperience } from '@openclaw-mind/memory';
 import {
   PHASE_SPECS,
@@ -20,14 +21,15 @@ import { basename, join } from 'node:path';
 import { helperSpec, helperSpecFromRecord, phaseSpec, type AgentSpec } from './agent-specs.js';
 import { openAlerts } from './alerts.js';
 import { check } from './checks.js';
+import { transitionEvents, type EventSink } from './events.js';
 import { paths, readHarnessConfig, readProjectConfig, readTiers } from './files.js';
 import { changedLines, commitLeftovers } from './git.js';
 import { assemblePrompt, readRoleTemplate, renderHelperOutputs, renderJobContext, SAFETY_RULES } from './instructions.js';
 import { ledgerEntries } from './ledger.js';
 import { phasesOf } from './machine.js';
-import type { AgentRun, RunHandle, RunnerRegistry } from './runner.js';
+import { openProjects } from './projects.js';
+import type { AgentRun, Denial, RunHandle, RunnerRegistry } from './runner.js';
 import { openJobs, TransitionError, type NewEvent } from './store.js';
-import { toolScope } from './tools.js';
 import { ensureWorktree, removeWorktree, repoRoot, resolveCommit } from './worktrees.js';
 
 export interface HarnessDeps {
@@ -39,6 +41,11 @@ export interface HarnessDeps {
    * There is no default: a module-relative path would break once the harness is bundled into an OpenClaw plugin.
    */
   rolesDir?: string;
+  /**
+   * Told when a job parks for the user or ends, the moment it happens. A sink that throws never breaks the job:
+   * the failure goes in the job's notes, and the watcher's sweep announces the event again.
+   */
+  onEvent?: EventSink;
 }
 
 export interface NewJob {
@@ -75,6 +82,7 @@ export function openHarness(deps: HarnessDeps) {
   const memory = openMemory(home, now);
   const community = openAgents(home, now);
   const alerts = openAlerts(home, now);
+  const policy = openPolicy(home, { now });
 
   /** Applies an event, then does what follows from the new state. Returns undefined when the machine refused it, such as after a cancel. */
   async function commit(id: string, event: NewEvent): Promise<Job | undefined> {
@@ -92,9 +100,20 @@ export function openHarness(deps: HarnessDeps) {
   }
 
   async function settle(before: Job, after: Job): Promise<void> {
-    if (isTerminal(after.phase)) return finish(after);
-    if (after.phase === 'need_human') await promote(after.project);
+    if (isTerminal(after.phase)) await finish(after);
+    else if (after.phase === 'need_human') await promote(after.project);
     else if (before.phase !== after.phase) await tell(after, { type: 'PhaseChange', payload: { phase: after.phase } }, (a) => a.status === 'standing');
+    await announce(before, after);
+  }
+
+  /** Tells the sink what the move is news for. After `finish`, so the cost it reports is the job's final one. */
+  async function announce(before: Job, after: Job): Promise<void> {
+    if (deps.onEvent === undefined) return;
+    try {
+      for (const e of await transitionEvents(home, before, after)) await deps.onEvent(e);
+    } catch (e) {
+      await jobs.note(after.id, `could not tell the user: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
   /** Messages to agents still on the team. A job with no team yet, or an agent not on it, is skipped. */
@@ -145,7 +164,7 @@ export function openHarness(deps: HarnessDeps) {
   async function create(input: NewJob): Promise<Job> {
     const repo = await repoRoot(input.repo);
     const baseRef = await resolveCommit(repo, input.baseRef ?? 'HEAD');
-    const project = input.project ?? basename(repo);
+    const project = input.project ?? (await openProjects(home).forRepo(repo)) ?? basename(repo);
     const parsedProject = jobIdSchema.safeParse(project);
     if (!parsedProject.success) throw new Error(`"${project}" cannot be a project name: use letters, digits and . _ -. Pass --project.`);
     if (input.title.trim() === '') throw new Error('A job needs a title.');
@@ -283,7 +302,11 @@ export function openHarness(deps: HarnessDeps) {
       model: spec.model,
       timeoutMs: ctx.cfg.phaseTimeoutMinutes * 60_000,
       maxBudgetUsd: ctx.cfg.maxBudgetUsdPerAgent,
-      scope: toolScope({ role: spec.role, worktree: spec.worktree, jobDir, deliverables: spec.deliverables, team: (await community.bus(job.id).team().catch(() => undefined)) !== undefined }),
+      scope: claudeToolRules(await loadPolicy(home, job.project), spec.role, spec.worktree, {
+        jobDir,
+        deliverables: spec.deliverables,
+        team: (await community.bus(job.id).team().catch(() => undefined)) !== undefined,
+      }),
       deliverables: spec.deliverables,
     };
     const handle = await runners[job.runner].start(run);
@@ -320,6 +343,28 @@ export function openHarness(deps: HarnessDeps) {
     return { spec, handle };
   }
 
+  /**
+   * Every tool call the runner refused goes in the audit trail, so the user can see what an agent tried that
+   * policy kept from it. What the runner allowed was decided up front from the policy and is not an event.
+   */
+  async function auditDenials(job: Job, spec: AgentSpec, denials: readonly Denial[]): Promise<void> {
+    for (const d of denials) {
+      const action = d.target === '' ? d.tool : `${d.tool}: ${d.target}`;
+      await policy.audit.append({
+        actor: spec.id,
+        role: spec.role,
+        jobId: job.id,
+        project: job.project,
+        action,
+        level: 2,
+        effect: 'deny',
+        rule: 'runner:denied',
+        reason: `The runner refused ${d.tool} because the policy for a ${spec.role} does not allow it, and a job agent cannot ask the user.`,
+      });
+    }
+    if (denials.length > 0) await jobs.note(job.id, `${spec.id}: ${denials.length} tool call(s) were refused by policy (see "mind audit --job ${job.id}")`);
+  }
+
   const CHANGES_CODE = new Set(['builder', 'test-author', 'executor', 'helper']);
 
   /** Runs these agents side by side and records how each ended. Returns whether the phase timed out or the job was cancelled. */
@@ -341,7 +386,15 @@ export function openHarness(deps: HarnessDeps) {
         const file = spec.deliverables[0];
         const text = file === undefined ? undefined : await readText(file);
         const outputLines = text !== undefined ? lineCount(text) : spec.role === 'builder' ? await changedLines(spec.worktree, job.baseRef) : 0;
-        const after = await commit(job.id, { type: 'agent_exited', agentId: spec.id, code: result.code, outputLines, ...(result.costUsd === undefined ? {} : { costUsd: result.costUsd }) });
+        await auditDenials(job, spec, result.denials ?? []);
+        const after = await commit(job.id, {
+          type: 'agent_exited',
+          agentId: spec.id,
+          code: result.code,
+          outputLines,
+          ...(result.costUsd === undefined ? {} : { costUsd: result.costUsd }),
+          ...(result.inputTokens === undefined ? {} : { inputTokens: result.inputTokens, outputTokens: result.outputTokens ?? 0 }),
+        });
         if (after === undefined) cancelled = true;
       }),
     );

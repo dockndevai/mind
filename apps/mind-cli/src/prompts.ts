@@ -24,6 +24,11 @@ export const clackPrompts: Prompts = {
               { value: 'none', label: 'Not yet (OpenClaw Control UI only)' },
             ],
           }),
+        // Only asked when MIND has a chat to message on. The answer is `chat` or `none`; unset means chat there.
+        notify: ({ results }) =>
+          results.channel === 'whatsapp' || results.channel === 'telegram'
+            ? p.confirm({ message: 'Should it message you in chat when a job needs you, stalls or finishes?', initialValue: true })
+            : Promise.resolve(undefined),
         mcp: () =>
           p.confirm({ message: 'Give it the MCP servers you use in Claude Code?', initialValue: true }),
       },
@@ -34,6 +39,7 @@ export const clackPrompts: Prompts = {
       persona: { name: answers.name, role: answers.role },
       mindHome: answers.mindHome,
       channel: answers.channel,
+      ...(typeof answers.notify === 'boolean' ? { notify: answers.notify ? 'chat' : 'none' } : {}),
       mcp: answers.mcp === true ? 'claude-code' : 'none',
     };
   },

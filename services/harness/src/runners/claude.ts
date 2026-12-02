@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { closeSync, openSync } from 'node:fs';
 import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import type { AgentRun, AgentRunner, RunHandle, RunResult } from '../runner.js';
+import type { AgentRun, AgentRunner, Denial, RunHandle, RunResult } from '../runner.js';
 
 /** Credentials a coding agent has no business holding. */
 const WITHHELD = ['GH_TOKEN', 'GITHUB_TOKEN', 'GITLAB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'NPM_TOKEN', 'NODE_AUTH_TOKEN'];
@@ -56,13 +56,45 @@ export function claudeArgs(run: AgentRun, real: { worktree: string; jobDir: stri
   ];
 }
 
-/** The cost and error flag on the final `result` line of a stream-json log. */
-export function readResultLine(log: string): { costUsd?: number; isError: boolean } | undefined {
+/** What the final `result` line of a stream-json log says about the run. */
+export interface ResultLine {
+  costUsd?: number;
+  isError: boolean;
+  /** Fresh input, cache writes and cache reads together. */
+  inputTokens?: number;
+  outputTokens?: number;
+  denials?: Denial[];
+}
+
+const count = (n: unknown): number => (typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.round(n) : 0);
+
+function denialsOf(raw: unknown): Denial[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((d: unknown): Denial[] => {
+    if (typeof d !== 'object' || d === null) return [];
+    const { tool_name: tool, tool_input: input } = d as { tool_name?: unknown; tool_input?: unknown };
+    if (typeof tool !== 'string') return [];
+    const fields = typeof input === 'object' && input !== null ? (input as Record<string, unknown>) : {};
+    const target = [fields['command'], fields['file_path'], fields['path']].find((v): v is string => typeof v === 'string') ?? '';
+    return [{ tool, target }];
+  });
+}
+
+/** The cost, token counts, error flag and refused tool calls on the final `result` line of a stream-json log. */
+export function readResultLine(log: string): ResultLine | undefined {
   for (const line of log.split('\n').reverse()) {
     if (!line.startsWith('{') || !line.includes('"type":"result"')) continue;
     try {
-      const r = JSON.parse(line) as { type?: unknown; total_cost_usd?: unknown; is_error?: unknown };
-      if (r.type === 'result') return { ...(typeof r.total_cost_usd === 'number' ? { costUsd: r.total_cost_usd } : {}), isError: r.is_error === true };
+      const r = JSON.parse(line) as { type?: unknown; total_cost_usd?: unknown; is_error?: unknown; usage?: Record<string, unknown>; permission_denials?: unknown };
+      if (r.type !== 'result') continue;
+      const u = r.usage;
+      const denials = denialsOf(r.permission_denials);
+      return {
+        isError: r.is_error === true,
+        ...(typeof r.total_cost_usd === 'number' ? { costUsd: r.total_cost_usd } : {}),
+        ...(u === undefined || typeof u !== 'object' ? {} : { inputTokens: count(u['input_tokens']) + count(u['cache_creation_input_tokens']) + count(u['cache_read_input_tokens']), outputTokens: count(u['output_tokens']) }),
+        ...(denials.length === 0 ? {} : { denials }),
+      };
     } catch {
       // not a JSON line
     }
@@ -108,7 +140,13 @@ export function createClaudeRunner(bin = 'claude', baseEnv: NodeJS.ProcessEnv = 
           clearTimeout(timer);
           closeSync(log);
           const result = readResultLine(await readFile(run.logFile, 'utf8').catch(() => ''));
-          resolve({ code: code === 0 && result?.isError === true ? 1 : code, timedOut, ...(result?.costUsd === undefined ? {} : { costUsd: result.costUsd }) });
+          resolve({
+            code: code === 0 && result?.isError === true ? 1 : code,
+            timedOut,
+            ...(result?.costUsd === undefined ? {} : { costUsd: result.costUsd }),
+            ...(result?.inputTokens === undefined ? {} : { inputTokens: result.inputTokens, outputTokens: result.outputTokens ?? 0 }),
+            ...(result?.denials === undefined ? {} : { denials: result.denials }),
+          });
         };
         child.once('error', () => void finish(127));
         child.once('close', (code) => void finish(code));

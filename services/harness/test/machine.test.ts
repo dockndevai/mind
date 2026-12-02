@@ -1,4 +1,4 @@
-import { JOB_TYPE_SPECS, MAX_PLAN_ROUNDS, PHASES, isJobError, type Job, type JobEvent, type Phase } from '@openclaw-mind/contracts';
+import { JOB_TYPE_SPECS, MAX_PLAN_ROUNDS, PHASES, isJobError, jobCost, type Job, type JobEvent, type Phase } from '@openclaw-mind/contracts';
 import { describe, expect, it } from 'vitest';
 import { approves, next, phaseAfter, phasesOf } from '../src/machine.js';
 import { agent, job } from './helpers.js';
@@ -56,8 +56,26 @@ describe('agent events', () => {
     const j = job({ phase: 'build', agents: [agent({ id: 'b', role: 'builder', phase: 'build' }), agent({ id: 'h', role: 'helper', kind: 'helper', phase: 'build', scope: 'job' })] });
     const a = ok(j, { type: 'agent_exited', agentId: 'b', code: 0, outputLines: 12, costUsd: 0.5 });
     expect(a.agents[0]).toMatchObject({ status: 'done', exitCode: 0, outputLines: 12, costUsd: 0.5 });
+    expect(a.agents[0]?.inputTokens).toBeUndefined();
     expect(a.agents[0]?.pid).toBeUndefined();
     expect(ok(j, { type: 'agent_exited', agentId: 'h', code: 0 }).agents[1]?.status).toBe('standing');
+  });
+  it('adds cost and tokens over attempts, and the job cost is the sum over its agents', () => {
+    const j = job({ phase: 'build', agents: [agent({ id: 'b', role: 'builder', phase: 'build' }), agent({ id: 'p', role: 'planner' })] });
+    const first = ok(j, { type: 'agent_exited', agentId: 'b', code: 1, costUsd: 0.25, inputTokens: 1000, outputTokens: 100 });
+    const retry = ok({ ...first, phase: 'build', park: undefined }, { type: 'agent_exited', agentId: 'b', code: 0, costUsd: 0.5, inputTokens: 2000, outputTokens: 50 });
+    expect(retry.agents[0]).toMatchObject({ costUsd: 0.75, inputTokens: 3000, outputTokens: 150 });
+    const other = ok(retry, { type: 'agent_exited', agentId: 'p', code: 0, costUsd: 0.1, inputTokens: 40, outputTokens: 10 });
+    expect(jobCost(other).costUsd).toBeCloseTo(0.85);
+    expect(jobCost(other)).toMatchObject({ inputTokens: 3040, outputTokens: 160 });
+    expect(jobCost(job())).toEqual({ costUsd: 0, inputTokens: 0, outputTokens: 0 });
+  });
+  it('keeps what earlier attempts cost when a retry starts and replaces the agent\'s record', () => {
+    const j = job({ phase: 'plan', agents: [agent({ costUsd: 0.2, inputTokens: 2000, outputTokens: 200, status: 'done' })] });
+    const retried = ok(j, { type: 'agent_started', agent: agent({ attempts: 2 }) });
+    expect(retried.agents[0]).toMatchObject({ attempts: 2, status: 'running', costUsd: 0.2, inputTokens: 2000, outputTokens: 200 });
+    const finished = ok(retried, { type: 'agent_exited', agentId: 'planner', code: 0, costUsd: 0.2, inputTokens: 2000, outputTokens: 200 });
+    expect(finished.agents[0]).toMatchObject({ costUsd: 0.4, inputTokens: 4000, outputTokens: 400 });
   });
   it('parks the job when a phase agent fails, but not when a helper does', () => {
     const j = job({ phase: 'build', agents: [agent({ id: 'b', role: 'builder', phase: 'build' }), agent({ id: 'h', role: 'helper', kind: 'helper', phase: 'build' })] });

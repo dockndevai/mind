@@ -1,0 +1,26 @@
+{
+  "name": "@openclaw-mind/notify",
+  "version": "0.1.0",
+  "description": "MIND's voice: the message formatter, notifiers and the rate-limited dispatcher",
+  "type": "module",
+  "license": "UNLICENSED",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@openclaw-mind/agents": "workspace:*",
+    "@openclaw-mind/contracts": "workspace:*",
+    "@openclaw-mind/memory": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}

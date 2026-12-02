@@ -1,5 +1,5 @@
 import type { AgentPhase, RunnerId } from '@openclaw-mind/contracts';
-import type { ToolScope } from './tools.js';
+import type { ToolRules } from '@openclaw-mind/policy';
 
 /** Everything a runner needs to start one agent. The assembled prompt is already on disk. */
 export interface AgentRun {
@@ -21,9 +21,16 @@ export interface AgentRun {
   model: string;
   timeoutMs: number;
   maxBudgetUsd: number;
-  scope: ToolScope;
+  /** What the agent may use, from the policy service. */
+  scope: ToolRules;
   /** Files in the job directory the agent is expected to write. */
   deliverables: readonly string[];
+}
+
+/** A tool call a runner refused: the tool, and the command or file it was given. Empty when the call named neither. */
+export interface Denial {
+  tool: string;
+  target: string;
 }
 
 export interface RunResult {
@@ -31,6 +38,10 @@ export interface RunResult {
   code: number | null;
   timedOut: boolean;
   costUsd?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  /** Tool calls the runner refused, for the audit trail. */
+  denials?: Denial[];
 }
 
 export interface RunHandle {
