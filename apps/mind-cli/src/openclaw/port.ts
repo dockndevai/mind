@@ -94,6 +94,12 @@ export interface OpenClaw {
   bindings(agentId: string): Promise<Binding[]>;
   /** Every routing binding, with the agent that owns it. */
   allBindings(): Promise<Array<Binding & { agentId: string }>>;
+  /**
+   * Who the user is on a chat channel: the first address in the channel's allowlist, for the account and then for
+   * the channel as a whole. For WhatsApp that is the linked number, for Telegram the user's id. undefined when
+   * none is configured. Read-only.
+   */
+  chatOwner(channel: string, accountId: string): Promise<string | undefined>;
   /** Account ids configured for a chat channel, for example `['default']` for a linked WhatsApp. */
   chatAccounts(channel: string): Promise<string[]>;
 

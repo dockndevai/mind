@@ -86,6 +86,12 @@ describe('formatForUser: exact messages', () => {
   });
 });
 
+describe('formatForUser: the test message', () => {
+  it('says it is a test and asks for nothing', () => {
+    expect(formatForUser({ type: 'test', at: base.at })).toBe('This is a test message from MIND. If you can read it, job updates will reach you here. There is nothing to answer.');
+  });
+});
+
 describe('formatForUser: the contract', () => {
   const events: UserEvent[] = [
     { type: 'question', asker: 'builder', question: 'Formal or casual?', ...base },

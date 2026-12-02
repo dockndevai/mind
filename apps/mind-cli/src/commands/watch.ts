@@ -1,20 +1,60 @@
-import { defaultRunners, openHarness, openWatcher, readHarnessConfig, type Harness } from '@openclaw-mind/harness';
+import type { Approval, UserEvent } from '@openclaw-mind/contracts';
+import { defaultRunners, openHarness, openWatcher, readHarnessConfig, type Harness, type SweepReport } from '@openclaw-mind/harness';
+import { createDispatcher, type Notifier } from '@openclaw-mind/notify';
+import { openPolicy } from '@openclaw-mind/policy';
 import { rolesDir } from '../paths.js';
 
 type Print = (line: string) => void;
 
+/** A request policy filed for the user, as the event the formatter writes up. */
+export const approvalEvent = (a: Approval): UserEvent => ({ type: 'approval', id: a.id, ...(a.jobId === undefined ? {} : { job: a.jobId }), role: a.role, context: a.context, question: a.question, at: a.ts });
+
+export interface WatchOptions {
+  home: string;
+  once: boolean;
+  signal?: AbortSignal;
+  /** Where the user hears about it. Without one the watcher only detects and prints. */
+  notifier?: Notifier | undefined;
+  now?: () => Date;
+  /** Whether a process exists. Tests say; the sweep asks the system when this is not given. */
+  isAlive?: (pid: number) => boolean;
+}
+
 /**
- * The watcher's detecting half. `--once` sweeps and exits. Otherwise it sweeps every `intervalSeconds`
- * from `harness.json` until it is stopped, printing only what is new.
+ * One sweep, then the voice: every event that is current is handed to the dispatcher, which sends each once and
+ * holds a second message of the same kind about the same job back for ten minutes. Returns what it did, one line each.
+ */
+export async function speak(opts: { home: string; report: SweepReport; notifier: Notifier; now?: () => Date }): Promise<string[]> {
+  const dispatcher = createDispatcher({ home: opts.home, notifier: opts.notifier, ...(opts.now === undefined ? {} : { now: opts.now }) });
+  const pending = (await (await openPolicy(opts.home).approvals()).pending()).map(approvalEvent);
+  const lines: string[] = [];
+  for (const event of [...opts.report.events, ...pending]) {
+    const r = await dispatcher.notify(event);
+    if (r.delivery === 'sent') lines.push(`Told you: ${r.text.split('\n')[0] ?? ''}`);
+    else if (r.delivery === 'failed') lines.push(`Could not tell you (${event.type}): ${r.error ?? 'unknown error'}. It will be tried again.`);
+  }
+  return lines;
+}
+
+/**
+ * The watcher. `--once` sweeps and exits. Otherwise it sweeps every `intervalSeconds` from `harness.json` until it
+ * is stopped, printing only what is new. After each sweep it tells the user what they need to hear: a job that needs
+ * them, an approval waiting, a stall at the escalation time, a dead agent, a job that ended.
  */
 export async function runWatch(
-  opts: { home: string; once: boolean; signal?: AbortSignal },
+  opts: WatchOptions,
   print: Print,
   makeHarness: (home: string) => Harness = (home) => openHarness({ home, runners: defaultRunners(), rolesDir }),
 ): Promise<number> {
-  const watcher = openWatcher({ home: opts.home, harness: makeHarness(opts.home) });
-  const report = await watcher.sweep();
-  print(report.text.trimEnd());
+  const watcher = openWatcher({ home: opts.home, harness: makeHarness(opts.home), ...(opts.now === undefined ? {} : { now: opts.now }), ...(opts.isAlive === undefined ? {} : { isAlive: opts.isAlive }) });
+  const sweepAndSpeak = async (quiet: boolean): Promise<void> => {
+    const report = await watcher.sweep();
+    const told = opts.notifier === undefined ? [] : await speak({ home: opts.home, report, notifier: opts.notifier, ...(opts.now === undefined ? {} : { now: opts.now }) });
+    const news = report.raised.length > 0 || report.promoted.length > 0 || report.lost.length > 0;
+    if (!quiet || news) print(report.text.trimEnd());
+    for (const line of told) print(line);
+  };
+  await sweepAndSpeak(false);
   if (opts.once) return 0;
   const { intervalSeconds } = (await readHarnessConfig(opts.home)).watcher;
   print(`Sweeping every ${intervalSeconds}s. Press Ctrl+C to stop.`);
@@ -25,8 +65,7 @@ export async function runWatch(
       opts.signal?.addEventListener('abort', () => (clearTimeout(t), resolve()), { once: true });
     });
     if (stopped()) break;
-    const next = await watcher.sweep();
-    if (next.raised.length > 0 || next.promoted.length > 0 || next.lost.length > 0) print(next.text.trimEnd());
+    await sweepAndSpeak(true);
   }
   return 0;
 }

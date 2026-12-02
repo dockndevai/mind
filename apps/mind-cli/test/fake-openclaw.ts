@@ -110,6 +110,11 @@ export class FakeOpenClaw implements OpenClaw {
   async chatAccounts(channel: string) {
     return this.chat.get(channel) ?? [];
   }
+  /** `<channel>:<account>` or `<channel>` to the allowlist's first address, like the real config. */
+  owners = new Map<string, string>();
+  async chatOwner(channel: string, accountId: string) {
+    return this.owners.get(`${channel}:${accountId}`) ?? this.owners.get(channel);
+  }
   async mcpServers() {
     return structuredClone(this.mcp);
   }

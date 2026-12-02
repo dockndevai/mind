@@ -41,6 +41,9 @@ importers:
       '@openclaw-mind/memory':
         specifier: workspace:*
         version: link:../../services/memory
+      '@openclaw-mind/notify':
+        specifier: workspace:*
+        version: link:../../services/notify
       '@openclaw-mind/policy':
         specifier: workspace:*
         version: link:../../services/policy

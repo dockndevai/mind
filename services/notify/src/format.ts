@@ -79,5 +79,7 @@ export function formatForUser(event: UserEvent): string {
       return `${about(event)} is done. ${sentence(event.outcome)} The work is on branch ${event.branch}, which is not pushed.${event.costUsd > 0 ? ` It cost ${dollars(event.costUsd)}.` : ''}`;
     case 'cancelled':
       return `${about(event)} was cancelled. Its branches and files are kept.`;
+    case 'test':
+      return 'This is a test message from MIND. If you can read it, job updates will reach you here. There is nothing to answer.';
   }
 }

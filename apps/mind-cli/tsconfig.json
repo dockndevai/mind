@@ -9,6 +9,7 @@
       "@openclaw-mind/contracts": ["../../packages/contracts/src/index.ts"],
       "@openclaw-mind/harness": ["../../services/harness/src/index.ts"],
       "@openclaw-mind/memory": ["../../services/memory/src/index.ts"],
+      "@openclaw-mind/notify": ["../../services/notify/src/index.ts"],
       "@openclaw-mind/policy": ["../../services/policy/src/index.ts"]
     }
   },
