@@ -63,6 +63,8 @@ export function claudeArgs(run: AgentRun, real: { worktree: string; jobDir: stri
     '--output-format', 'stream-json',
     '--verbose',
     '--safe-mode',
+    // The name is the row's title in OpenClaw's Claude Code session list (ADR-0017).
+    '--name', `MIND: ${run.title} (${run.agentId})`,
     ...(run.session.resume ? ['--resume', run.session.id] : ['--session-id', run.session.id]),
     ...(run.sandbox === undefined ? [] : ['--settings', sandboxSettings(run.sandbox, swap)]),
     '--model', run.model,
