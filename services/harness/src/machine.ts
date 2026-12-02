@@ -2,15 +2,20 @@ import {
   APPROVAL_WORDS,
   JOB_TYPE_SPECS,
   MAX_PLAN_ROUNDS,
+  BUDGET_LABELS,
   PARK_KINDS,
   isActive,
   isTerminal,
   type AgentPhase,
+  type AgentExit,
   type AgentRecord,
+  type Block,
   type Job,
   type JobError,
   type JobEvent,
   type JobEventType,
+  type Park,
+  type ParkApproval,
   type ParkKind,
   type Phase,
   type Verdict,
@@ -59,9 +64,12 @@ const touched = (job: Job, event: JobEvent, agents: AgentRecord[], patch: Partia
 const withAgent = (agents: readonly AgentRecord[], id: string, change: (a: AgentRecord) => AgentRecord): AgentRecord[] | undefined =>
   agents.some((a) => a.id === id) ? agents.map((a) => (a.id === id ? change(a) : a)) : undefined;
 
-function park(job: Job, event: JobEvent, kind: ParkKind, reason: string, extra: { missing?: string[]; asker?: string; messageId?: string; lost?: boolean } = {}, agents: AgentRecord[] = [...job.agents], patch: Partial<Job> = {}): Job {
+type ParkExtra = Partial<Pick<Park, 'missing' | 'asker' | 'messageId' | 'lost' | 'approvals' | 'budget' | 'session'>>;
+
+function park(job: Job, event: JobEvent, kind: ParkKind, reason: string, extra: ParkExtra = {}, agents: AgentRecord[] = [...job.agents], patch: Partial<Job> = {}): Job {
   const from = job.phase as AgentPhase;
-  const parked = { from, kind, reason, missing: extra.missing ?? [], ...(extra.asker === undefined ? {} : { asker: extra.asker }), ...(extra.messageId === undefined ? {} : { messageId: extra.messageId }), ...(extra.lost === true ? { lost: true } : {}) };
+  const { missing, lost, ...rest } = extra;
+  const parked: Park = { from, kind, reason, missing: missing ?? [], ...rest, ...(lost === true ? { lost: true } : {}) };
   return moved({ ...job, agents }, event, 'need_human', { park: parked, ...patch }, `${kind}: ${reason}`);
 }
 
@@ -101,6 +109,51 @@ const VERDICTS: Partial<Record<AgentPhase, Record<Verdict, Outcome>>> = {
   },
 };
 
+/** Applies what an agent's process reported to its record. The attempt's cost and time add to what earlier attempts spent. */
+function recordExit(job: Job, event: AgentExit & { at: string }, status?: AgentRecord['status']): AgentRecord[] | undefined {
+  return withAgent(job.agents, event.agentId, (a) => {
+    const ok = event.code === 0;
+    const ran = a.startedAt === undefined ? 0 : Math.max(0, Date.parse(event.at) - Date.parse(a.startedAt));
+    return {
+      ...a,
+      pid: undefined,
+      status: status ?? (!ok ? 'failed' : a.kind === 'helper' && a.scope === 'job' ? 'standing' : 'done'),
+      endedAt: event.at,
+      exitCode: event.code,
+      ...(event.outputLines === undefined ? {} : { outputLines: event.outputLines }),
+      costUsd: (a.costUsd ?? 0) + (event.costUsd ?? 0),
+      runMs: (a.runMs ?? 0) + ran,
+      ...(a.turns === undefined && event.turns === undefined ? {} : { turns: (a.turns ?? 0) + (event.turns ?? 0) }),
+      ...(a.inputTokens === undefined && event.inputTokens === undefined ? {} : { inputTokens: (a.inputTokens ?? 0) + (event.inputTokens ?? 0) }),
+      ...(a.outputTokens === undefined && event.outputTokens === undefined ? {} : { outputTokens: (a.outputTokens ?? 0) + (event.outputTokens ?? 0) }),
+    };
+  });
+}
+
+const money = (n: number): string => `$${n.toFixed(2)}`;
+const BUDGET_UNITS: Record<string, (n: number) => string> = { agent_cost: money, job_cost: money, job_turns: (n) => `${Math.round(n)} turns`, job_minutes: (n) => `${Math.round(n)} minutes` };
+
+/** A stop for the user: either requests waiting for approval, or a budget that ran out. The reason names which. */
+function parkOnBlock(job: Job, event: JobEvent, block: Block, session: Pick<Park, 'session'>, agents: AgentRecord[]): Job {
+  if (block.kind === 'approval') {
+    const what = block.approvals.map((a) => `"${a.command}"`).join(', ');
+    return park(job, event, 'awaiting_approval', `an agent wants to run ${what}, which needs your approval`, { approvals: block.approvals, ...session }, agents);
+  }
+  const unit = BUDGET_UNITS[block.budget] ?? String;
+  const reason = `the ${BUDGET_LABELS[block.budget]} budget ran out: ${unit(block.spent)} spent of ${unit(block.limit)} allowed`;
+  return park(job, event, 'budget_exceeded', reason, { budget: { name: block.budget, limit: block.limit, spent: block.spent }, ...session }, agents);
+}
+
+const sentenceOf = (a: ParkApproval): string =>
+  a.status === 'approved'
+    ? `The user approved "${a.command}". It is allowed now: carry on from where you stopped.`
+    : `${a.status === 'expired' ? `The user did not answer in time, so the request to run "${a.command}" counts as a no.` : `The user declined "${a.command}".`} Do not run it or work around the refusal. Finish what you can without it, and say in your deliverable what is left undone and why.`;
+
+/** What the resumed agent is told: one line per request, answered one way or the other. */
+const approvalNote = (approvals: readonly ParkApproval[]): string => approvals.map(sentenceOf).join('\n');
+
+export const BUDGET_APPROVED_NOTE = 'The user raised the budget. Carry on from where you stopped.';
+
 const HANDLERS: { [T in JobEventType]: Handler<T> } = {
   slot(job, event) {
     if (job.phase !== 'intake' && job.phase !== 'queued') return refuse(job, event, 'only a new or queued job waits for a slot');
@@ -118,32 +171,49 @@ const HANDLERS: { [T in JobEventType]: Handler<T> } = {
       ...(old?.costUsd === undefined ? {} : { costUsd: old.costUsd }),
       ...(old?.inputTokens === undefined ? {} : { inputTokens: old.inputTokens }),
       ...(old?.outputTokens === undefined ? {} : { outputTokens: old.outputTokens }),
+      ...(old?.runMs === undefined ? {} : { runMs: old.runMs }),
+      ...(old?.turns === undefined ? {} : { turns: old.turns }),
     });
     const agents = at < 0 ? [...job.agents, event.agent] : job.agents.map((a, i) => (i === at ? { ...event.agent, ...spent(a) } : a));
-    return touched(job, event, agents);
+    return touched(job, event, agents, job.resume?.agentId === event.agent.id ? { resume: undefined } : {});
   },
 
   agent_exited(job, event) {
-    const agents = withAgent(job.agents, event.agentId, (a) => {
-      const ok = event.code === 0;
-      return {
-        ...a,
-        pid: undefined,
-        status: !ok ? 'failed' : a.kind === 'helper' && a.scope === 'job' ? 'standing' : 'done',
-        endedAt: event.at,
-        exitCode: event.code,
-        ...(event.outputLines === undefined ? {} : { outputLines: event.outputLines }),
-        costUsd: (a.costUsd ?? 0) + (event.costUsd ?? 0),
-        ...(a.inputTokens === undefined && event.inputTokens === undefined ? {} : { inputTokens: (a.inputTokens ?? 0) + (event.inputTokens ?? 0) }),
-        ...(a.outputTokens === undefined && event.outputTokens === undefined ? {} : { outputTokens: (a.outputTokens ?? 0) + (event.outputTokens ?? 0) }),
-      };
-    });
+    const agents = recordExit(job, event);
     if (agents === undefined) return refuse(job, event, `no agent ${event.agentId} on this job`);
     const who = agents.find((a) => a.id === event.agentId);
     if (event.code !== 0 && who?.kind === 'phase' && isActive(job.phase) && who.phase === job.phase) {
       return park(job, event, 'agent_failed', `${who.role} exited with code ${event.code ?? 'none'}`, {}, agents);
     }
     return touched(job, event, agents);
+  },
+
+  agent_blocked(job, event) {
+    const bad = needsAgentPhase(job, event);
+    if (bad) return bad;
+    const agents = recordExit(job, event, 'stopped');
+    if (agents === undefined) return refuse(job, event, `no agent ${event.agentId} on this job`);
+    const sessionId = agents.find((a) => a.id === event.agentId)?.sessionId;
+    const session = sessionId === undefined ? {} : { session: { agentId: event.agentId, sessionId } };
+    return parkOnBlock(job, event, event.block, session, agents);
+  },
+
+  budget_exceeded(job, event) {
+    const bad = needsAgentPhase(job, event);
+    if (bad) return bad;
+    return parkOnBlock(job, event, { kind: 'budget', budget: event.budget, limit: event.limit, spent: event.spent }, {}, [...job.agents]);
+  },
+
+  approval_answered(job, event) {
+    const parked = job.park;
+    if (job.phase !== 'need_human' || parked?.kind !== 'awaiting_approval') return refuse(job, event, 'the job is not waiting for an approval');
+    const waiting = parked.approvals ?? [];
+    if (!waiting.some((a) => a.id === event.approvalId)) return refuse(job, event, `the job is not waiting on ${event.approvalId}`);
+    const approvals = waiting.map((a) => (a.id === event.approvalId && a.status === 'pending' ? { ...a, status: event.status } : a));
+    if (approvals.some((a) => a.status === 'pending')) return { ...job, park: { ...parked, approvals }, updatedAt: event.at };
+    const grants = [...new Set([...(job.grants ?? []), ...approvals.filter((a) => a.status === 'approved').flatMap((a) => a.grants)])];
+    const resume = parked.session === undefined ? {} : { resume: { ...parked.session, note: approvalNote(approvals) } };
+    return moved(job, event, 'queued', { park: undefined, resumeAt: parked.from, feedback: undefined, grants, ...resume }, `awaiting_approval answered: ${approvals.map((a) => `${a.command} ${a.status}`).join('; ')}`);
   },
 
   agent_lost(job, event) {
@@ -197,7 +267,13 @@ const HANDLERS: { [T in JobEventType]: Handler<T> } = {
     if (job.phase !== 'need_human' || job.park === undefined) return refuse(job, event, 'the job is not waiting for an answer');
     const rule: { retry: boolean; approveTo?: AgentPhase | 'done'; otherwise?: AgentPhase } = PARK_KINDS[job.park.kind];
     const { from, kind } = job.park;
+    if (kind === 'awaiting_approval') return refuse(job, event, 'answer its approval requests with "mind approve <id>" or "mind deny <id>", or cancel the job');
     const resumed = (at: AgentPhase, feedback: string | undefined, patch: Partial<Job> = {}): Job => moved(job, event, 'queued', { park: undefined, resumeAt: at, feedback, ...patch }, `${kind} answered`);
+    if (kind === 'budget_exceeded') {
+      if (!approves(event.answer)) return refuse(job, event, 'reply approve to raise the budget and carry on, or cancel the job');
+      const resume = job.park.session === undefined ? {} : { resume: { ...job.park.session, note: BUDGET_APPROVED_NOTE } };
+      return resumed(from, undefined, { budgetRaises: (job.budgetRaises ?? 0) + 1, ...resume });
+    }
     if (rule.retry) return resumed(from, event.answer);
     if (approves(event.answer) && rule.approveTo !== undefined) {
       return rule.approveTo === 'done' ? moved(job, event, 'done', { park: undefined, feedback: undefined }, `${kind} approved`) : resumed(rule.approveTo, undefined);
@@ -214,3 +290,7 @@ const HANDLERS: { [T in JobEventType]: Handler<T> } = {
 };
 
 const verdictPhase = (p: Phase): boolean => VERDICTS[p as AgentPhase] !== undefined;
+
+/** When the job last finished a phase's work, by its outputs being accepted or a verdict being given. */
+export const lastPhaseFinish = (job: Pick<Job, 'history' | 'createdAt'>): number =>
+  Date.parse(job.history.findLast((h) => h.event === 'outputs_ok' || h.event === 'verdict')?.at ?? job.createdAt);

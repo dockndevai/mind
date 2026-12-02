@@ -53,6 +53,15 @@ function describePark(job: Job, print: Print): void {
   if (park === undefined) return;
   print(`  Waiting for you (${park.kind}) in ${park.from}: ${park.reason}`);
   for (const m of park.missing) print(`    missing: ${m}`);
+  if (park.kind === 'awaiting_approval') {
+    for (const a of park.approvals ?? []) print(`    ${a.id}  ${a.status.padEnd(8)} ${a.command}${a.status === 'pending' ? `   mind approve ${a.id}  |  mind deny ${a.id}` : ''}`);
+    print(`  Or cancel with: mind job cancel ${job.id}`);
+    return;
+  }
+  if (park.kind === 'budget_exceeded') {
+    print(`  Raise the budgets and carry on with: mind job answer ${job.id} approve   or cancel with: mind job cancel ${job.id}`);
+    return;
+  }
   print(`  Reply with: mind job answer ${job.id} "<text>"   or cancel with: mind job cancel ${job.id}`);
 }
 

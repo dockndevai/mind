@@ -1,0 +1,58 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_ALLOWED_DOMAINS, defaultPolicy, loadPolicy, openPolicy } from '../src/index.js';
+import { tempHome } from './helpers.js';
+
+const WT = '/work/mind/wt';
+const as = (role: string, command: string) => ({ actor: role, role, cwd: WT, worktree: WT, branch: 'mind/j1/builder', command });
+
+describe('escalate: a refused tool call, judged again as if the agent could ask', () => {
+  it('files a request for a level 2 command, with the exact commands that would run, and audits the ask', async () => {
+    const svc = openPolicy(await tempHome());
+    const e = await svc.escalate({ input: as('builder', 'pnpm add left-pad && pnpm test'), jobId: 'j1', project: 'p' });
+    expect(e.approval).toMatchObject({ status: 'pending', actor: 'builder', role: 'builder', jobId: 'j1', project: 'p', action: 'pnpm add left-pad && pnpm test', level: 2 });
+    expect(e.grants).toEqual(['pnpm add left-pad && pnpm test', 'pnpm add left-pad', 'pnpm test']);
+    expect(e.decision.effect).toBe('ask');
+    expect((await svc.audit.query({ jobId: 'j1' })).map((r) => [r.effect, r.rule])).toEqual([['ask', 'pnpm-add']]);
+  });
+
+  it('returns the waiting request when asked again, and files nothing once it is answered', async () => {
+    const svc = openPolicy(await tempHome());
+    const first = await svc.escalate({ input: as('builder', 'pnpm add left-pad'), jobId: 'j1', project: 'p' });
+    const again = await svc.escalate({ input: as('builder', 'pnpm add left-pad'), jobId: 'j1', project: 'p' });
+    expect(again.approval?.id).toBe(first.approval?.id);
+    await (await svc.approvals('p')).resolve(first.approval?.id as string, 'no');
+    const after = await svc.escalate({ input: as('builder', 'pnpm add left-pad'), jobId: 'j1', project: 'p' });
+    expect(after.approval).toBeUndefined();
+    expect(after.refused).toBe('answered');
+  });
+
+  it('does not offer what policy denies, what is level 3, or what a read-only role may never do', async () => {
+    const svc = openPolicy(await tempHome());
+    for (const [role, command] of [['builder', 'sudo ls'], ['builder', 'git push --force origin main'], ['builder', 'terraform apply'], ['builder', 'git push origin feat'], ['planner', 'pnpm add left-pad'], ['builder', 'sh -c "pnpm add x"'], ['nobody', 'ls']] as const) {
+      const e = await svc.escalate({ input: as(role, command), jobId: 'j1', project: 'p' });
+      expect(e.approval, `${role}: ${command}`).toBeUndefined();
+      expect(e.refused, `${role}: ${command}`).toBe('not-askable');
+    }
+    expect(await (await svc.approvals('p')).list()).toEqual([]);
+  });
+
+  it('does not ask about what is already allowed', async () => {
+    const svc = openPolicy(await tempHome());
+    const e = await svc.escalate({ input: as('builder', 'git status'), jobId: 'j1', project: 'p' });
+    expect(e.approval).toBeUndefined();
+    expect(e.decision.effect).toBe('allow');
+  });
+});
+
+describe('network in the policy', () => {
+  it('defaults to the package registries and adds what a project allows', async () => {
+    const home = await tempHome();
+    expect(defaultPolicy().network?.allowedDomains).toEqual([...DEFAULT_ALLOWED_DOMAINS]);
+    await mkdir(join(home, 'projects', 'p'), { recursive: true });
+    await writeFile(join(home, 'projects', 'p', 'policy.json'), JSON.stringify({ network: { allowedDomains: ['pypi.org', 'registry.npmjs.org'] } }));
+    expect((await loadPolicy(home, 'p')).network?.allowedDomains).toEqual([...DEFAULT_ALLOWED_DOMAINS, 'pypi.org']);
+    expect((await loadPolicy(home, 'other')).network?.allowedDomains).toEqual([...DEFAULT_ALLOWED_DOMAINS]);
+  });
+});

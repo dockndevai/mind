@@ -44,6 +44,10 @@ function parkedAsk(kind: ParkKind, job: string): string {
       return `Accept the change as it is, or send it back to the builder? Reply: approve ${job} to finish, say what to fix, or cancel ${job}.`;
     case 'review_question':
       return `What is your call? Reply: answer ${job} <your decision>, or cancel ${job}.`;
+    case 'awaiting_approval':
+      return `Reply: approve ${job}, or deny ${job}.`;
+    case 'budget_exceeded':
+      return `Raise the budget and carry on, or stop? Reply: approve ${job} to raise it, or cancel ${job}.`;
     case 'plan_hold':
     case 'agent_question':
       return `Reply: answer ${job} <your answer>, or cancel ${job}.`;

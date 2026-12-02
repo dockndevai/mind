@@ -146,5 +146,10 @@ export async function approvalAnswer(ex: Execution, input: unknown) {
   if (found === undefined) throw new Error(`There is no approval request ${approvalId}. Ask the user which request they mean, or list the waiting ones with \`mind approvals\`.`);
   if (found.status !== 'pending') return { id: found.id, status: found.status, message: `Request ${found.id} was already ${found.status}, so nothing changed.` };
   const done = await approvals.resolve(approvalId, answer, 'user via persona');
-  return { id: done.id, status: done.status, message: `Recorded: request ${done.id} is ${done.status}. ${done.context}` };
+  // A job parked on this request carries on, with the answer, in the background.
+  const resumed: string[] = [];
+  for (const id of await ex.harness.resumeApproved()) {
+    if ((await ex.harness.runnerOf(id)) !== undefined || (await runInBackground(ex, await ex.harness.jobs.read(id)))) resumed.push(id);
+  }
+  return { id: done.id, status: done.status, message: `Recorded: request ${done.id} is ${done.status}. ${done.context}${resumed.length === 0 ? '' : ` Job ${resumed.join(', ')} is running again.`}` };
 }

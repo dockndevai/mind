@@ -1,5 +1,6 @@
 import { openAgents } from '@openclaw-mind/agents';
 import { openMemory } from '@openclaw-mind/memory';
+import { openPolicy } from '@openclaw-mind/policy';
 import type { LedgerEntry } from '@openclaw-mind/contracts';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -106,6 +107,65 @@ describe('sweep', () => {
     await writeFile(join(home, 'projects', 'repo', 'project.json'), JSON.stringify({ maxActiveJobs: 2 }));
     expect((await w.sweep()).promoted).toEqual([b.id]);
     expect((await h.jobs.read(c.id)).phase).toBe('queued');
+  });
+
+  it('starts a runner for the jobs it promotes, and for a working job nobody runs, but not one already being run', async () => {
+    const fx = await fixture();
+    const c = clock();
+    const h = harnessFor(fx.home, c.now);
+    const launched: string[] = [];
+    const w = openWatcher({ home: fx.home, harness: h, now: c.now, launch: (id) => void launched.push(id) });
+    const a = await h.create({ repo: fx.repo, title: 'A', runner: 'stub' });
+    const b = await h.create({ repo: fx.repo, title: 'B', runner: 'stub' });
+    expect((await h.jobs.read(b.id)).phase).toBe('queued');
+    // A was promoted at creation and nobody runs it, so the sweep starts a runner for it. B waits for the slot.
+    expect((await w.sweep()).launched).toEqual([a.id]);
+    // Its runner is a live process holding the lease: leave it alone.
+    await writeFile(join(fx.home, 'state', 'jobs', a.id, 'run.lock'), `${process.pid}\n`);
+    expect((await w.sweep()).launched).toEqual([]);
+    // A ends and B is promoted, by whoever ended A. Nobody runs it, so the sweep does.
+    await h.cancel(a.id);
+    expect((await h.jobs.read(b.id)).phase).toBe('plan');
+    const swept = await w.sweep();
+    expect(swept.launched).toEqual([b.id]);
+    expect(launched).toEqual([a.id, b.id]);
+    expect(swept.text).toContain(`Started a runner for: ${b.id}`);
+  });
+
+  it('starts a runner for a queued job the sweep itself promotes', async () => {
+    const fx = await fixture();
+    const h = harnessFor(fx.home);
+    const launched: string[] = [];
+    const w = openWatcher({ home: fx.home, harness: h, launch: (id) => void launched.push(id) });
+    const a = await h.create({ repo: fx.repo, title: 'A', runner: 'stub' });
+    const b = await h.create({ repo: fx.repo, title: 'B', runner: 'stub' });
+    await writeFile(join(fx.home, 'state', 'jobs', a.id, 'run.lock'), `${process.pid}\n`);
+    await mkdir(join(fx.home, 'projects', 'repo'), { recursive: true });
+    await writeFile(join(fx.home, 'projects', 'repo', 'project.json'), JSON.stringify({ maxActiveJobs: 2 }));
+    const swept = await w.sweep();
+    expect(swept.promoted).toEqual([b.id]);
+    expect(swept.launched).toEqual([b.id]);
+    expect(launched).toEqual([b.id]);
+  });
+
+  it('does not start runners without a launcher, so a sweep stays a detector', async () => {
+    const { h, w, repo } = await setup();
+    await h.create({ repo, title: 'A', runner: 'stub' });
+    expect((await w.sweep()).launched).toEqual([]);
+  });
+
+  it('resumes a job parked on an approval that was answered while nothing was watching', async () => {
+    const fx = await fixture();
+    const h = harnessFor(fx.home);
+    const j = await h.create({ repo: fx.repo, title: 'Needs a package', runner: 'stub', project: 'p' });
+    await writeFile(join(fx.home, 'state', 'jobs', j.id, 'stub.json'), JSON.stringify({ behavior: { builder: { needs: 'pnpm add left-pad' } } }));
+    const parked = await h.run(j.id);
+    const launched: string[] = [];
+    const w = openWatcher({ home: fx.home, harness: h, launch: (id) => void launched.push(id) });
+    expect((await w.sweep()).launched).toEqual([]);
+    await (await openPolicy(fx.home).approvals('p')).resolve(parked.park?.approvals?.[0]?.id as string, 'approve');
+    expect((await w.sweep()).launched).toEqual([j.id]);
+    expect((await h.jobs.read(j.id)).phase).toBe('build');
   });
 
   it('warns about a failing role once, and clears it when the role recovers', async () => {

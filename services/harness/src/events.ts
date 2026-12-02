@@ -1,4 +1,5 @@
-import { isActive, isTerminal, jobCost, type Alert, type Job, type UserEvent } from '@openclaw-mind/contracts';
+import { isActive, isTerminal, jobCost, type Alert, type Approval, type Job, type UserEvent } from '@openclaw-mind/contracts';
+import { openPolicy } from '@openclaw-mind/policy';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { paths } from './files.js';
@@ -31,12 +32,15 @@ const branchOf = (job: Job): string => {
   return a?.branch ?? `mind/${job.id}`;
 };
 
+/** A request policy filed for the user, as the event the formatter writes up. */
+export const approvalEvent = (a: Approval): UserEvent => ({ type: 'approval', id: a.id, ...(a.jobId === undefined ? {} : { job: a.jobId }), role: a.role, context: a.context, question: a.question, at: a.ts });
+
 function parkedEvent(job: Job): UserEvent | undefined {
   const park = job.park;
   if (job.phase !== 'need_human' || park === undefined) return undefined;
   const base = { job: job.id, title: job.title, at: lastEntry(job, 'need_human') };
-  // The watcher tells the user about a dead agent itself.
-  if (park.lost === true) return undefined;
+  // The watcher tells the user about a dead agent itself, and the approval requests a job waits on speak for themselves.
+  if (park.lost === true || park.kind === 'awaiting_approval') return undefined;
   if (park.kind === 'agent_question') return { type: 'question', asker: park.asker ?? park.from, question: park.reason, ...base };
   if (park.kind === 'plan_hold') return { type: 'plan_hold', ...base };
   return { type: 'parked', kind: park.kind, from: park.from, reason: park.reason, missing: park.missing, ...base };
@@ -55,8 +59,16 @@ async function endedEvent(home: string, job: Job): Promise<UserEvent | undefined
  */
 export async function transitionEvents(home: string, before: Job, after: Job): Promise<UserEvent[]> {
   if (before.phase === after.phase) return [];
+  if (after.phase === 'need_human' && after.park?.kind === 'awaiting_approval') return waitingApprovals(home, after);
   const event = after.phase === 'need_human' ? parkedEvent(after) : isTerminal(after.phase) ? await endedEvent(home, after) : undefined;
   return event === undefined ? [] : [event];
+}
+
+/** The requests a job parked on approval is waiting for, as the events that ask the user. */
+async function waitingApprovals(home: string, job: Job): Promise<UserEvent[]> {
+  const approvals = await openPolicy(home).approvals(job.project);
+  const found = await Promise.all((job.park?.approvals ?? []).filter((a) => a.status === 'pending').map((a) => approvals.get(a.id)));
+  return found.filter((a): a is Approval => a !== undefined && a.status === 'pending').map(approvalEvent);
 }
 
 const minutesBetween = (from: number, to: number): number => Math.max(0, Math.floor((to - from) / 60_000));

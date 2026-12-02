@@ -252,8 +252,61 @@ describe('hiring at build', () => {
     const done = await h.run(job.id);
     expect(done.agents.find((a) => a.id === 'hire-keeper')?.status).toBe('standing');
     const inbox = (await jobFile(home, job.id, 'a2a/inbox/hire-keeper.jsonl')).trim().split('\n').map((l) => JSON.parse(l) as { type: string; payload: { phase?: string } });
-    expect(inbox.map((m) => m.type)).toEqual(['Assign', 'PhaseChange', 'Teardown']);
+    // Invoked in build, told the job moved on to review, invoked again for it, then released.
+    expect(inbox.map((m) => m.type)).toEqual(['Assign', 'PhaseChange', 'Assign', 'Teardown']);
     expect(inbox[1]?.payload.phase).toBe('review');
+  });
+});
+
+describe('job-scoped helpers', () => {
+  const keeper = { helpers: [{ id: 'keeper', skills: ['docs'], scope: 'job' }, { id: 'scribe', skills: ['docs'] }] };
+
+  it('are invoked again in every later phase the job visits, and their earlier notes are kept as a round', async () => {
+    const { h, home, job } = await start({ tags: ['ui'], stub: keeper });
+    const done = await h.run(job.id);
+    expect(done.phase).toBe('done');
+    // build, test and review for the job-scoped helper; build only for the phase-scoped one.
+    expect(done.agents.find((a) => a.id === 'hire-keeper')).toMatchObject({ status: 'standing', attempts: 3, phase: 'review' });
+    expect(done.agents.find((a) => a.id === 'hire-scribe')).toMatchObject({ attempts: 1, phase: 'build' });
+    const files = await readdir(join(home, 'state', 'jobs', job.id, 'helpers'));
+    expect(files).toEqual(expect.arrayContaining(['hire-keeper.md', 'hire-keeper.round1.md', 'hire-keeper.round2.md', 'hire-scribe.md']));
+    expect(files).not.toContain('hire-scribe.round1.md');
+  });
+
+  it('start before the phase agent when they feed the builder, and only the fresh notes reach its prompt', async () => {
+    const { h, home, job } = await start({ stub: { helpers: [{ id: 'keeper', skills: ['docs'], scope: 'job', feeds: 'builder' }] } });
+    const done = await h.run(job.id);
+    expect(done.phase).toBe('done');
+    const prompt = await jobFile(home, job.id, 'agents/reviewer.prompt.md');
+    expect(prompt.match(/## hire-keeper/g)).toHaveLength(1);
+    const keeperEnd = done.agents.find((a) => a.id === 'hire-keeper')?.endedAt as string;
+    const reviewerStart = done.agents.find((a) => a.id === 'reviewer')?.startedAt as string;
+    expect(keeperEnd <= reviewerStart).toBe(true);
+  });
+
+  it('are not run again when the same phase is retried', async () => {
+    const { h, job } = await start({ stub: { ...keeper, behavior: { reviewer: { fail: true } } } });
+    const parked = await h.run(job.id);
+    expect(parked.park).toMatchObject({ kind: 'agent_failed', from: 'review' });
+    const keeperRuns = parked.agents.find((a) => a.id === 'hire-keeper')?.attempts;
+    expect(keeperRuns).toBe(2);
+    await h.answer(job.id, 'go');
+    await h.run(job.id);
+    expect((await h.jobs.read(job.id)).agents.find((a) => a.id === 'hire-keeper')?.attempts).toBe(2);
+  });
+});
+
+describe('one runner per job', () => {
+  it('refuses a second process while the first is alive, takes over a dead one\'s lease, and releases its own', async () => {
+    const { h, home, job } = await start();
+    const lock = join(home, 'state', 'jobs', job.id, 'run.lock');
+    await writeFile(lock, `${process.ppid}\n`);
+    await expect(h.run(job.id)).rejects.toThrow(new RegExp(`already being run by process ${process.ppid}`));
+    expect(await h.runnerOf(job.id)).toBe(process.ppid);
+    await writeFile(lock, '2147483646\n');
+    expect(await h.runnerOf(job.id)).toBeUndefined();
+    expect((await h.run(job.id)).phase).toBe('done');
+    expect(await readFile(lock, 'utf8').catch(() => 'gone')).toBe('gone');
   });
 });
 

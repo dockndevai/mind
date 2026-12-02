@@ -211,6 +211,9 @@ function defaultActions(): Omit<ActionRule, 'locked' | 'origin'>[] & Partial<Pic
   ];
 }
 
+/** Package registries, so a builder can restore what the lockfile pins. A project's `policy.json` adds more. */
+export const DEFAULT_ALLOWED_DOMAINS = ['registry.npmjs.org', 'registry.yarnpkg.com'] as const;
+
 /** The policy every project starts from. A fresh copy each call, validated, with defaults filled in. */
 export function defaultPolicy(): Policy {
   return policySchema.parse({
@@ -219,5 +222,6 @@ export function defaultPolicy(): Policy {
     roles: ROLE_CEILINGS,
     sharedBranches: ['main', 'master', 'develop', 'trunk', 'release/*', 'production', 'prod'],
     approvalTtlMs: 60 * 60 * 1000,
+    network: { allowedDomains: [...DEFAULT_ALLOWED_DOMAINS] },
   });
 }

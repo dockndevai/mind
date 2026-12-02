@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createStubRunner, openHarness } from '@openclaw-mind/harness';
 import { describe, expect, it } from 'vitest';
 import type { JobRunner } from '../src/runner.js';
@@ -153,6 +154,24 @@ describe('mind_approval_answer', () => {
     expect((await (await openPolicy(home).approvals()).get(ap.id))?.status).toBe('approved');
     const audit = await openPolicy(home).audit.query();
     expect(audit.at(-1)).toMatchObject({ actor: 'user via persona', effect: 'allow', rule: 'approval:answered' });
+  });
+
+  it('carries on a job that was parked on the request, in the background, once the user says yes', async () => {
+    const base = await fixture();
+    const { repo, home, started } = base;
+    const rolesDir = fileURLToPath(new URL('../../../templates/roles/', import.meta.url));
+    const harness = openHarness({ home, rolesDir, runners: { stub: createStubRunner(), claude: createStubRunner() } });
+    const ex: Execution = { ...base.ex, harness };
+    const made = await jobNew(ex, { repo, title: 'Needs a package' });
+    await writeFile(join(home, 'state', 'jobs', made.id, 'stub.json'), JSON.stringify({ behavior: { builder: { needs: 'pnpm add left-pad' } } }));
+    const parked = await harness.run(made.id);
+    expect(parked.park?.kind).toBe('awaiting_approval');
+    started.length = 0;
+    const id = parked.park?.approvals?.[0]?.id as string;
+    const r = await approvalAnswer(ex, { id, answer: 'approve' });
+    expect(r.message).toContain(`Job ${made.id} is running again.`);
+    expect(started.map((s) => s.id)).toEqual([made.id]);
+    expect((await harness.jobs.read(made.id)).phase).toBe('build');
   });
 
   it('records a no', async () => {

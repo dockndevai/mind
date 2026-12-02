@@ -42,6 +42,8 @@ expect_eq() { [[ "$1" == "$2" ]] || fail "$3: expected '$2', got '$1'"; pass "$3
 has_file() { [[ -s "$HOME_DIR/state/jobs/$1/$2" ]] || fail "job $1 should have a non-empty $2"; }
 job_id() { sed -n 's/^Created job \([^ ]*\) .*/\1/p' <<<"$LAST"; }
 stub() { printf '%s' "$2" > "$HOME_DIR/state/jobs/$1/stub.json"; }
+# wait_phase <job id> <phase> [seconds]: a detached runner the CLI started finishes on its own; wait for it.
+wait_phase() { local i; for i in $(seq 1 $(( ${3:-20} * 5 ))); do [[ "$(field "$1" j.phase)" == "$2" ]] && return 0; sleep 0.2; done; fail "job $1 did not reach $2 (is in $(field "$1" j.phase))"; }
 
 # A throwaway repository with one commit.
 mkdir -p "$REPO" && cd "$REPO"
@@ -187,6 +189,73 @@ mind job prune --older-than 0 --apply
 [[ ! -d "$HOME_DIR/projects/dry/worktrees/$A/builder" ]] || fail "prune --apply should remove worktrees"
 git -C "$REPO" rev-parse --verify -q "mind/$A/builder" >/dev/null || fail "prune must keep branches"
 pass "prune: dry run first, then removed worktrees and kept branches"
+
+# ---- an agent needs approval mid-job: park, answer, resume the same session ---------------------------------------------
+BASE="$(sent_count)"
+mind job new --repo "$REPO" --title "Needs a package" --project dry --runner stub; F="$(job_id)"
+stub "$F" '{"behavior":{"builder":{"needs":"pnpm add left-pad"}}}'
+mind job run "$F"; expect_rc 3 "run F parks on the approval"
+expect_eq "$(field "$F" j.park.kind)" awaiting_approval "job F waits for an approval"
+expect_eq "$(field "$F" j.park.from)" build "job F stopped in build"
+grep -q 'mind approve ap_' <<<"$LAST" || fail "the CLI should say how to approve"
+expect_eq "$(field "$F" 'j.agents.find(a=>a.id==="builder").status')" stopped "the blocked builder is stopped, not failed"
+AP_F="$(field "$F" 'j.park.approvals[0].id')"
+expect_eq "$(sent_count)" "$((BASE + 1))" "the approval produced one message"
+expect_eq "$(sent_at "$BASE" | tail -n 1)" "Should it go ahead? Reply: approve $AP_F, or deny $AP_F." "the message asks the question and how to answer"
+grep -q 'pnpm add left-pad' <<<"$(sent_at "$BASE")" || fail "the message should name the command"
+mind approvals; grep -q "$AP_F" <<<"$LAST" || fail "mind approvals should list the request"
+mind watch --once; expect_eq "$(sent_count)" "$((BASE + 1))" "the watcher does not repeat the approval"
+mind approve "$AP_F"; expect_rc 0 "approve F"
+grep -q "Job $F is working again" <<<"$LAST" || fail "approve should say the job is working again"
+wait_phase "$F" done 30
+expect_eq "$(field "$F" 'j.agents.find(a=>a.id==="builder").attempts')" 2 "the builder ran again after the approval"
+expect_eq "$(field "$F" 'j.grants.join()')" "pnpm add left-pad" "the approved command is a grant on this job"
+grep -q 'resumed' "$HOME_DIR/state/jobs/$F/logs/builder.log" && grep -q 'approved "pnpm add left-pad"' "$HOME_DIR/state/jobs/$F/logs/builder.log" || fail "the builder should have been resumed and told it was approved"
+pass "the builder's session was resumed with the approval"
+mind audit --job "$F"; grep -q 'ask' <<<"$LAST" && grep -q 'approval:answered' <<<"$LAST" || fail "the request and the answer should be in the audit trail"
+expect_eq "$(sent_count)" "$((BASE + 2))" "the finished job added its done message only"
+
+mind job new --repo "$REPO" --title "Declined package" --project dry --runner stub; G="$(job_id)"
+stub "$G" '{"behavior":{"builder":{"needs":"pnpm add left-pad"}}}'
+mind job run "$G"; expect_rc 3 "run G parks on the approval"
+AP_G="$(field "$G" 'j.park.approvals[0].id')"
+mind deny "$AP_G"; expect_rc 1 "deny G"
+wait_phase "$G" done 30
+grep -q 'declined "pnpm add left-pad"' "$HOME_DIR/state/jobs/$G/logs/builder.log" || fail "the builder should have been told the request was declined"
+expect_eq "$(field "$G" '(j.grants||[]).length')" 0 "a denial grants nothing"
+pass "a denial resumed the agent with the refusal explained"
+
+# ---- a budget runs out: park naming it, raise it by approving ----------------------------------------------------------
+printf '{"budgets":{"jobCostUsd":0.5}}' > "$HOME_DIR/harness.json"
+mind job new --repo "$REPO" --title "Expensive work" --project dry --runner stub; H="$(job_id)"
+stub "$H" '{"usage":{"costUsd":0.3,"inputTokens":1000,"outputTokens":100}}'
+BASE="$(sent_count)"
+mind job run "$H"; expect_rc 3 "run H parks on its budget"
+expect_eq "$(field "$H" j.park.kind)" budget_exceeded "job H parks on a budget"
+expect_eq "$(field "$H" j.park.budget.name)" job_cost "the budget is named"
+grep -q 'job cost budget ran out' <<<"$LAST" || fail "the CLI should name the budget"
+expect_eq "$(sent_count)" "$((BASE + 1))" "the budget park produced one message"
+grep -q 'job cost budget ran out: \$0.60 spent of \$0.50 allowed' <<<"$(sent_at "$BASE")" || fail "the message should name the budget: $(sent_at "$BASE")"
+mind job answer "$H" "make it cheaper"; [[ "$RC" != 0 ]] || fail "a plain answer must not raise a budget"
+mind job answer "$H" approve; expect_rc 0 "approve the budget"
+mind job run "$H"; expect_rc 0 "run H after raising the budget"
+expect_eq "$(field "$H" j.phase)" done "job H ends after the budget was raised"
+expect_eq "$(field "$H" j.budgetRaises)" 1 "the raise is recorded"
+rm -f "$HOME_DIR/harness.json"
+
+# ---- the watcher starts runners: for a job it promotes, with nobody to run it ------------------------------------------
+mind job new --repo "$REPO" --title "Left alone" --project dry --runner stub; I="$(job_id)"
+mind job new --repo "$REPO" --title "Waiting its turn" --project dry --runner stub; J="$(job_id)"
+expect_eq "$(field "$I" j.phase)" plan "job I has the slot and nobody running it"
+expect_eq "$(field "$J" j.phase)" queued "job J queues behind it"
+mind watch --once; expect_rc 0 "watch starts a runner for I"
+grep -q "Started a runner for: $I" <<<"$LAST" || fail "the sweep should say it started I"
+wait_phase "$I" done 30
+wait_phase "$J" plan 30
+mind watch --once; expect_rc 0 "watch starts a runner for the promoted J"
+grep -q "Started a runner for: $J" <<<"$LAST" || fail "the sweep should say it started J"
+wait_phase "$J" done 30
+pass "mind watch ran a promoted job to the end without anyone running it"
 
 # ---- what the office saw ----------------------------------------------------------------------------------------------
 sleep 1.5

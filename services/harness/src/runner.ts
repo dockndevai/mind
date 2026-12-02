@@ -1,5 +1,15 @@
-import type { AgentPhase, RunnerId } from '@openclaw-mind/contracts';
+import type { AgentPhase, BudgetName, RunnerId } from '@openclaw-mind/contracts';
 import type { ToolRules } from '@openclaw-mind/policy';
+
+/**
+ * What confines an agent's shell: where it may write besides its worktree and temp, which files in the job's
+ * directory stay read-only to it, and which hosts it may reach. Paths are as the harness knows them; a runner resolves them.
+ */
+export interface SandboxPlan {
+  allowWrite: string[];
+  denyWrite: string[];
+  allowedDomains: string[];
+}
 
 /** Everything a runner needs to start one agent. The assembled prompt is already on disk. */
 export interface AgentRun {
@@ -23,6 +33,12 @@ export interface AgentRun {
   maxBudgetUsd: number;
   /** What the agent may use, from the policy service. */
   scope: ToolRules;
+  /** The agent's Claude Code session. `resume` continues the one a stopped run left instead of starting it. */
+  session: { id: string; resume: boolean };
+  /** For a resumed session: what to tell it, in place of the whole prompt. */
+  continuation?: string;
+  /** Absent runs the agent's shell unconfined. */
+  sandbox?: SandboxPlan;
   /** Files in the job directory the agent is expected to write. */
   deliverables: readonly string[];
 }
@@ -40,6 +56,10 @@ export interface RunResult {
   costUsd?: number;
   inputTokens?: number;
   outputTokens?: number;
+  /** Conversation turns the run took. */
+  turns?: number;
+  /** The run stopped because it reached its own spending cap. */
+  budget?: Extract<BudgetName, 'agent_cost'>;
   /** Tool calls the runner refused, for the audit trail. */
   denials?: Denial[];
 }

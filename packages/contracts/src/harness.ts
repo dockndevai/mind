@@ -20,6 +20,32 @@ export const watcherConfigSchema = z.object({
 });
 export type WatcherConfig = z.infer<typeof watcherConfigSchema>;
 
+/**
+ * What a job may spend before it parks for the user. Each is a ceiling for the whole job, not a single run. A user who
+ * approves a parked job raises every ceiling by one more multiple, so the next stop comes later.
+ */
+export const budgetsConfigSchema = z.object({
+  /** Dollars across every agent and attempt of the job. */
+  jobCostUsd: z.number().positive().default(20),
+  /** Conversation turns across every agent and attempt. Claude Code reports turns per run; it has no flag to cap them. */
+  jobTurns: z.number().int().positive().default(400),
+  /** Minutes agents of the job spent running, summed. Time parked or queued does not count. */
+  jobMinutes: z.number().positive().default(240),
+});
+export type BudgetsConfig = z.infer<typeof budgetsConfigSchema>;
+
+/**
+ * Confinement of a job agent's shell through Claude Code's own sandbox (macOS Seatbelt, Linux bubblewrap). Writes stay
+ * inside the agent's worktree, the job's directory minus the files the harness owns, the repository's object store and
+ * the agent's own branch refs, and the temp directory. Network is the policy's `network.allowedDomains`.
+ */
+export const sandboxConfigSchema = z.object({
+  enabled: z.boolean().default(true),
+  /** More places a sandboxed command may write, such as a package manager's store. Absolute paths. */
+  extraWritePaths: z.array(z.string().min(1)).default([]),
+});
+export type SandboxConfig = z.infer<typeof sandboxConfigSchema>;
+
 /** `<MIND home>/harness.json`. Every key is optional. */
 export const harnessConfigSchema = z.object({
   /** An agent still running after this long is stopped and the job parks. */
@@ -27,6 +53,8 @@ export const harnessConfigSchema = z.object({
   /** Cap on one claude run's spend, passed as `--max-budget-usd`. */
   maxBudgetUsdPerAgent: z.number().positive().default(5),
   watcher: watcherConfigSchema.default(watcherConfigSchema.parse({})),
+  budgets: budgetsConfigSchema.default(budgetsConfigSchema.parse({})),
+  sandbox: sandboxConfigSchema.default(sandboxConfigSchema.parse({})),
 });
 export type HarnessConfig = z.infer<typeof harnessConfigSchema>;
 

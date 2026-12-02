@@ -230,3 +230,59 @@ describe('history', () => {
     expect(after.updatedAt).toBe(at);
   });
 });
+
+describe('approvals and budgets', () => {
+  const asked = [{ id: 'ap_aaaaaaaa', command: 'pnpm add left-pad', grants: ['pnpm add left-pad'], status: 'pending' as const }];
+  const builder = agent({ id: 'builder', role: 'builder', phase: 'build', sessionId: 'sess-1', startedAt: '2026-12-02T09:00:00.000Z' });
+  const building = (): Job => job({ phase: 'build', agents: [builder] });
+  const exit = { agentId: 'builder', code: 0 as number | null, costUsd: 0.2, turns: 3 };
+
+  it('parks a blocked agent for approval, keeps its session, and records what the attempt cost and how long it ran', () => {
+    const j = ok(building(), { type: 'agent_blocked', ...exit, block: { kind: 'approval', approvals: asked } });
+    expect(j).toMatchObject({ phase: 'need_human', park: { kind: 'awaiting_approval', from: 'build', approvals: asked, session: { agentId: 'builder', sessionId: 'sess-1' } } });
+    expect(j.agents[0]).toMatchObject({ status: 'stopped', costUsd: 0.2, turns: 3, runMs: 3_600_000 });
+  });
+
+  it('keeps waiting until every request is answered, then queues the phase with the grants and a note for the agent', () => {
+    const two = [...asked, { id: 'ap_bbbbbbbb', command: 'npm i x', grants: ['npm i x'], status: 'pending' as const }];
+    const j1 = ok(building(), { type: 'agent_blocked', ...exit, block: { kind: 'approval', approvals: two } });
+    const j2 = ok(j1, { type: 'approval_answered', approvalId: 'ap_aaaaaaaa', status: 'approved' });
+    expect(j2.phase).toBe('need_human');
+    expect(j2.park?.approvals?.map((a) => a.status)).toEqual(['approved', 'pending']);
+    const j3 = ok(j2, { type: 'approval_answered', approvalId: 'ap_bbbbbbbb', status: 'denied' });
+    expect(j3).toMatchObject({ phase: 'queued', resumeAt: 'build', grants: ['pnpm add left-pad'], resume: { agentId: 'builder', sessionId: 'sess-1' } });
+    expect(j3.park).toBeUndefined();
+    expect(j3.resume?.note).toContain('approved "pnpm add left-pad"');
+    expect(j3.resume?.note).toContain('declined "npm i x"');
+  });
+
+  it('refuses an approval it is not waiting on, and a plain answer to an approval park', () => {
+    const j = ok(building(), { type: 'agent_blocked', ...exit, block: { kind: 'approval', approvals: asked } });
+    expect(refused(j, { type: 'approval_answered', approvalId: 'ap_other', status: 'approved' })).toMatch(/not waiting on ap_other/);
+    expect(refused(job(), { type: 'approval_answered', approvalId: 'ap_aaaaaaaa', status: 'approved' })).toMatch(/not waiting for an approval/);
+    expect(refused(j, { type: 'human_answer', answer: 'yes' })).toMatch(/mind approve/);
+  });
+
+  it('clears the resume note when that agent starts again, and not when another does', () => {
+    const queued = job({ phase: 'build', resume: { agentId: 'builder', sessionId: 's', note: 'n' }, agents: [builder] });
+    expect(ok(queued, { type: 'agent_started', agent: agent({ id: 'helper-x', role: 'helper', kind: 'helper', phase: 'build' }) }).resume).toBeDefined();
+    expect(ok(queued, { type: 'agent_started', agent: { ...builder, attempts: 2 } }).resume).toBeUndefined();
+  });
+
+  it('parks on a budget, naming it, and approving raises the ceiling and resumes the session', () => {
+    const j = ok(building(), { type: 'agent_blocked', ...exit, block: { kind: 'budget', budget: 'agent_cost', limit: 5, spent: 5.2 } });
+    expect(j.park).toMatchObject({ kind: 'budget_exceeded', budget: { name: 'agent_cost', limit: 5, spent: 5.2 }, session: { sessionId: 'sess-1' } });
+    expect(j.park?.reason).toBe('the per-agent cost budget ran out: $5.20 spent of $5.00 allowed');
+    expect(refused(j, { type: 'human_answer', answer: 'cheaper please' })).toMatch(/approve to raise the budget/);
+    expect(ok(j, { type: 'human_answer', answer: 'approve' })).toMatchObject({ phase: 'queued', resumeAt: 'build', budgetRaises: 1, resume: { agentId: 'builder' } });
+    const again = ok(ok(ok(j, { type: 'human_answer', answer: 'go' }), { type: 'slot', granted: true }), { type: 'budget_exceeded', budget: 'job_minutes', limit: 480, spent: 481 });
+    expect(again.park?.reason).toBe('the job time budget ran out: 481 minutes spent of 480 minutes allowed');
+    expect(ok(again, { type: 'human_answer', answer: 'approve' }).budgetRaises).toBe(2);
+  });
+
+  it('parks a job that has used its whole-job budget before the phase starts', () => {
+    const j = ok(job({ phase: 'review' }), { type: 'budget_exceeded', budget: 'job_cost', limit: 20, spent: 21 });
+    expect(j.park).toMatchObject({ kind: 'budget_exceeded', from: 'review' });
+    expect(refused(job({ phase: 'queued' }), { type: 'budget_exceeded', budget: 'job_cost', limit: 20, spent: 21 })).toMatch(/no agent works in this phase/);
+  });
+});

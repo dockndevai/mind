@@ -1,4 +1,5 @@
 import { LEVEL_NAMES, type Approval, type AuditRecord, type CommandRule, type Effect, type PolicyDecision } from '@openclaw-mind/contracts';
+import type { Harness } from '@openclaw-mind/harness';
 import { createDispatcher, type Notifier } from '@openclaw-mind/notify';
 import { decide, openclawAllowlist, openPolicy, type DecideInput } from '@openclaw-mind/policy';
 import { resolve } from 'node:path';
@@ -125,8 +126,11 @@ export async function runApprovals(opts: { home: string }, print: Print): Promis
   return 0;
 }
 
-/** `approve` and `deny` answer a request on the user's behalf from the terminal. */
-export async function runAnswer(opts: { home: string; id: string | undefined; answer: 'approve' | 'deny' }, print: Print): Promise<number> {
+/**
+ * `approve` and `deny` answer a request on the user's behalf from the terminal. When a job is parked on the request,
+ * the job moves on at once and `job.launch` starts the detached process that carries it on.
+ */
+export async function runAnswer(opts: { home: string; id: string | undefined; answer: 'approve' | 'deny' }, print: Print, job?: { harness: Harness; launch: (jobId: string) => void | Promise<void> }): Promise<number> {
   if (opts.id === undefined || opts.id === '') {
     print(`Usage: mind ${opts.answer} <approval id>   (mind approvals lists them)`);
     return 2;
@@ -134,6 +138,12 @@ export async function runAnswer(opts: { home: string; id: string | undefined; an
   const done = await (await openPolicy(opts.home).approvals()).resolve(opts.id, opts.answer);
   if (done.status === 'expired') print(`${done.id} had already expired, so it counts as a no.`);
   else print(`${done.id}: ${done.status}${done.answer === opts.answer ? '' : ` (it was already answered "${done.answer ?? ''}")`}`);
+  if (job !== undefined) {
+    for (const id of await job.harness.resumeApproved()) {
+      if ((await job.harness.runnerOf(id)) === undefined) await job.launch(id);
+      print(`Job ${id} is working again${opts.answer === 'deny' ? ', told that you said no' : ''}.`);
+    }
+  }
   return done.status === 'approved' ? 0 : 1;
 }
 

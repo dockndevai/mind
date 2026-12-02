@@ -74,6 +74,8 @@ export interface SweepReport {
   promoted: string[];
   /** Agents the sweep marked lost. */
   lost: string[];
+  /** Jobs the sweep started a runner for: promoted from the queue, or working with nobody running them. */
+  launched: string[];
   /**
    * What the user should hear about after this sweep: jobs parked for them, jobs that just ended, and the stall
    * and dead-agent alerts that are open. It is everything current, not only what is new, so the caller sends each
@@ -84,7 +86,17 @@ export interface SweepReport {
 }
 
 /** The watcher's detecting half (ADR-0012): code, no tokens, nothing to argue with. */
-export function openWatcher(opts: { home: string; harness: Harness; now?: () => Date; isAlive?: (pid: number) => boolean }) {
+export function openWatcher(opts: {
+  home: string;
+  harness: Harness;
+  now?: () => Date;
+  isAlive?: (pid: number) => boolean;
+  /**
+   * Starts the process that runs a job (`mind job run <id>`, detached), the same way a job started from chat is run.
+   * Without it the sweep promotes jobs and leaves running them to someone else.
+   */
+  launch?: (jobId: string) => void | Promise<void>;
+}) {
   const { home, harness } = opts;
   const now = opts.now ?? ((): Date => new Date());
   const isAlive = opts.isAlive ?? pidAlive;
@@ -127,22 +139,34 @@ export function openWatcher(opts: { home: string; harness: Harness; now?: () => 
       if (ended || (conditional && !present.has(`${a.subject}\u0000${a.kind}`))) await harness.alerts.clear(a.subject, [a.kind]);
     }
 
+    // A request answered while no process was watching still moves its job on.
+    await harness.resumeApproved();
+
     const promoted: string[] = [];
     for (const project of new Set(all.filter((j) => j.phase === 'queued' || j.phase === 'intake').map((j) => j.project))) promoted.push(...(await harness.promote(project)));
 
+    const launched: string[] = [];
+    if (opts.launch !== undefined) {
+      for (const job of (await harness.jobs.list()).jobs) {
+        if (!isActive(job.phase) || job.phase === 'intake' || job.agents.some((a) => a.status === 'running') || (await harness.runnerOf(job.id)) !== undefined) continue;
+        await opts.launch(job.id);
+        launched.push(job.id);
+      }
+    }
+
     const after = (await harness.jobs.list()).jobs;
     const stillOpen = await harness.alerts.active();
-    const text = renderReport({ at, jobs: after, raised, promoted, lost, open: stillOpen });
+    const text = renderReport({ at, jobs: after, raised, promoted, lost, launched, open: stillOpen });
     await mkdir(dirname(p.report), { recursive: true });
     await writeFile(p.report, text);
-    return { at: at.toISOString(), raised, promoted, lost, events: await currentEvents(home, after, stillOpen, at), text };
+    return { at: at.toISOString(), raised, promoted, lost, launched, events: await currentEvents(home, after, stillOpen, at), text };
   }
 
   return { sweep };
 }
 export type Watcher = ReturnType<typeof openWatcher>;
 
-function renderReport(r: { at: Date; jobs: readonly Job[]; raised: readonly Finding[]; promoted: readonly string[]; lost: readonly string[]; open: readonly { subject: string; kind: string; message: string }[] }): string {
+function renderReport(r: { at: Date; jobs: readonly Job[]; raised: readonly Finding[]; promoted: readonly string[]; lost: readonly string[]; launched: readonly string[]; open: readonly { subject: string; kind: string; message: string }[] }): string {
   const count = (f: (j: Job) => boolean): number => r.jobs.filter(f).length;
   const lines = [
     `MIND watcher sweep at ${r.at.toISOString()}`,
@@ -151,6 +175,7 @@ function renderReport(r: { at: Date; jobs: readonly Job[]; raised: readonly Find
   for (const j of r.jobs.filter((x) => isActive(x.phase))) lines.push(`  ${j.id} ${j.phase}: ${j.title} (${minutes(r.at.getTime() - phaseSince(j))} minutes in phase)`);
   for (const j of r.jobs.filter((x) => x.phase === 'need_human')) lines.push(`  ${j.id} needs you: ${j.park?.reason ?? 'unknown'}`);
   if (r.promoted.length > 0) lines.push('', `Started from the queue: ${r.promoted.join(', ')}`);
+  if (r.launched.length > 0) lines.push('', `Started a runner for: ${r.launched.join(', ')}`);
   if (r.lost.length > 0) lines.push('', `Marked lost: ${r.lost.join(', ')}`);
   lines.push('', r.raised.length === 0 ? 'No new alerts.' : 'New alerts:', ...r.raised.map((a) => `  [${a.kind}] ${a.message}`));
   const known = r.open.filter((o) => !r.raised.some((n) => n.subject === o.subject && n.kind === o.kind));

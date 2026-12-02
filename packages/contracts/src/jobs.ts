@@ -67,6 +67,16 @@ export type Verdict = (typeof PLAN_REVIEW_VERDICTS)[number];
 /** Words that approve a plan or a delivery. Anything else is feedback. */
 export const APPROVAL_WORDS = ['approve', 'yes', 'go', 'lgtm', 'ok', 'build'] as const;
 
+/** What a job can run out of. `agent_cost` is one run's cap; the rest are the whole job's. */
+export const BUDGET_NAMES = ['agent_cost', 'job_cost', 'job_turns', 'job_minutes'] as const;
+export type BudgetName = (typeof BUDGET_NAMES)[number];
+export const BUDGET_LABELS: Record<BudgetName, string> = {
+  agent_cost: 'per-agent cost',
+  job_cost: 'job cost',
+  job_turns: 'job turns',
+  job_minutes: 'job time',
+};
+
 /**
  * Why a job is parked. `retry` kinds re-run the phase when the user answers. `approvable` kinds
  * read the answer: an approval word moves on to `approveTo`, anything else is feedback for `otherwise`.
@@ -82,6 +92,10 @@ export const PARK_KINDS = {
   verdict_need_human: { retry: false, approveTo: 'build', otherwise: 'plan' },
   review_question: { retry: true },
   review_blocked: { retry: false, approveTo: 'done', otherwise: 'build' },
+  /** An agent tried something policy asks the user about. Answered through the approval requests, not `human_answer`. */
+  awaiting_approval: { retry: false },
+  /** A budget ran out. Approving raises it and carries on; the only other way out is cancelling. */
+  budget_exceeded: { retry: false },
 } as const satisfies Record<string, ParkRule>;
 export type ParkKind = keyof typeof PARK_KINDS;
 export const PARK_KIND_NAMES = Object.keys(PARK_KINDS) as [ParkKind, ...ParkKind[]];
@@ -125,8 +139,26 @@ export const agentRecordSchema = z.object({
   /** Input tokens summed over every attempt: fresh input, cache writes and cache reads. */
   inputTokens: z.number().int().nonnegative().optional(),
   outputTokens: z.number().int().nonnegative().optional(),
+  /** Claude Code's session id for the latest attempt, so a stopped agent can be resumed where it was. */
+  sessionId: nonEmpty.optional(),
+  /** Milliseconds the agent ran, summed over every attempt. */
+  runMs: z.number().int().nonnegative().optional(),
+  /** Conversation turns, summed over every attempt. */
+  turns: z.number().int().nonnegative().optional(),
 });
 export type AgentRecord = z.infer<typeof agentRecordSchema>;
+
+export const APPROVAL_OUTCOMES = ['approved', 'denied', 'expired'] as const;
+
+/** One request a parked job waits on. `grants` are the exact commands that run once it is approved, for this job only. */
+export const parkApprovalSchema = z.object({
+  id: nonEmpty,
+  /** The command line the agent tried. */
+  command: nonEmpty,
+  grants: z.array(nonEmpty),
+  status: z.enum(['pending', ...APPROVAL_OUTCOMES]),
+});
+export type ParkApproval = z.infer<typeof parkApprovalSchema>;
 
 export const parkSchema = z.object({
   /** The phase the job was in. */
@@ -140,6 +172,12 @@ export const parkSchema = z.object({
   messageId: nonEmpty.optional(),
   /** The job parked because the watcher found the agent's process gone. The watcher says so itself. */
   lost: z.boolean().optional(),
+  /** For `awaiting_approval`: the requests, and which are answered. */
+  approvals: z.array(parkApprovalSchema).optional(),
+  /** For `budget_exceeded`: which budget, its ceiling and what was spent. */
+  budget: z.object({ name: z.enum(BUDGET_NAMES), limit: z.number(), spent: z.number() }).optional(),
+  /** The agent session to pick up again when the phase resumes. */
+  session: z.object({ agentId: nonEmpty, sessionId: nonEmpty }).optional(),
 });
 export type Park = z.infer<typeof parkSchema>;
 
@@ -174,6 +212,12 @@ export const jobSchema = z.object({
   feedback: z.string().optional(),
   /** Newest bus message the harness has read from `harness`'s inbox. */
   inboxCursor: nonEmpty.optional(),
+  /** Exact commands the user approved mid-job. Added to every agent's allow list for this job only. */
+  grants: z.array(nonEmpty).optional(),
+  /** The agent session the next run of the phase continues, and what to tell it. Cleared when that agent starts. */
+  resume: z.object({ agentId: nonEmpty, sessionId: nonEmpty, note: nonEmpty }).optional(),
+  /** Times the user raised the budgets by approving a stop. Each raise adds one more multiple of every ceiling. */
+  budgetRaises: z.number().int().nonnegative().optional(),
   agents: z.array(agentRecordSchema),
   history: z.array(historyEntrySchema),
 });
@@ -193,11 +237,29 @@ export function jobCost(job: Pick<Job, 'agents'>): JobCost {
   );
 }
 
+/** What an agent's process reported when it ended. */
+export interface AgentExit {
+  agentId: string;
+  code: number | null;
+  outputLines?: number;
+  costUsd?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  turns?: number;
+}
+
+export type Block = { kind: 'approval'; approvals: ParkApproval[] } | { kind: 'budget'; budget: BudgetName; limit: number; spent: number };
+
 /** Everything that can happen to a job. `next` is the only place that reacts to them. Each carries its time. */
 export type JobEvent = { at: string } & (
   | { type: 'slot'; granted: boolean }
   | { type: 'agent_started'; agent: AgentRecord }
-  | { type: 'agent_exited'; agentId: string; code: number | null; outputLines?: number; costUsd?: number; inputTokens?: number; outputTokens?: number }
+  | ({ type: 'agent_exited' } & AgentExit)
+  /** The agent stopped because of something the user must decide: a request waiting for approval, or a budget. */
+  | ({ type: 'agent_blocked'; block: Block } & AgentExit)
+  | { type: 'budget_exceeded'; budget: BudgetName; limit: number; spent: number }
+  /** An approval request the job waits on was answered, or expired. */
+  | { type: 'approval_answered'; approvalId: string; status: (typeof APPROVAL_OUTCOMES)[number]; answer?: string }
   | { type: 'agent_lost'; agentId: string }
   | { type: 'outputs_ok' }
   /** `blame` names the agents whose output is missing. It defaults to the phase's own agent. */

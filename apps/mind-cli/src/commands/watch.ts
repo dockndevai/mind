@@ -1,13 +1,11 @@
-import type { Approval, UserEvent } from '@openclaw-mind/contracts';
-import { defaultRunners, openHarness, openWatcher, readHarnessConfig, type Harness, type SweepReport } from '@openclaw-mind/harness';
+import { approvalEvent, defaultRunners, openHarness, openWatcher, readHarnessConfig, type Harness, type SweepReport } from '@openclaw-mind/harness';
 import { createDispatcher, type Notifier } from '@openclaw-mind/notify';
 import { openPolicy } from '@openclaw-mind/policy';
 import { rolesDir } from '../paths.js';
 
 type Print = (line: string) => void;
 
-/** A request policy filed for the user, as the event the formatter writes up. */
-export const approvalEvent = (a: Approval): UserEvent => ({ type: 'approval', id: a.id, ...(a.jobId === undefined ? {} : { job: a.jobId }), role: a.role, context: a.context, question: a.question, at: a.ts });
+export { approvalEvent };
 
 export interface WatchOptions {
   home: string;
@@ -18,6 +16,8 @@ export interface WatchOptions {
   now?: () => Date;
   /** Whether a process exists. Tests say; the sweep asks the system when this is not given. */
   isAlive?: (pid: number) => boolean;
+  /** Starts the detached process that runs a job. Without it the watcher promotes queued jobs and leaves them. */
+  launch?: (jobId: string) => void | Promise<void>;
 }
 
 /**
@@ -46,11 +46,11 @@ export async function runWatch(
   print: Print,
   makeHarness: (home: string) => Harness = (home) => openHarness({ home, runners: defaultRunners(), rolesDir }),
 ): Promise<number> {
-  const watcher = openWatcher({ home: opts.home, harness: makeHarness(opts.home), ...(opts.now === undefined ? {} : { now: opts.now }), ...(opts.isAlive === undefined ? {} : { isAlive: opts.isAlive }) });
+  const watcher = openWatcher({ home: opts.home, harness: makeHarness(opts.home), ...(opts.now === undefined ? {} : { now: opts.now }), ...(opts.isAlive === undefined ? {} : { isAlive: opts.isAlive }), ...(opts.launch === undefined ? {} : { launch: opts.launch }) });
   const sweepAndSpeak = async (quiet: boolean): Promise<void> => {
     const report = await watcher.sweep();
     const told = opts.notifier === undefined ? [] : await speak({ home: opts.home, report, notifier: opts.notifier, ...(opts.now === undefined ? {} : { now: opts.now }) });
-    const news = report.raised.length > 0 || report.promoted.length > 0 || report.lost.length > 0;
+    const news = report.raised.length > 0 || report.promoted.length > 0 || report.lost.length > 0 || report.launched.length > 0;
     if (!quiet || news) print(report.text.trimEnd());
     for (const line of told) print(line);
   };

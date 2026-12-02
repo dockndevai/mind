@@ -12,7 +12,7 @@ const scope = (role: string, team = false) => claudeToolRules(defaultPolicy(), r
 describe('claude arguments', () => {
   const run: AgentRun = {
     jobId: 'j1', agentId: 'builder', role: 'builder', phase: 'build', attempt: 1, round: 0, title: 't', cwd: '/w/wt', jobDir: '/h/jobs/j1', promptFile: '/p', logFile: '/l', pidFile: '/pid',
-    model: 'claude-sonnet-5-5', timeoutMs: 1000, maxBudgetUsd: 2, scope: scope('builder'), deliverables: [],
+    model: 'claude-sonnet-5-5', timeoutMs: 1000, maxBudgetUsd: 2, scope: scope('builder'), session: { id: '11111111-1111-4111-8111-111111111111', resume: false }, deliverables: [],
   };
   it('runs non-interactively in dontAsk mode with the tier model, a budget, and nobody to ask', () => {
     const args = claudeArgs(run, { worktree: '/real/wt', jobDir: '/real/jobs/j1' });
@@ -24,7 +24,8 @@ describe('claude arguments', () => {
     expect(at('--max-budget-usd')).toBe('2');
     expect(at('--add-dir')).toBe('/real/jobs/j1');
     expect(args).toContain('--safe-mode');
-    expect(args).toContain('--no-session-persistence');
+    expect(args).not.toContain('--no-session-persistence');
+    expect(at('--session-id')).toBe('11111111-1111-4111-8111-111111111111');
   });
   it('resolves the worktree and job paths inside permission rules to their real locations', () => {
     const args = claudeArgs(run, { worktree: '/real/wt', jobDir: '/real/jobs/j1' });
@@ -53,6 +54,43 @@ describe('claude arguments', () => {
       { tool: 'Write', target: '/etc/hosts' },
       { tool: 'WebFetch', target: '' },
     ]);
+  });
+});
+
+describe('resuming and confinement', () => {
+  const base: AgentRun = {
+    jobId: 'j1', agentId: 'builder', role: 'builder', phase: 'build', attempt: 2, round: 0, title: 't', cwd: '/w/wt', jobDir: '/h/jobs/j1', promptFile: '/p', logFile: '/l', pidFile: '/pid',
+    model: 'claude-sonnet-5-5', timeoutMs: 1000, maxBudgetUsd: 2, scope: scope('builder'), session: { id: 'sess-9', resume: true }, continuation: 'carry on', deliverables: [],
+  };
+  const real = { worktree: '/real/wt', jobDir: '/real/jobs/j1' };
+
+  it('continues a stopped session with --resume instead of starting one', () => {
+    const args = claudeArgs(base, real);
+    expect(args[args.indexOf('--resume') + 1]).toBe('sess-9');
+    expect(args).not.toContain('--session-id');
+  });
+
+  it('adds no sandbox unless the run has a plan', () => {
+    expect(claudeArgs(base, real)).not.toContain('--settings');
+  });
+
+  it('passes the sandbox as settings: confined writes, the allow list still deciding, no way out, network from policy', () => {
+    const plan = { allowWrite: ['/repo/.git/objects', '/repo/.git/worktrees/wt'], denyWrite: ['/h/jobs/j1/job.json', '/h/jobs/j1/logs'], allowedDomains: ['registry.npmjs.org'] };
+    const args = claudeArgs({ ...base, sandbox: plan }, real);
+    const settings = JSON.parse(args[args.indexOf('--settings') + 1] as string) as { sandbox: Record<string, unknown> };
+    expect(settings.sandbox).toEqual({
+      enabled: true,
+      failIfUnavailable: true,
+      autoAllowBashIfSandboxed: false,
+      allowUnsandboxedCommands: false,
+      filesystem: { allowWrite: ['/repo/.git/objects', '/repo/.git/worktrees/wt'], denyWrite: ['/real/jobs/j1/job.json', '/real/jobs/j1/logs'] },
+      network: { allowedDomains: ['registry.npmjs.org'] },
+    });
+  });
+
+  it('reads the turns, and whether Claude Code stopped the run at its spending cap', () => {
+    expect(readResultLine('{"type":"result","subtype":"error_max_budget_usd","is_error":true,"total_cost_usd":5.01,"num_turns":12}')).toEqual({ isError: true, costUsd: 5.01, turns: 12, budgetHit: true });
+    expect(readResultLine('{"type":"result","subtype":"success","is_error":false,"num_turns":4}')).toEqual({ isError: false, turns: 4 });
   });
 });
 

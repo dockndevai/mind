@@ -1,5 +1,6 @@
 import type { CommandRule, Policy, RoleCeiling } from '@openclaw-mind/contracts';
 import { join } from 'node:path';
+import { parseCommand, programName } from './parse.js';
 
 /** Rules for `claude --allowedTools` and `--disallowedTools`, and the tool set to offer with `--tools`. */
 export interface ToolRules {
@@ -16,6 +17,11 @@ export interface ToolRuleExtras {
   deliverables?: readonly string[];
   /** The agent is on a team and may append to the bus. */
   team?: boolean;
+  /**
+   * Commands the user approved for this job, exactly as the agent typed them. Each becomes an allow rule, and the
+   * deny that an `ask` rule would have written for it is left out. A rule that denies outright still wins.
+   */
+  grants?: readonly string[];
 }
 
 /**
@@ -27,8 +33,25 @@ export const editRule = (absolutePath: string): string => `Edit(/${absolutePath}
 /** `Bash(git commit *)`: the words before the `*` are matched as written, and a trailing ` *` also matches the bare command. */
 export const bashRule = (words: readonly string[]): string => `Bash(${words.join(' ')} *)`;
 
+/** A literal command as a rule: `*`, `(`, `)` and `\\` would otherwise mean something to Claude Code. */
+export const exactBashRule = (command: string): string => `Bash(${command.replace(/[\\*()]/g, (c) => `\\${c}`)})`;
+
 /** Never offered to a job agent as a way around a rule. Claude Code does not match these forms against deny rules by path. */
 const EVASIONS = [['git', '-c'], ['git', '-C'], ['git', '--git-dir'], ['git', '--work-tree'], ['sh'], ['bash'], ['zsh'], ['eval']];
+const SHELLS = new Set(['sh', 'bash', 'zsh', 'eval']);
+
+/** Whether a command is one of those forms. A job agent is never offered them, so asking the user about one would be pointless. */
+export function isEvasive(command: string): boolean {
+  const parsed = parseCommand(command);
+  if (!parsed.ok) return true;
+  // `sh -c "..."` is read as the commands inside it, but the agent still has to run `sh`, which it may not.
+  if (command.split(/[\s|;&()]+/).some((t) => SHELLS.has(t))) return true;
+  return parsed.commands.some((c) => {
+    const w = [programName(c.program.text), ...c.args.map((a) => a.text)];
+    return EVASIONS.some((e) => e.every((x, i) => w[i] === x));
+  });
+}
+
 /** Shell builtins that Claude Code already handles: allowing `cd` would let later commands run in any directory. */
 const BUILTINS = new Set(['cd']);
 const JOB_FILES = ['job.json', 'notes.md', 'agents/**', 'logs/**'];
@@ -79,7 +102,14 @@ export function claudeToolRules(policy: Policy, role: string, worktree: string, 
     const base = words(r);
     return r.match.anyOf === undefined && stated.some((a) => a.length > base.length && base.every((w, i) => a[i] === w));
   };
-  const bashDeny = applies.filter((r) => deniedFor(r, ceiling) && !shadowed(r)).flatMap(denyPatterns);
+  const granted = (extras.grants ?? []).map((g) => {
+    const parsed = parseCommand(g);
+    return { line: g, parts: parsed.ok ? parsed.commands.map((c) => [programName(c.program.text), ...c.args.map((a) => a.text)]) : [] };
+  });
+  // A granted command lifts the deny an `ask` rule wrote for it, never one that denies outright.
+  const lifted = (r: CommandRule): boolean => r.effect !== 'deny' && r.match.anyOf === undefined && granted.some((g) => g.parts.some((w) => words(r).every((x, i) => w[i] === x)));
+  const bashDeny = applies.filter((r) => deniedFor(r, ceiling) && !shadowed(r) && !lifted(r)).flatMap(denyPatterns);
+  const bashGrants = granted.flatMap((g) => [g.line, ...g.parts.map((w) => w.join(' '))]).map(exactBashRule);
 
   const deliverables = (extras.deliverables ?? []).map(editRule);
   const allow = [
@@ -90,6 +120,7 @@ export function claudeToolRules(policy: Policy, role: string, worktree: string, 
     ...(ceiling.write ? [editRule(`${worktree}/**`)] : []),
     ...(extras.team === true && extras.jobDir !== undefined ? [editRule(join(extras.jobDir, 'a2a', '**'))] : []),
     ...bashAllow,
+    ...bashGrants,
   ];
   const deny = [...(extras.jobDir === undefined ? [] : JOB_FILES.map((f) => editRule(join(extras.jobDir as string, f)))), ...bashDeny, ...EVASIONS.map(bashRule)];
   const tools = ['Read', 'Glob', 'Grep', ...(ceiling.write || deliverables.length > 0 ? ['Write'] : []), ...(ceiling.write ? ['Edit'] : []), 'Bash'];
