@@ -1,6 +1,6 @@
 # @openclaw-mind/mind-memory
 
-Gives the persona the memory service as agent tools. All logic is in `services/memory`; this package validates input with zod and phrases results.
+An OpenClaw plugin that gives an agent a small, durable memory: lessons it was taught, decisions with their reasons, and a read-only view of an agent ledger. It is part of [MIND](https://github.com/dockndevai/mind) and needs nothing else from MIND. Storage is plain files in a directory you choose.
 
 | Tool | What it does |
 |---|---|
@@ -8,8 +8,22 @@ Gives the persona the memory service as agent tools. All logic is in `services/m
 | `mind_lessons()` | Lists the lessons, newest first. |
 | `mind_decide(title, decision, why, project?)` | Appends a decision to `state/decisions.jsonl` and returns its id. |
 | `mind_decisions(project?)` | Lists the decisions no later decision replaced. |
-| `mind_ledger(role?, skills?, failing?)` | The newest ledger entries, those for a role or skills, or the roles and skills that keep failing. |
+| `mind_ledger(role?, skills?, failing?)` | Reads `state/ledger.jsonl`: the newest entries, those for a role or skills, or the roles and skills that keep failing. |
 
-Every result carries a short `message` the persona can relay, plus the data.
+Every result carries a short `message` the agent can relay, plus the data.
 
-Config is `{ mindHome }`, set by `mind setup`. See [docs/development/extensions.md](../../docs/development/extensions.md) for the layout and commands.
+`mind_ledger` reads a file that MIND's job harness writes. Without MIND it reports an empty ledger. The other four tools work on their own.
+
+## Install
+
+```bash
+openclaw plugins install @openclaw-mind/mind-memory
+openclaw config set plugins.entries.mind-memory.config '{"mindHome":"/absolute/path/to/a/directory"}' --strict-json
+openclaw plugins enable mind-memory
+```
+
+`mindHome` is any directory you own. The plugin creates `state/` inside it on first write. The plugin needs OpenClaw 2026.11.13 or later.
+
+## Licence
+
+Apache-2.0. See `LICENSE` and `NOTICE`.

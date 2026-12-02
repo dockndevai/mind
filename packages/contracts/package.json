@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "Shared schemas and constants for MIND",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

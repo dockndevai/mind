@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "MIND policy service: decides whether an agent may run a command or take an action, audits every decision, and writes each role's tool rules",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

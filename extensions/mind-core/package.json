@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "description": "MIND core extension for OpenClaw: the mind_status agent tool",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "files": [
     "dist",
     "openclaw.plugin.json",

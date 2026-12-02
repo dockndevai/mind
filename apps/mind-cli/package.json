@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "The mind command: setup, doctor, uninstall",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "bin": {
     "mind": "./dist/main.js"
   },

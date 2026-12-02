@@ -2,8 +2,25 @@
   "name": "@openclaw-mind/mind-memory",
   "version": "0.1.0",
   "description": "MIND memory extension for OpenClaw: lessons, decisions and the agent ledger as agent tools",
+  "keywords": [
+    "openclaw",
+    "openclaw-plugin",
+    "memory",
+    "lessons",
+    "decisions",
+    "agent-tools"
+  ],
+  "homepage": "https://github.com/dockndevai/mind/tree/main/extensions/mind-memory#readme",
+  "bugs": {
+    "url": "https://github.com/dockndevai/mind/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dockndevai/mind.git",
+    "directory": "extensions/mind-memory"
+  },
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "files": [
     "dist",
     "openclaw.plugin.json",

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "MIND's voice: the message formatter, notifiers and the rate-limited dispatcher",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

@@ -3,7 +3,7 @@
   "version": "0.2.0",
   "description": "MIND agents extension for OpenClaw: the agent community (residents, skill proposals, hiring preview) as agent tools",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "files": [
     "dist",
     "openclaw.plugin.json",

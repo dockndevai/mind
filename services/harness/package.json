@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "MIND job harness: phases, deliverable checks, agent runners, queueing and the watcher's sweep",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

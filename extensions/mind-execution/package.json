@@ -3,7 +3,7 @@
   "version": "0.3.0",
   "description": "MIND execution extension for OpenClaw: start, follow, answer and cancel jobs, and answer approval requests, as agent tools",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "files": [
     "dist",
     "openclaw.plugin.json",

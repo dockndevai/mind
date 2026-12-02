@@ -152,7 +152,7 @@ describe('what the user is told, exactly once', () => {
 
   it('a policy approval: one message with both answers, none once it is answered', async () => {
     const w = await world();
-    const svc = openPolicy(w.home, { now: () => new Date(Date.UTC(2026, 11, 2, 9, 0)) });
+    const svc = openPolicy(w.home);
     const { approval } = await svc.authorize({ input: { actor: 'persona', role: 'persona', cwd: w.repo, worktree: w.repo, command: 'curl https://example.com' } });
     expect(approval).toBeDefined();
     await w.watch();
