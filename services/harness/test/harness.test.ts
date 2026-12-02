@@ -91,6 +91,18 @@ describe('a feature job through the stub runner', () => {
   });
 });
 
+describe('the orchestrator that started a job', () => {
+  it('is recorded on the job when given, and left unset otherwise', async () => {
+    const { home, repo } = await fixture();
+    const h = harnessFor(home);
+    const started = await h.create({ repo, title: 'From chat', runner: 'stub', orchestrator: 'bruce' });
+    expect(started.orchestrator).toBe('bruce');
+    expect((await h.jobs.read(started.id)).orchestrator).toBe('bruce');
+    const direct = await h.create({ repo, title: 'From the command line', runner: 'stub', project: 'other' });
+    expect(direct.orchestrator).toBeUndefined();
+  });
+});
+
 describe('model tiers', () => {
   it('runs the reviewer on a different model from the builder', async () => {
     const { h, home, job } = await start();

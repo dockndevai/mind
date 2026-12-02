@@ -43,7 +43,7 @@ run_setup() {
     [[ $code -eq 0 ]] || fail "setup failed"
   else
     [[ $code -ne 0 ]] || fail "setup should report the blocked model step"
-    [[ "$(grep -c '^  blocked' "$1")" == 1 ]] && grep -q '^  blocked Persona model through Claude Code' "$1" || fail "only the model step may be blocked"
+    [[ "$(grep -c '^  blocked' "$1")" == 1 ]] && grep -q '^  blocked Orchestrator model through Claude Code' "$1" || fail "only the model step may be blocked"
     grep -q 'claude auth login' "$1" || fail "no Claude Code login instruction"
   fi
 }
@@ -122,7 +122,7 @@ while read -r id _; do
   [[ -n "$id" ]] || continue
   [[ "$(plugin_config "$id" mindHome)" == "$HOME_DIR" ]] || fail "$id is not configured for $HOME_DIR: $(plugin_config "$id" mindHome)"
 done <<<"$EXPECTED_EXTENSIONS"
-[[ "$(plugin_config mind-execution mindCli)" == "$ROOT/apps/mind-cli/dist/main.js" ]] || fail "mind-execution does not know the built CLI: $(plugin_config mind-execution mindCli)"
+[[ "$(plugin_config mind-execution mindCli)" == "$HOME_DIR/runtime/main.js" ]] || fail "mind-execution does not run the runtime in MIND home: $(plugin_config mind-execution mindCli)"
 [[ "$(plugin_ids)" == "$(echo "$BASE_PLUGINS $(cut -d' ' -f1 <<<"$EXPECTED_EXTENSIONS" | paste -sd' ' -)" | tr ' ' '\n' | sort | paste -sd' ' -)" ]] || fail "setup changed plugins other than the MIND extensions: $(plugin_ids)"
 "${OC[@]}" plugins doctor --json 2>/dev/null | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8"));process.exit(j.ok&&j.pluginErrors.length===0?0:1)' || fail "openclaw plugins doctor reports a plugin error"
 pass "MIND extensions installed, enabled, loaded, tools registered: $(cut -d' ' -f1 <<<"$EXPECTED_EXTENSIONS" | paste -sd' ' -)"
@@ -158,12 +158,44 @@ else
   echo "skip whatsapp dry run: the WhatsApp plugin is not installed on a fresh profile (OpenClaw: Channel is unavailable: whatsapp)"
 fi
 
+# 2g. The runtime in MIND home is a self-contained copy of the CLI: it runs from another directory with no node_modules,
+# and a stub job started from it finishes and records the orchestrator that started it.
+RUNTIME="$HOME_DIR/runtime/main.js"
+[[ -s "$RUNTIME" && -s "$HOME_DIR/runtime/templates/roles/planner.md" && -s "$HOME_DIR/runtime/mind-runtime.json" ]] || fail "the runtime is not installed in $HOME_DIR/runtime"
+mkdir -p "$TMP/jobrepo" && git -C "$TMP/jobrepo" init -q -b main && git -C "$TMP/jobrepo" -c user.name=e2e -c user.email=e2e@example.com commit -q --allow-empty -m init
+JOB_OUT="$(cd "$TMP" && MIND_NOTIFY_FILE="$TMP/notices.jsonl" node "$RUNTIME" job new --repo "$TMP/jobrepo" --title "e2e" --project e2e --runner stub --orchestrator ada --home "$HOME_DIR")"
+JOB_ID="$(sed -n 's/^Created job \([^ ]*\) .*/\1/p' <<<"$JOB_OUT")"
+(cd "$TMP" && MIND_NOTIFY_FILE="$TMP/notices.jsonl" node "$RUNTIME" job run "$JOB_ID" --home "$HOME_DIR") >/dev/null
+[[ "$(node -p 'const j=require(process.argv[1]);j.phase+" "+j.orchestrator' "$HOME_DIR/state/jobs/$JOB_ID/job.json")" == "done ada" ]] || fail "the runtime did not run the job to done as ada"
+grep -q 'is done' "$TMP/notices.jsonl" || fail "the job's done notice was not handed to the notifier"
+pass "the runtime in MIND home ran a job from another directory, and the job recorded its orchestrator"
+
+# 2h. A second orchestrator: its own agent, workspace, tools and allowlist. Removing it undoes exactly that.
+cat > "$TMP/bruce.json" <<JSON
+{ "name": "Bruce", "role": "e2e second orchestrator", "channel": "none" }
+JSON
+set +e
+"${MIND[@]}" orchestrator add --answers "$TMP/bruce.json" --profile "$PROFILE" --home "$HOME_DIR" >"$TMP/add.out" 2>&1
+add=$?
+set -e
+cat "$TMP/add.out"
+if [[ $CLAUDE == 1 ]]; then [[ $add -eq 0 ]] || fail "orchestrator add failed"; else [[ $(grep -c '^  blocked' "$TMP/add.out") == 1 ]] && grep -q 'claude auth login' "$TMP/add.out" || fail "only the model step may be blocked when adding"; fi
+[[ " $(agent_ids) " == *" ada "* && " $(agent_ids) " == *" bruce "* ]] || fail "agents ada and bruce are not both listed: $(agent_ids)"
+for f in AGENTS.md SOUL.md IDENTITY.md; do [[ -s "$HOME_DIR/agents/bruce/$f" ]] || fail "missing bruce's $f"; done
+grep -q 'e2e second orchestrator' "$HOME_DIR/agents/bruce/AGENTS.md" || fail "bruce's role is not in its instructions"
+[[ "$("${MIND[@]}" orchestrator list --home "$HOME_DIR" | grep -c '^[a-z]')" == 2 ]] || fail "orchestrator list does not show two orchestrators"
+node -e 'const c=require(process.argv[1]);process.exit(c.orchestrators.map((o)=>o.id).join()==="ada,bruce"?0:1)' "$HOME_DIR/mind.config.json" || fail "mind.config.json does not list ada and bruce"
+"${MIND[@]}" orchestrator remove bruce --profile "$PROFILE" --home "$HOME_DIR" >"$TMP/remove.out" 2>&1 || { cat "$TMP/remove.out"; fail "orchestrator remove failed"; }
+[[ "$(agent_ids)" == *ada* && " $(agent_ids) " != *" bruce "* ]] || fail "remove did not take bruce's agent and only bruce's: $(agent_ids)"
+[[ -s "$HOME_DIR/agents/bruce/SOUL.md" ]] || fail "remove lost bruce's workspace"
+pass "a second orchestrator was added with its own agent and workspace, and removed without touching ada"
+
 # 2f. The watcher as a launchd agent is written under a temp HOME and never loaded.
 HOME="$TMP/fake-home" "${MIND[@]}" watch --install-service --home "$HOME_DIR" >"$TMP/service.out" 2>&1 || { cat "$TMP/service.out"; fail "watch --install-service failed"; }
 PLIST="$TMP/fake-home/Library/LaunchAgents/ai.mind.watcher.plist"
-[[ -s "$PLIST" ]] && grep -q "<string>$HOME_DIR</string>" "$PLIST" && grep -q "<string>$ROOT/apps/mind-cli/dist/main.js</string>" "$PLIST" || fail "the plist does not run this checkout's CLI against $HOME_DIR"
+[[ -s "$PLIST" ]] && grep -q "<string>$HOME_DIR</string>" "$PLIST" && grep -q "<string>$HOME_DIR/runtime/main.js</string>" "$PLIST" || fail "the plist does not run the runtime in MIND home against $HOME_DIR"
 grep -q "launchctl bootstrap gui/$(id -u) $PLIST" "$TMP/service.out" || fail "no launchctl bootstrap instruction"
-pass "the watcher's launchd agent was written to $PLIST and not loaded"
+pass "the watcher's launchd agent runs the runtime in MIND home; it was written to $PLIST and not loaded"
 
 # 2c. With a Claude Code login the persona can run a real turn, so the tools are exercised end to end. In one turn it
 # calls mind_status (the answer carries the MIND version setup wrote), then mind_learn and mind_lessons (the lesson must
@@ -211,7 +243,7 @@ set -e
 cat "$TMP/doctor.out"
 [[ $doc -ne 0 ]] || fail "doctor should fail while the Gateway is stopped"
 expected="FAIL  Gateway"
-[[ $CLAUDE == 1 ]] || expected="$(printf 'FAIL  Gateway\nFAIL  Persona model through Claude Code')"
+[[ $CLAUDE == 1 ]] || expected="$(printf 'FAIL  Gateway\nFAIL  Orchestrator model through Claude Code')"
 [[ "$(grep '^FAIL' "$TMP/doctor.out")" == "$expected" ]] || fail "doctor failed on something unexpected"
 grep -q "openclaw --profile $PROFILE gateway start" "$TMP/doctor.out" || fail "doctor gave no Gateway fix"
 grep -q '^ok    MIND extensions in OpenClaw' "$TMP/doctor.out" || fail "doctor does not report the extensions as healthy"

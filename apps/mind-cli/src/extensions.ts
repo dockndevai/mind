@@ -2,7 +2,8 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import type { SetupAnswers } from '@openclaw-mind/contracts';
-import { extensionsDir, mindCliFile } from './paths.js';
+import { extensionsDir } from './paths.js';
+import { runtimeCliFile } from './runtime.js';
 
 /** One MIND extension that setup installs into OpenClaw (ADR-0003). */
 export interface MindExtension {
@@ -21,8 +22,8 @@ export const MIND_EXTENSIONS: readonly MindExtension[] = [
   { name: 'mind-agents', path: join(extensionsDir, 'mind-agents'), configFor: (answers) => ({ mindHome: answers.mindHome }) },
   { name: 'mind-projects', path: join(extensionsDir, 'mind-projects'), configFor: (answers) => ({ mindHome: answers.mindHome }) },
   { name: 'mind-observability', path: join(extensionsDir, 'mind-observability'), configFor: (answers) => ({ mindHome: answers.mindHome }) },
-  // Jobs run in a detached `mind job run`, so this one also needs to know where the CLI is.
-  { name: 'mind-execution', path: join(extensionsDir, 'mind-execution'), configFor: (answers) => ({ mindHome: answers.mindHome, mindCli: mindCliFile }) },
+  // Jobs run in a detached `mind job run`, so this one also needs to know where the CLI is: the copy setup installs in MIND home.
+  { name: 'mind-execution', path: join(extensionsDir, 'mind-execution'), configFor: (answers) => ({ mindHome: answers.mindHome, mindCli: runtimeCliFile(answers.mindHome) }) },
 ];
 
 const packageSchema = z.object({ version: z.string() });

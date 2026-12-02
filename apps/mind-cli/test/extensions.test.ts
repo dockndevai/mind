@@ -51,7 +51,8 @@ describe('the extension registry', () => {
     expect(configs['mind-agents']).toEqual({ mindHome: '/h/mind-home' });
     expect(configs['mind-projects']).toEqual({ mindHome: '/h/mind-home' });
     expect(configs['mind-observability']).toEqual({ mindHome: '/h/mind-home' });
-    expect(configs['mind-execution']).toEqual({ mindHome: '/h/mind-home', mindCli: expect.stringMatching(/apps\/mind-cli\/dist\/main\.js$/) });
+    // The CLI the extensions spawn is the copy setup installs in MIND home, never the checkout.
+    expect(configs['mind-execution']).toEqual({ mindHome: '/h/mind-home', mindCli: '/h/mind-home/runtime/main.js' });
   });
 
   it.each(MIND_EXTENSIONS.map((e) => [e.name, e] as const))('%s points at a package whose manifest matches the registry', async (_name, ext) => {
@@ -93,7 +94,10 @@ describe('the persona workspace template', () => {
     expect([...replies].sort()).toEqual(['answer <job-id>', 'approve <approval-id>', 'approve <job-id>', 'cancel <job-id>', 'deny <approval-id>']);
     for (const form of replies) expect(template, `AGENTS.md does not say what to do with "${form}"`).toContain(`"${form}`);
     expect(template).toContain('`mind_approval_answer`');
-    expect(template).toMatch(/notices, not requests/);
+    // The orchestrator acts on a notice: it is told in this session, in its own voice, and settles what it can.
+    expect(template).toContain('[MIND notice');
+    for (const tool of ['mind_job_new', 'mind_job_status', 'mind_job_answer', 'mind_job_cancel']) expect(template).toContain(`\`${tool}\``);
+    for (const kind of ['plan held', 'policy approval', 'stall', 'agent that died', 'job that ended']) expect(template.toLowerCase(), kind).toContain(kind);
   });
 });
 

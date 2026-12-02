@@ -46,7 +46,10 @@ describe('setup', () => {
     expect(h.fake.models.has('main')).toBe(false);
 
     const config = JSON.parse(await readFile(join(h.home, 'mind.config.json'), 'utf8'));
-    expect(config.applied).toEqual(['mind-home', 'persona-workspace', 'openclaw-agent', 'mind-extensions', 'persona-tools', 'persona-model', 'exec-allowlist', 'mind-config']);
+    expect(config.applied).toEqual(['mind-home', 'mind-runtime', 'mind-extensions', 'mind-config']);
+    expect(config.orchestrators).toHaveLength(1);
+    expect(config.orchestrators[0].applied).toEqual(['persona-workspace', 'openclaw-agent', 'persona-tools', 'persona-model', 'exec-allowlist']);
+    expect(config.answers.persona).toBeUndefined();
   });
 
   it('takes the persona allowlist from the policy service, nothing more and nothing less', async () => {
@@ -138,6 +141,7 @@ describe('setup', () => {
 describe('telegram', () => {
   it('reports it needs a token, finishes the other steps, and exits non-zero', async () => {
     const h = await makeHarness();
+    h.fake.owners.set('telegram', 'owner-id');
     const code = await runSetup(setup(await writeAnswers(h.home, { channel: 'telegram' })), h.deps);
 
     expect(code).toBe(1);
@@ -149,6 +153,7 @@ describe('telegram', () => {
   it('hands the token from the environment to OpenClaw and never stores or prints it', async () => {
     const token = '987654:ENV-TOKEN-VALUE';
     const h = await makeHarness({ env: { MIND_TELEGRAM_TOKEN: token } });
+    h.fake.owners.set('telegram', 'owner-id');
     const code = await runSetup(setup(await writeAnswers(h.home, { channel: 'telegram' })), h.deps);
 
     expect(code).toBe(0);
@@ -179,7 +184,7 @@ describe('plan', () => {
 
   it('orders the steps and includes Telegram only when asked for', () => {
     expect(ids(buildPlan(machine, { kind: 'absent' }, parse()))).toEqual([
-      'mind-home', 'persona-workspace', 'openclaw-agent', 'mind-extensions', 'persona-tools', 'persona-model', 'exec-allowlist', 'mind-config',
+      'mind-home', 'mind-runtime', 'persona-workspace', 'openclaw-agent', 'mind-extensions', 'persona-tools', 'persona-model', 'exec-allowlist', 'notify-target', 'mind-config',
     ]);
     expect(ids(buildPlan(machine, { kind: 'absent' }, parse({ channel: 'telegram' })))).toContain('telegram-channel');
   });
@@ -190,13 +195,14 @@ describe('plan', () => {
     expect(ids(buildPlan(machine, { kind: 'absent' }, fromFile))).toEqual(ids(buildPlan(machine, { kind: 'absent' }, fromPrompts)));
   });
 
-  it('blocks on a missing or old OpenClaw, an unsupported Node, and a home owned by another persona', () => {
+  it('blocks on a missing or old OpenClaw, an unsupported Node, and a config it cannot read', () => {
     const blocked = (m: object, h: object = { kind: 'absent' }) => buildPlan({ ...machine, ...m } as never, h as never, parse());
     expect(blocked({ openclaw: { kind: 'missing' } }).kind).toBe('blocked');
     expect(blocked({ openclaw: { kind: 'too-old', version: '2026.1.1', minimum: '2026.11.13' } }).kind).toBe('blocked');
     expect(blocked({ node: { kind: 'unsupported', version: 'v22.0.0' } }).kind).toBe('blocked');
-    expect(blocked({}, { kind: 'configured', personaId: 'someone-else' }).kind).toBe('blocked');
-    expect(blocked({}, { kind: 'configured', personaId: 'jarvis' }).kind).toBe('ready');
+    expect(blocked({}, { kind: 'unreadable-config', reason: 'x' }).kind).toBe('blocked');
+    expect(blocked({}, { kind: 'configured', orchestratorIds: ['someone-else'] }).kind).toBe('ready');
+    expect(blocked({}, { kind: 'configured', orchestratorIds: ['jarvis'] }).kind).toBe('ready');
   });
 });
 
@@ -237,7 +243,7 @@ describe('doctor', () => {
     h.out.length = 0;
     expect(await runDoctor({ home: h.home, profile: undefined }, h.deps)).toBe(1);
     const failures = h.out.filter((l) => l.startsWith('FAIL'));
-    expect(failures).toEqual(['FAIL  Command allowlist for the persona']);
+    expect(failures).toEqual(['FAIL  Command allowlist for the orchestrator']);
     expect(h.out.join('\n')).toContain('mind setup');
   });
 
@@ -259,6 +265,7 @@ describe('doctor', () => {
 describe('uninstall', () => {
   it('removes the agent and its allowlist, keeps MIND home and the workspace, and leaves other agents', async () => {
     const h = await makeHarness({ env: { MIND_TELEGRAM_TOKEN: '1:t' } });
+    h.fake.owners.set('telegram', 'owner-id');
     await runSetup(setup(await writeAnswers(h.home, { channel: 'telegram' })), h.deps);
     h.fake.allow.set('main', new Set(['/usr/bin/uname']));
 
@@ -271,7 +278,9 @@ describe('uninstall', () => {
     expect(h.fake.telegramAccounts.size).toBe(0);
     expect(await exists(join(h.home, 'agents', 'jarvis', 'SOUL.md'))).toBe(true);
     expect(await exists(join(h.home, 'agents', 'jarvis.mind-keep'))).toBe(false);
-    expect(JSON.parse(await readFile(join(h.home, 'mind.config.json'), 'utf8')).applied).toEqual(['mind-home', 'persona-workspace', 'mind-config']);
+    expect(JSON.parse(await readFile(join(h.home, 'mind.config.json'), 'utf8')).applied).toEqual(['mind-home', 'mind-config']);
+    expect(JSON.parse(await readFile(join(h.home, 'mind.config.json'), 'utf8')).orchestrators[0].applied).toEqual(['persona-workspace']);
+    expect(await exists(join(h.home, 'runtime'))).toBe(false);
 
     h.fake.mutations.length = 0;
     expect(await runUninstall({ home: h.home, profile: undefined, purge: false }, h.deps)).toBe(0);
@@ -291,21 +300,24 @@ describe('templates', () => {
     for (const f of await readdir(templatesDir)) {
       const text = await readFile(join(templatesDir, f), 'utf8');
       expect(text, f).not.toMatch(/banner|jarvis|vision|friday/i);
-      expect(() => renderTemplate(text, { id: 'x' as never, name: 'X', role: 'y' })).not.toThrow();
+      expect(() => renderTemplate(text, { id: 'x', name: 'X', role: 'y' })).not.toThrow();
     }
   });
 
   it('rejects an unknown placeholder', () => {
-    expect(() => renderTemplate('hi {{persona.mood}}', { id: 'x' as never, name: 'X', role: 'y' })).toThrow(/placeholder/);
+    expect(() => renderTemplate('hi {{orchestrator.mood}}', { id: 'x', name: 'X', role: 'y' })).toThrow(/placeholder/);
   });
 });
 
 describe('protected folder warning', () => {
-  it('warns only when the checkout is under Documents, Desktop or Downloads', async () => {
+  it('warns only for a project repository under Documents, Desktop or Downloads, and says the jobs need Full Disk Access for node', async () => {
     const { protectedFolderWarning } = await import('../src/commands/doctor.js');
-    expect(protectedFolderWarning('/Users/a/Documents/projects/mind', '/Users/a')[0]).toContain('~/Documents');
-    expect(protectedFolderWarning('/Users/a/Desktop/mind', '/Users/a')).toHaveLength(3);
-    expect(protectedFolderWarning('/Users/a/code/mind', '/Users/a')).toEqual([]);
-    expect(protectedFolderWarning('/Users/a/DocumentsArchive/mind', '/Users/a')).toEqual([]);
+    const documents = protectedFolderWarning(['/Users/a/Documents/projects/app'], '/Users/a');
+    expect(documents[0]).toContain('~/Documents');
+    expect(documents.join('\n')).toMatch(/Full Disk Access[\s\S]*openclaw gateway restart/);
+    expect(protectedFolderWarning(['/Users/a/Desktop/app', '/Users/a/Downloads/x'], '/Users/a')[0]).toContain('~/Desktop, ~/Downloads');
+    expect(protectedFolderWarning(['/Users/a/code/app'], '/Users/a')).toEqual([]);
+    expect(protectedFolderWarning(['/Users/a/DocumentsArchive/app'], '/Users/a')).toEqual([]);
+    expect(protectedFolderWarning([], '/Users/a')).toEqual([]);
   });
 });

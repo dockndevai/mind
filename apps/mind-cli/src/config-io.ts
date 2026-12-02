@@ -1,7 +1,7 @@
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { CONFIG_FILE_NAME, mindConfigSchema, STEP_IDS, type MindConfig, type MindHomeProbe, type StepId } from '@openclaw-mind/contracts';
-import type { StepContext } from './step.js';
+import { CONFIG_FILE_NAME, homeOf, mindConfigSchema, STEP_IDS, type MindConfig, type MindHomeProbe, type StepId } from '@openclaw-mind/contracts';
+import type { OrchestratorState, StepContext } from './step.js';
 
 export const configPath = (mindHome: string): string => join(mindHome, CONFIG_FILE_NAME);
 
@@ -28,14 +28,50 @@ const inStepOrder = (ids: Iterable<StepId>): StepId[] => {
   return STEP_IDS.filter((id) => set.has(id));
 };
 
+/** An empty string marks a record that undo has put back, so it is dropped. */
+const liveRecords = (...sources: Array<Record<string, string> | undefined>): Record<string, string> =>
+  Object.fromEntries(Object.entries(Object.assign({}, ...sources.map((s) => s ?? {}))).filter(([, v]) => v !== '')) as Record<string, string>;
+
+/** The state each orchestrator's steps share with the config: the one the context holds, or a fresh one. */
+export function orchestratorState(ctx: StepContext, id: string): OrchestratorState {
+  let state = ctx.orchestrators.get(id);
+  if (state === undefined) {
+    state = { applied: new Set(), restore: {} };
+    ctx.orchestrators.set(id, state);
+  }
+  return state;
+}
+
 /** The config this run would leave on disk. Applied steps already on disk are never forgotten. */
-export function expectedConfig(ctx: StepContext, existing: MindConfig | null, also: StepId[] = []): MindConfig {
+export function expectedConfig(ctx: StepContext, existing: MindConfig | null): MindConfig {
   return {
     mindVersion: ctx.mindVersion,
-    answers: ctx.answers,
-    applied: inStepOrder([...(existing?.applied ?? []), ...ctx.applied, ...also]),
-    // An empty string marks a record that undo has put back.
-    restore: Object.fromEntries(Object.entries({ ...(existing?.restore ?? {}), ...ctx.restore }).filter(([, v]) => v !== '')),
+    answers: homeOf(ctx.answers),
+    orchestrators: ctx.answers.orchestrators.map((o) => {
+      const before = existing?.orchestrators.find((e) => e.id === o.id);
+      const state = orchestratorState(ctx, o.id);
+      return { ...o, applied: inStepOrder([...(before?.applied ?? []), ...state.applied]), restore: liveRecords(before?.restore, state.restore) };
+    }),
+    applied: inStepOrder([...(existing?.applied ?? []), ...ctx.applied]),
+    restore: liveRecords(existing?.restore, ctx.restore),
+  };
+}
+
+/**
+ * The config for what is left after an undo: the records the context holds now, without the orchestrator `without`
+ * when it is gone for good. Written after each step is undone, so an interrupted undo resumes where it stopped.
+ */
+export function remainingConfig(ctx: StepContext, config: MindConfig, without?: string): MindConfig {
+  return {
+    ...config,
+    orchestrators: config.orchestrators
+      .filter((o) => o.id !== without)
+      .map((o) => {
+        const state = orchestratorState(ctx, o.id);
+        return { ...o, applied: inStepOrder(state.applied), restore: liveRecords(state.restore) };
+      }),
+    applied: inStepOrder(ctx.applied),
+    restore: liveRecords(ctx.restore),
   };
 }
 
@@ -65,7 +101,7 @@ async function isDirectory(path: string): Promise<boolean> {
 
 export async function probeMindHome(mindHome: string): Promise<MindHomeProbe> {
   const read = await readConfig(mindHome);
-  if (read.kind === 'ok') return { kind: 'configured', personaId: read.config.answers.persona.id };
+  if (read.kind === 'ok') return { kind: 'configured', orchestratorIds: read.config.orchestrators.map((o) => o.id) };
   if (read.kind === 'invalid') return { kind: 'unreadable-config', reason: read.reason };
   return (await isDirectory(mindHome)) ? { kind: 'unconfigured' } : { kind: 'absent' };
 }

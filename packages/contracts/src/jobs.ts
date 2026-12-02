@@ -191,6 +191,8 @@ export const jobSchema = z.object({
   project: nonEmpty,
   title: nonEmpty,
   issue: nonEmpty.optional(),
+  /** The orchestrator that started the job. Its notices are delivered through it. Unset for a job started from the command line. */
+  orchestrator: nonEmpty.optional(),
   tags: z.array(nonEmpty),
   phase: z.enum(PHASES),
   /** Plan reviews completed so far. */

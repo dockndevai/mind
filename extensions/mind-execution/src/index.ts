@@ -1,6 +1,7 @@
 import { JOB_TYPES } from '@openclaw-mind/contracts';
 import { defaultRunners, openHarness } from '@openclaw-mind/harness';
 import { defineToolPlugin } from 'openclaw/plugin-sdk/tool-plugin';
+import { jsonResult } from 'openclaw/plugin-sdk/tool-results';
 import { Type } from 'typebox';
 import { detachedRunner } from './runner.js';
 import { approvalAnswer, jobAnswer, jobCancel, jobNew, jobStatus, type Execution } from './tools.js';
@@ -10,6 +11,17 @@ const open = (config: { mindHome: string; mindCli: string }): Execution => ({
   harness: openHarness({ home: config.mindHome, runners: defaultRunners() }),
   runner: detachedRunner({ mindCli: config.mindCli, home: config.mindHome }),
 });
+
+const newJobParameters = Type.Object({
+  repo: Type.String({ minLength: 1, maxLength: 1024, description: 'Absolute path of a local git repository.' }),
+  title: Type.String({ minLength: 1, maxLength: 200, description: 'What the job should achieve, in one sentence.' }),
+  type: Type.Optional(Type.Union(JOB_TYPES.map((t) => Type.Literal(t)), { description: 'feature (default), review or cleanup.' })),
+  tags: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 32 }), { maxItems: 10, description: 'Tags such as ui or e2e, which add phases.' })),
+  planFirst: Type.Optional(Type.Boolean({ description: 'Hold after the plan until the user approves it.' })),
+});
+
+const NEW_JOB_DESCRIPTION =
+  "Start a MIND job: agents plan, build, test and review a change in a local git repository, in the background. Use it when the user asks you to build or fix something in a repo. The repo must be the absolute path of an existing local git repository. Returns the job id at once, and the job is recorded as yours, so MIND tells you when it needs the user, stalls or ends. With planFirst the job holds after planning for the user's approval.";
 
 const jobIdParam = (description: string) => Type.String({ minLength: 1, maxLength: 128, description });
 
@@ -21,26 +33,26 @@ const jobIdParam = (description: string) => Type.String({ minLength: 1, maxLengt
 export default defineToolPlugin({
   id: 'mind-execution',
   name: 'MIND execution',
-  description: 'Lets the persona start, follow, answer and cancel MIND jobs, and answer the approval requests policy files for the user.',
+  description: 'Lets an orchestrator start, follow, answer and cancel MIND jobs, and answer the approval requests policy files for the user.',
   configSchema: Type.Object({
     mindHome: Type.String({ minLength: 1, description: 'Absolute path of the MIND home directory.' }),
-    mindCli: Type.String({ minLength: 1, description: 'Absolute path of the built mind CLI (apps/mind-cli/dist/main.js), which runs jobs in the background.' }),
+    mindCli: Type.String({ minLength: 1, description: 'Absolute path of the mind CLI that runs jobs in the background: the self-contained copy setup installs in MIND home (<mindHome>/runtime/main.js).' }),
   }),
   tools: (tool) => [
     tool({
       name: 'mind_job_new',
       label: 'Start a job',
-      description:
-        'Start a MIND job: agents plan, build, test and review a change in a local git repository, in the background. Use it when the user asks you to build or fix something in a repo. The repo must be the absolute path of an existing local git repository. Returns the job id at once. With planFirst the job holds after planning for the user\'s approval.',
-      parameters: Type.Object({
-        repo: Type.String({ minLength: 1, maxLength: 1024, description: 'Absolute path of a local git repository.' }),
-        title: Type.String({ minLength: 1, maxLength: 200, description: 'What the job should achieve, in one sentence.' }),
-        type: Type.Optional(Type.Union(JOB_TYPES.map((t) => Type.Literal(t)), { description: 'feature (default), review or cleanup.' })),
-        tags: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 32 }), { maxItems: 10, description: 'Tags such as ui or e2e, which add phases.' })),
-        planFirst: Type.Optional(Type.Boolean({ description: 'Hold after the plan until the user approves it.' })),
-      }),
+      description: NEW_JOB_DESCRIPTION,
+      parameters: newJobParameters,
       workspaceAccess: false,
-      execute: (params, config) => jobNew(open(config), params),
+      // A factory, not a plain execute, because only the tool context knows which agent is calling.
+      factory: ({ config, toolContext }) => ({
+        name: 'mind_job_new',
+        label: 'Start a job',
+        description: NEW_JOB_DESCRIPTION,
+        parameters: newJobParameters,
+        execute: async (_toolCallId, params) => jsonResult(await jobNew(open(config), params, toolContext.agentId)),
+      }),
     }),
     tool({
       name: 'mind_job_status',
@@ -54,7 +66,7 @@ export default defineToolPlugin({
       name: 'mind_job_answer',
       label: 'Answer a job',
       description:
-        'Give a parked job the user\'s answer: an approval word such as yes, go or lgtm, or feedback in their own words. Only relay what the user said. Never answer on the user\'s behalf. The job then continues in the background.',
+        'Answer a parked job: an approval word such as yes, go or lgtm, or feedback in plain words. Answer for the user only when what they have already told you settles the question; otherwise ask them and relay their reply. Never invent a preference. The job then continues in the background.',
       parameters: Type.Object({
         id: jobIdParam('The id of the job that is waiting for the user.'),
         text: Type.String({ minLength: 1, maxLength: 5000, description: 'The user\'s answer.' }),
@@ -74,7 +86,7 @@ export default defineToolPlugin({
       name: 'mind_approval_answer',
       label: 'Answer an approval request',
       description:
-        'Record the user\'s yes or no to a request that MIND\'s policy filed for them: something an agent wanted to do that needs their approval. Use it only when the user has just answered a request they were told about, with approve or deny and the request id from the message. It only works on a request that exists and is still waiting. Never approve a request on your own, never approve one you or an agent you manage made unless the user said so, and never guess an id.',
+        'Record a yes or no to a request that MIND\'s policy filed for the user: something an agent wanted to do that needs their approval. Use it when the user has just answered, with approve or deny and the request id from the message, or when the user has already said in this conversation that exactly this kind of action is fine. It only works on a request that exists and is still waiting. Never approve on your own judgment anything that pushes, deletes, installs, spends money or reaches outside the job\'s repository, never approve one you or an agent you manage made unless the user said so, and never guess an id.',
       parameters: Type.Object({
         id: Type.String({ pattern: '^ap_[0-9a-f]{8}$', description: 'The request id from the message the user was sent, such as ap_1a2b3c4d.' }),
         answer: Type.Union([Type.Literal('approve'), Type.Literal('deny')], { description: 'What the user answered.' }),

@@ -59,6 +59,8 @@ export interface NewJob {
   planFirst?: boolean;
   runner?: RunnerId;
   issue?: string;
+  /** The orchestrator that started the job, so its notices go through that orchestrator. */
+  orchestrator?: string;
   /** A branch, tag or commit in the repository. Defaults to HEAD. */
   baseRef?: string;
 }
@@ -179,6 +181,7 @@ export function openHarness(deps: HarnessDeps) {
       project,
       title: input.title.trim(),
       ...(input.issue === undefined ? {} : { issue: input.issue }),
+      ...(input.orchestrator === undefined ? {} : { orchestrator: input.orchestrator }),
       tags: input.tags ?? [],
       phase: 'intake',
       planRounds: 0,

@@ -1,16 +1,19 @@
-import { notifyMode } from '@openclaw-mind/contracts';
+import { answersOf, NOTIFY_CHANNELS, notifyMode, type Orchestrator } from '@openclaw-mind/contracts';
+import { openJobs } from '@openclaw-mind/harness';
 import { createFakeNotifier, type Notifier } from '@openclaw-mind/notify';
 import { readConfig } from '../config-io.js';
-import type { OpenClaw } from '../openclaw/port.js';
 import type { ExecResult } from '../exec.js';
-import { createOpenClawNotifier } from './openclaw.js';
+import type { OpenClaw } from '../openclaw/port.js';
+import { whatsappAccount } from '../steps/whatsapp-channel.js';
+import { createOpenClawNotifier, type OpenClawNotifier } from './openclaw.js';
+import { chooseRoute, createOrchestratorNotifier, type Route } from './orchestrator.js';
 
 /** Where a notifier gets its facts from. `makeOpenClaw` is how tests keep OpenClaw out of it. */
 export interface NotifyDeps {
   env: NodeJS.ProcessEnv;
   makeOpenClaw(profile: string | undefined): OpenClaw;
   /** Runs `openclaw`. Tests give their own so no real message can go out. */
-  exec?: (file: string, args: string[]) => Promise<ExecResult>;
+  exec?: (file: string, args: string[], timeoutMs?: number) => Promise<ExecResult>;
 }
 
 /**
@@ -21,8 +24,9 @@ export const NOTIFY_FILE_ENV = 'MIND_NOTIFY_FILE';
 /** `1` makes every OpenClaw send a `--dry-run`: the payload is printed and nothing is delivered. */
 export const NOTIFY_DRY_RUN_ENV = 'MIND_NOTIFY_DRY_RUN';
 
-/** The account MIND sends from: the linked WhatsApp account, or the Telegram account setup named after the persona. */
-export const accountFor = (channel: string, personaId: string): string | undefined => (channel === 'whatsapp' ? 'default' : channel === 'telegram' ? personaId : undefined);
+/** The channel account an orchestrator's notices go out on: the linked WhatsApp account, or the Telegram account setup named after it. */
+export const noticeAccount = (o: Pick<Orchestrator, 'id' | 'channel' | 'account'>): string | undefined =>
+  o.channel === 'whatsapp' ? whatsappAccount(o) : o.channel === 'telegram' ? o.id : undefined;
 
 export interface NotifyOverride {
   /** Send on this channel whatever the home's config says. For trying a channel before setup. */
@@ -32,27 +36,49 @@ export interface NotifyOverride {
   dryRun?: boolean | undefined;
 }
 
+const hasChat = (o: Orchestrator): boolean => (NOTIFY_CHANNELS as readonly string[]).includes(o.channel);
+
 /**
- * The notifier this MIND home is set up for, or undefined when it is not to message the user: no config yet,
- * `notify` is `none`, or the channel is `none`. `override` replaces the config for `mind notify test`.
+ * The notifier this MIND home is set up for, or undefined when it is not to message the user: no config yet, `notify`
+ * is `none`, or no orchestrator has a chat channel. `override` replaces the config for `mind notify test`.
+ * In `orchestrator` mode a notice goes out through the orchestrator that started the job, and falls back to a plain
+ * send if its turn fails. `direct` sends the plain text.
  */
 export async function resolveNotifier(home: string, deps: NotifyDeps, override: NotifyOverride = {}): Promise<Notifier | undefined> {
   const file = deps.env[NOTIFY_FILE_ENV];
   if (file !== undefined && file !== '') return createFakeNotifier({ file });
   const dryRun = override.dryRun === true || deps.env[NOTIFY_DRY_RUN_ENV] === '1';
-  let channel = override.channel;
-  let account = override.account;
-  let profile = override.profile;
-  if (channel === undefined) {
-    const read = await readConfig(home);
-    if (read.kind !== 'ok') return undefined;
-    const { answers } = read.config;
-    if (notifyMode(answers) === 'none' || answers.channel === 'none') return undefined;
-    channel = answers.channel;
-    account ??= accountFor(answers.channel, answers.persona.id);
-    profile ??= answers.profile;
-  } else account ??= channel === 'whatsapp' ? 'default' : undefined;
-  const chosen = channel;
+  const exec = deps.exec === undefined ? {} : { exec: deps.exec };
+  if (override.channel !== undefined) {
+    const { channel } = override;
+    const account = override.account ?? (channel === 'whatsapp' ? 'default' : undefined);
+    const openclaw = deps.makeOpenClaw(override.profile);
+    return createOpenClawNotifier({ profile: override.profile, channel, account, owner: () => openclaw.chatOwner(channel, account ?? 'default'), dryRun, ...exec });
+  }
+  const read = await readConfig(home);
+  if (read.kind !== 'ok') return undefined;
+  const answers = answersOf(read.config);
+  const mode = notifyMode(answers);
+  const chat = answers.orchestrators.filter(hasChat);
+  if (mode === 'none' || chat.length === 0) return undefined;
+  const profile = override.profile ?? answers.profile;
   const openclaw = deps.makeOpenClaw(profile);
-  return createOpenClawNotifier({ profile, channel: chosen, account, owner: () => openclaw.chatOwner(chosen, account ?? 'default'), dryRun, ...(deps.exec === undefined ? {} : { exec: deps.exec }) });
+  const routes: Route[] = chat.map((o) => ({ orchestrator: o, channel: o.channel, account: noticeAccount(o) }));
+  const address = async (r: Route): Promise<string | undefined> => answers.notifyTarget ?? openclaw.chatOwner(r.channel, r.account ?? 'default');
+  const jobs = openJobs(home);
+  const jobOrchestrator = async (job: string): Promise<string | undefined> => (await jobs.read(job).catch(() => undefined))?.orchestrator;
+  const direct = (r: Route): OpenClawNotifier => createOpenClawNotifier({ profile, channel: r.channel, account: r.account, owner: () => address(r), dryRun, ...exec });
+  if (mode === 'direct') {
+    let last: OpenClawNotifier | undefined;
+    const routed: OpenClawNotifier = {
+      id: 'openclaw',
+      lastOutput: () => last?.lastOutput(),
+      async send(text, about) {
+        last = direct(await chooseRoute(routes, jobOrchestrator, about));
+        await last.send(text, about);
+      },
+    };
+    return routed;
+  }
+  return createOrchestratorNotifier({ profile, routes, jobOrchestrator, address, dryRun, fallback: direct, ...exec });
 }

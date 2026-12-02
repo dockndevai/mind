@@ -1,6 +1,6 @@
 {
   "name": "@openclaw-mind/mind-core",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "MIND core extension for OpenClaw: the mind_status agent tool",
   "type": "module",
   "license": "UNLICENSED",

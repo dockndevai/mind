@@ -1,6 +1,7 @@
 import type { ClaudeCodeProbe } from '@openclaw-mind/contracts';
 import type { MindExtension } from './extensions.js';
 import type { OpenClaw } from './openclaw/port.js';
+import type { BuildRuntime } from './runtime.js';
 
 /** Everything the commands need from the outside world, so tests can substitute it. */
 export interface Deps {
@@ -9,8 +10,9 @@ export interface Deps {
   templatesDir: string;
   extensions: readonly MindExtension[];
   mcpPolicyFile: string;
-  /** The MIND checkout and the user's home, for the protected-folder warning. */
-  repoRoot: string;
+  /** Bundles the CLI into the files setup installs as the runtime in MIND home. Tests give a small one. */
+  buildRuntime: BuildRuntime;
+  /** The user's home, for the protected-folder warning. */
   homeDir: string;
   claudeConfigFile: string;
   makeOpenClaw(profile: string | undefined): OpenClaw;
@@ -22,6 +24,8 @@ export interface Deps {
 export interface Prompts {
   /** Raw answers, validated afterwards by `parseSetupAnswers`. Returns null when the user cancels. */
   askAnswers(defaults: { mindHome: string }): Promise<unknown | null>;
+  /** One orchestrator for `mind orchestrator add`, validated afterwards by `parseOrchestratorAnswers`. Returns null when the user cancels. */
+  askOrchestrator(): Promise<unknown | null>;
   /** Hidden input. Returns null when the user cancels. */
   askToken(): Promise<string | null>;
   confirm(question: string): Promise<boolean>;

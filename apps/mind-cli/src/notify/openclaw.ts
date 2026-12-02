@@ -11,7 +11,7 @@ export interface OpenClawNotifierOptions {
   owner: () => Promise<string | undefined>;
   /** Ask OpenClaw to print the payload and send nothing. */
   dryRun?: boolean;
-  exec?: (file: string, args: string[]) => Promise<ExecResult>;
+  exec?: (file: string, args: string[], timeoutMs?: number) => Promise<ExecResult>;
 }
 
 /** WhatsApp wants E.164. The allowlist may hold the number with or without the plus, or as a `whatsapp:` address. */

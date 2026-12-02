@@ -1,8 +1,8 @@
 {
   "id": "mind-execution",
   "name": "MIND execution",
-  "description": "Lets the persona start, follow, answer and cancel MIND jobs, and answer the approval requests policy files for the user.",
-  "version": "0.2.0",
+  "description": "Lets an orchestrator start, follow, answer and cancel MIND jobs, and answer the approval requests policy files for the user.",
+  "version": "0.3.0",
   "configSchema": {
     "type": "object",
     "required": [
@@ -18,7 +18,7 @@
       "mindCli": {
         "type": "string",
         "minLength": 1,
-        "description": "Absolute path of the built mind CLI (apps/mind-cli/dist/main.js), which runs jobs in the background."
+        "description": "Absolute path of the mind CLI that runs jobs in the background: the self-contained copy setup installs in MIND home (<mindHome>/runtime/main.js)."
       }
     }
   },

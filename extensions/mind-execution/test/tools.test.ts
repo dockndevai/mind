@@ -40,6 +40,14 @@ describe('mind_job_new', () => {
     expect(started).toEqual([{ id: r.id, log: join(home, 'state', 'jobs', r.id, 'run.log') }]);
   });
 
+  it('records the agent that called the tool as the job\'s orchestrator, and none when there is no caller', async () => {
+    const { ex, repo, harness } = await fixture();
+    const byBruce = await jobNew(ex, { repo, title: 'Triage' }, 'bruce');
+    expect((await harness.jobs.read(byBruce.id)).orchestrator).toBe('bruce');
+    const anonymous = await jobNew(ex, { repo, title: 'No caller' });
+    expect((await harness.jobs.read(anonymous.id)).orchestrator).toBeUndefined();
+  });
+
   it('queues a second job in the same project without starting it', async () => {
     const { ex, repo, started } = await fixture();
     await jobNew(ex, { repo, title: 'First' });

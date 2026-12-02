@@ -15,6 +15,27 @@ const clock = (start = Date.UTC(2026, 11, 2, 9, 0)) => {
 const about = (job: string, at: string) => ({ job, title: `Title of ${job}`, at });
 const parked = (job: string, at = '2026-12-02T09:00:00.000Z'): UserEvent => ({ type: 'parked', kind: 'agent_failed', from: 'build', reason: 'builder exited with code 1', missing: [], ...about(job, at) });
 
+describe('what the notifier is told about a message', () => {
+  const spy = () => {
+    const calls: Array<{ text: string; about: unknown }> = [];
+    return { calls, id: 'spy', send: async (text: string, about?: unknown) => void calls.push({ text, about }) };
+  };
+
+  it('names the job and the kind, so the notice can go through the orchestrator that started the job', async () => {
+    const notifier = spy();
+    const d = createDispatcher({ home: await home(), notifier });
+    await d.notify(parked('j1'));
+    expect(notifier.calls.map((c) => c.about)).toEqual([{ job: 'j1', kind: 'parked' }]);
+  });
+
+  it('names no job for an approval no job asked for', async () => {
+    const notifier = spy();
+    const d = createDispatcher({ home: await home(), notifier });
+    await d.notify({ type: 'approval', id: 'ap_1a2b3c4d', role: 'builder', context: 'The builder wants to run "x".', question: 'Go ahead?', at: '2026-12-02T09:00:00.000Z' });
+    expect(notifier.calls.map((c) => c.about)).toEqual([{ kind: 'approval' }]);
+  });
+});
+
 describe('the dispatcher', () => {
   it('sends an event once, as the formatter wrote it', async () => {
     const notifier = createFakeNotifier();

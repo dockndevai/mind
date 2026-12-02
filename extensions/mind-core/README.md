@@ -4,7 +4,7 @@ The first MIND extension. It adds one agent tool to OpenClaw:
 
 | Tool | What it returns |
 |---|---|
-| `mind_status` | The MIND version, the MIND home path, the persona, and the setup steps applied on this machine, read from `<MIND home>/mind.config.json`. |
+| `mind_status` | The MIND version, the MIND home path, the orchestrators, and the setup steps applied on this machine, read from `<MIND home>/mind.config.json`. |
 
 This package is also the template for new extensions. See [docs/development/extensions.md](../../docs/development/extensions.md).
 

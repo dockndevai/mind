@@ -1,15 +1,19 @@
 import type { AgentPhase, ParkKind } from './jobs.js';
 
-/** What the user hears about, and the shape of each thing. ARCHITECTURE: Talking to the user. */
-export const NOTIFY_MODES = ['chat', 'none'] as const;
+/**
+ * How the user hears about it. ARCHITECTURE: Talking to the user.
+ * `orchestrator`: the starting orchestrator's agent turn is run with delivery, so it tells the user in its voice,
+ * in the session the user chats in. `direct`: the notice is sent as written, with no agent turn. `none`: silent.
+ */
+export const NOTIFY_MODES = ['orchestrator', 'direct', 'none'] as const;
 export type NotifyMode = (typeof NOTIFY_MODES)[number];
 
-/** Channels MIND can message the user on without any help from the persona. */
+/** Channels MIND can message the user on. */
 export const NOTIFY_CHANNELS = ['whatsapp', 'telegram'] as const;
 
-/** `notify` from the setup answers, or its default: chat when the channel is one MIND can message on, else none. */
-export function notifyMode(answers: { channel: string; notify?: NotifyMode | undefined }): NotifyMode {
-  return answers.notify ?? ((NOTIFY_CHANNELS as readonly string[]).includes(answers.channel) ? 'chat' : 'none');
+/** `notify` from the setup answers, or its default: `orchestrator` when an orchestrator has a chat channel MIND can message on, else none. */
+export function notifyMode(answers: { orchestrators: readonly { channel: string }[]; notify?: NotifyMode | undefined }): NotifyMode {
+  return answers.notify ?? (answers.orchestrators.some((o) => (NOTIFY_CHANNELS as readonly string[]).includes(o.channel)) ? 'orchestrator' : 'none');
 }
 
 interface About {
