@@ -1,12 +1,15 @@
 import type { Policy } from '@openclaw-mind/contracts';
 
-/** Where each program lives on the machines MIND installs to. OpenClaw matches the resolved binary path. */
+/**
+ * Where each program lives on the machines MIND installs to, macOS and Linux together: OpenClaw matches the resolved
+ * binary path, and on a merged-usr Linux `/bin/ls` resolves to `/usr/bin/ls`. A path a machine lacks matches nothing there.
+ */
 const PROGRAM_PATHS: Readonly<Record<string, readonly string[]>> = {
-  ls: ['/bin/ls'],
-  cat: ['/bin/cat'],
-  pwd: ['/bin/pwd'],
-  echo: ['/bin/echo'],
-  date: ['/bin/date'],
+  ls: ['/bin/ls', '/usr/bin/ls'],
+  cat: ['/bin/cat', '/usr/bin/cat'],
+  pwd: ['/bin/pwd', '/usr/bin/pwd'],
+  echo: ['/bin/echo', '/usr/bin/echo'],
+  date: ['/bin/date', '/usr/bin/date'],
   head: ['/usr/bin/head'],
   tail: ['/usr/bin/tail'],
   wc: ['/usr/bin/wc'],
@@ -19,11 +22,11 @@ const PROGRAM_PATHS: Readonly<Record<string, readonly string[]>> = {
   uniq: ['/usr/bin/uniq'],
   basename: ['/usr/bin/basename'],
   dirname: ['/usr/bin/dirname'],
-  git: ['/usr/bin/git', '/opt/homebrew/bin/git'],
-  rg: ['/opt/homebrew/bin/rg'],
-  node: ['/opt/homebrew/bin/node'],
-  npm: ['/opt/homebrew/bin/npm'],
-  pnpm: ['/opt/homebrew/bin/pnpm'],
+  git: ['/usr/bin/git', '/opt/homebrew/bin/git', '/usr/local/bin/git'],
+  rg: ['/opt/homebrew/bin/rg', '/usr/bin/rg', '/usr/local/bin/rg'],
+  node: ['/opt/homebrew/bin/node', '/usr/bin/node', '/usr/local/bin/node'],
+  npm: ['/opt/homebrew/bin/npm', '/usr/bin/npm', '/usr/local/bin/npm'],
+  pnpm: ['/opt/homebrew/bin/pnpm', '/usr/bin/pnpm', '/usr/local/bin/pnpm'],
 };
 
 /** A program on the list that policy limits more tightly than a program-level pattern can. */

@@ -55,23 +55,32 @@ export function openProjects(home: string) {
      * changes nothing. A repository belongs to one project, so one registered elsewhere is refused. Keeps every
      * other key the file has.
      */
-    async add(input: { name: string; repo: string; maxActiveJobs?: number; policy?: string }): Promise<{ entry: ProjectEntry; created: boolean; added: boolean }> {
+    async add(input: { name: string; repo?: string; maxActiveJobs?: number; policy?: string; worker?: string }): Promise<{ entry: ProjectEntry; created: boolean; added: boolean }> {
       const name = jobId.safeParse(input.name);
       if (!name.success) throw new Error(`"${input.name}" cannot be a project name: use letters, digits and . _ -, starting with a letter or digit.`);
-      const root = await realRepo(input.repo);
-      const owner = await this.forRepo(root);
-      if (owner !== undefined && owner !== input.name) throw new Error(`${root} already belongs to project ${owner}. A repository belongs to one project.`);
+      // A project bound to a worker keeps the repository's path on the worker's machine. It is not a path here, so it is not checked here (ADR-0019).
+      const remote = input.worker !== undefined;
+      if (remote && input.repo !== undefined && !isAbsolute(input.repo)) throw new Error(`${input.repo} is a path on worker ${input.worker}, so it must be absolute.`);
+      if (!remote && input.repo === undefined) throw new Error('A project needs --repo, the path of a git repository.');
+      const bound = (await read(input.name))?.worker;
+      if (bound !== undefined && !remote) throw new Error(`project ${input.name} is bound to worker ${bound}. Its repositories are on that machine, so add them there.`);
+      const root = input.repo === undefined ? undefined : remote ? input.repo : await realRepo(input.repo);
+      if (root !== undefined && !remote) {
+        const owner = await this.forRepo(root);
+        if (owner !== undefined && owner !== input.name) throw new Error(`${root} already belongs to project ${owner}. A repository belongs to one project.`);
+      }
       const file = p.projectConfig(input.name);
       return withLock(file, async () => {
         const current = await readJsonFile(file, projectConfigSchema.nullable(), null);
         const repos = current?.repos ?? [];
-        const added = !repos.includes(root);
+        const added = root !== undefined && !repos.includes(root);
         const next = projectConfigSchema.parse({
           ...(current ?? {}),
           name: input.name,
           repos: added ? [...repos, root] : repos,
           ...(input.maxActiveJobs === undefined ? {} : { maxActiveJobs: input.maxActiveJobs }),
           ...(input.policy === undefined ? {} : { policy: isAbsolute(input.policy) ? input.policy : resolve(input.policy) }),
+          ...(input.worker === undefined ? {} : { worker: input.worker }),
         });
         await writeJsonAtomic(file, next);
         return { entry: { ...next, name: input.name, dir: dirname(file) }, created: current === null, added };

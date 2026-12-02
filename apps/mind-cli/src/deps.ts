@@ -2,6 +2,7 @@ import type { ClaudeCodeProbe } from '@openclaw-mind/contracts';
 import type { MindExtension } from './extensions.js';
 import type { OpenClaw } from './openclaw/port.js';
 import type { BuildRuntime } from './runtime.js';
+import type { SandboxProbe } from './sandbox.js';
 
 /** Everything the commands need from the outside world, so tests can substitute it. */
 export interface Deps {
@@ -17,6 +18,10 @@ export interface Deps {
   claudeConfigFile: string;
   makeOpenClaw(profile: string | undefined): OpenClaw;
   claudeCode(): Promise<ClaudeCodeProbe>;
+  /** The operating system. Defaults to this process's. Tests set it to exercise the other one. */
+  platform?: NodeJS.Platform;
+  /** Whether Claude Code's sandbox can start here. Only asked on Linux. */
+  sandbox?(): Promise<SandboxProbe>;
   print(line: string): void;
   prompts: Prompts;
 }

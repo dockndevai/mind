@@ -117,7 +117,8 @@ export function openWatcher(opts: {
     const config = (await readHarnessConfig(home)).watcher;
     const { jobs: all } = await harness.jobs.list();
     const { entries } = await openMemory(home).ledger.read();
-    const live = all.filter((j) => isActive(j.phase) && j.phase !== 'intake');
+    // A job on a remote worker is the worker's to watch. Its alerts and its end arrive in the worker's reports (ADR-0019).
+    const live = all.filter((j) => j.worker === undefined && isActive(j.phase) && j.phase !== 'intake');
     const found = detect({ observations: await Promise.all(live.map(observe)), failing: failingRoles(entries), now: at.getTime(), config });
 
     const lost: string[] = [];
@@ -143,12 +144,12 @@ export function openWatcher(opts: {
     await harness.resumeApproved();
 
     const promoted: string[] = [];
-    for (const project of new Set(all.filter((j) => j.phase === 'queued' || j.phase === 'intake').map((j) => j.project))) promoted.push(...(await harness.promote(project)));
+    for (const project of new Set(all.filter((j) => j.worker === undefined && (j.phase === 'queued' || j.phase === 'intake')).map((j) => j.project))) promoted.push(...(await harness.promote(project)));
 
     const launched: string[] = [];
     if (opts.launch !== undefined) {
       for (const job of (await harness.jobs.list()).jobs) {
-        if (!isActive(job.phase) || job.phase === 'intake' || job.agents.some((a) => a.status === 'running') || (await harness.runnerOf(job.id)) !== undefined) continue;
+        if (job.worker !== undefined || !isActive(job.phase) || job.phase === 'intake' || job.agents.some((a) => a.status === 'running') || (await harness.runnerOf(job.id)) !== undefined) continue;
         await opts.launch(job.id);
         launched.push(job.id);
       }

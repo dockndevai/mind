@@ -12,7 +12,8 @@ import { runOrchestrator } from './commands/orchestrator.js';
 import { runProject, runProjects } from './commands/project.js';
 import { installService } from './commands/service.js';
 import { runWatch } from './commands/watch.js';
-import { defaultRunners, openHarness } from '@openclaw-mind/harness';
+import { runWorkerCommand } from './commands/worker.js';
+import { defaultRunners, openHarness, withWorkers } from '@openclaw-mind/harness';
 import { createDispatcher } from '@openclaw-mind/notify';
 import { runLearn, runLessons } from './commands/learn.js';
 import { runLedger } from './commands/ledger.js';
@@ -57,13 +58,17 @@ const USAGE = `Usage:
   mind approve|deny <id> [--home <dir>]
   mind audit [--job <id>] [--since 1d] [--actor a] [--effect allow|ask|deny] [--home <dir>]
   mind policy authorize "<command>" [--role r] [--project p] [--job id] [--actor a] [--cwd dir] [--worktree dir] [--branch b] [--home <dir>]
-  mind project add <name> --repo <path> [--max-active <n>] [--policy <file>] [--home <dir>]
+  mind project add <name> --repo <path> [--max-active <n>] [--policy <file>] [--worker <id>] [--home <dir>]
   mind projects [--home <dir>]
   mind notify test [--dry-run] [--channel whatsapp|telegram] [--account id] [--profile <name>] [--home <dir>]
   mind watch [--once] [--home <dir>]   sweep running jobs for stalls, dead agents and free queue slots, and message you
-  mind watch --install-service [--home <dir>]   write the launchd agent ai.mind.watcher.plist (it does not load it)
+  mind watch --install-service [--home <dir>]   write the user service for the watcher, a launchd agent on macOS or a systemd unit on Linux (it does not start it)
+  mind worker add|list|remove|serve|connect|status ...   run a project's jobs on another machine that connects out   (mind worker for details)
 
 --home defaults to $MIND_HOME, then ~/mind-home. --profile selects an OpenClaw profile.`;
+
+/** The CLI a user service runs: the copy in MIND home when setup made one, else this checkout's build. */
+const serviceCli = (home: string): string => (existsSync(runtimeCliFile(home)) ? runtimeCliFile(home) : mindCliFile);
 
 const deps: Deps = {
   env: process.env,
@@ -136,6 +141,14 @@ async function main(argv: string[]): Promise<number> {
       'dry-run': { type: 'boolean', default: false },
       'install-service': { type: 'boolean', default: false },
       'launch-agents-dir': { type: 'string' },
+      'systemd-user-dir': { type: 'string' },
+      'token-file': { type: 'string' },
+      url: { type: 'string' },
+      bind: { type: 'string' },
+      'tls-cert': { type: 'string' },
+      'tls-key': { type: 'string' },
+      'any-interface': { type: 'boolean', default: false },
+      worker: { type: 'string' },
       'max-active': { type: 'string' },
       policy: { type: 'string' },
       channel: { type: 'string' },
@@ -148,6 +161,7 @@ async function main(argv: string[]): Promise<number> {
     return 0;
   }
   const home = expandHome(values.home ?? process.env['MIND_HOME'] ?? defaultMindHome());
+  const serviceDirs = { ...(values['launch-agents-dir'] === undefined ? {} : { launchAgentsDir: values['launch-agents-dir'] }), ...(values['systemd-user-dir'] === undefined ? {} : { systemdUserDir: values['systemd-user-dir'] }) };
   switch (command) {
     case 'setup':
       return runSetup({ config: values.config, profile: values.profile, yes: values.yes }, deps);
@@ -192,7 +206,7 @@ async function main(argv: string[]): Promise<number> {
       const notifier = await resolveNotifier(home, deps);
       const dispatcher = notifier === undefined ? undefined : createDispatcher({ home, notifier });
       const makeHarness = (h: string) =>
-        openHarness({
+        withWorkers(openHarness({
           home: h,
           runners: defaultRunners(),
           rolesDir,
@@ -204,7 +218,7 @@ async function main(argv: string[]): Promise<number> {
                   if (r.delivery === 'failed') throw new Error(`the message to you failed: ${r.error ?? 'unknown error'}`);
                 },
               }),
-        });
+        }), { home: h });
       return runJob(
         { home, action, args, repo: values.repo, title: values.title, type: values.type, project: values.project, tags: values.tags, planFirst: values['plan-first'], runner: values.runner, issue: values.issue, orchestrator: values.orchestrator, base: values.base, olderThan: values['older-than'], apply: values.apply },
         deps.print,
@@ -215,7 +229,7 @@ async function main(argv: string[]): Promise<number> {
     case 'projects': {
       const [action, ...args] = positionals;
       if (command === 'projects') return runProjects({ home }, deps.print);
-      return runProject({ home, action, args, repo: values.repo, maxActive: values['max-active'], policy: values.policy }, deps.print);
+      return runProject({ home, action, args, repo: values.repo, maxActive: values['max-active'], policy: values.policy, worker: values.worker }, deps.print);
     }
     case 'notify': {
       const [action] = positionals;
@@ -235,13 +249,30 @@ async function main(argv: string[]): Promise<number> {
       return runAudit({ home, job: values.job, since: values.since, actor: values.actor, effect: values.effect }, deps.print);
     case 'watch': {
       if (values['install-service']) {
-        await installService({ home, mindCli: existsSync(runtimeCliFile(home)) ? runtimeCliFile(home) : mindCliFile, ...(values['launch-agents-dir'] === undefined ? {} : { launchAgentsDir: values['launch-agents-dir'] }) }, deps.print);
+        await installService({ home, mindCli: serviceCli(home), ...serviceDirs }, deps.print);
         return 0;
       }
       const stop = new AbortController();
       process.once('SIGINT', () => stop.abort());
       process.once('SIGTERM', () => stop.abort());
       return runWatch({ home, once: values.once, signal: stop.signal, notifier: await resolveNotifier(home, deps), launch: detachedJobRunner(home) }, deps.print);
+    }
+    case 'worker': {
+      const [action, ...args] = positionals;
+      if (values['install-service'] && (action === 'serve' || action === 'connect')) {
+        const extra = action === 'serve' ? [...(values.bind === undefined ? [] : ['--bind', values.bind]), ...(values.port === undefined ? [] : ['--port', values.port]), ...(values['tls-cert'] === undefined ? [] : ['--tls-cert', values['tls-cert']]), ...(values['tls-key'] === undefined ? [] : ['--tls-key', values['tls-key']])] : [];
+        await installService({ home, mindCli: serviceCli(home), name: action === 'serve' ? 'hub' : 'worker', extra, ...serviceDirs }, deps.print);
+        return 0;
+      }
+      const stop = new AbortController();
+      process.once('SIGINT', () => stop.abort());
+      process.once('SIGTERM', () => stop.abort());
+      return runWorkerCommand(
+        { home, action, args, tokenFile: values['token-file'], url: values.url, bind: values.bind, port: values.port, tlsCert: values['tls-cert'], tlsKey: values['tls-key'], anyInterface: values['any-interface'], signal: stop.signal },
+        deps,
+        deps.print,
+        { harness: () => openHarness({ home, runners: defaultRunners(), rolesDir }), launch: detachedJobRunner(home), notifier: () => resolveNotifier(home, deps) },
+      );
     }
     case 'office': {
       const port = values.port === undefined ? DEFAULT_OFFICE_PORT : Number(values.port);

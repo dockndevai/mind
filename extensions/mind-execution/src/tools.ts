@@ -1,7 +1,7 @@
 import { stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { JOB_TYPES, isActive, jobId, type Job } from '@openclaw-mind/contracts';
-import type { Harness } from '@openclaw-mind/harness';
+import { openProjects, type Harness } from '@openclaw-mind/harness';
 import { openPolicy } from '@openclaw-mind/policy';
 import { z } from 'zod';
 import type { JobRunner } from './runner.js';
@@ -18,13 +18,16 @@ const id = jobId.max(128);
 
 export const newInput = z
   .object({
-    repo: text(1024).refine(isAbsolute, 'must be the absolute path of a local git repository'),
+    repo: text(1024).refine(isAbsolute, 'must be the absolute path of a local git repository').optional(),
+    /** A registered project. For one bound to a remote worker the repository is on that machine, so this is how a job names it. */
+    project: jobId.max(64).optional(),
     title: text(200),
     type: z.enum(JOB_TYPES).optional(),
     tags: z.array(text(32)).max(10).optional(),
     planFirst: z.boolean().optional(),
   })
-  .strict();
+  .strict()
+  .refine((v) => v.repo !== undefined || v.project !== undefined, { message: 'give repo, or project for a project that runs on a remote worker', path: ['repo'] });
 export const statusInput = z.object({ id: id.optional() }).strict();
 export const answerInput = z.object({ id, text: text(5000) }).strict();
 export const cancelInput = z.object({ id }).strict();
@@ -54,7 +57,7 @@ function describe(job: Job): string {
     case 'cancelled':
       return 'cancelled';
     default:
-      return `working, in the ${job.phase.replace('_', ' ')} phase`;
+      return `working, in the ${job.phase.replace('_', ' ')} phase${job.worker === undefined ? '' : ` on worker ${job.worker}`}`;
   }
 }
 
@@ -70,29 +73,38 @@ const summary = (job: Job) => ({
 
 /** Runs the job in the background when it is in a phase an agent works in. A parked, queued or finished job is left alone. */
 async function runInBackground(ex: Execution, job: Job): Promise<boolean> {
-  if (!working(job)) return false;
+  // A job on a remote worker is started by the worker. Nothing here runs it.
+  if (!working(job) || job.worker !== undefined) return false;
   await ex.runner.start(job.id, join(ex.harness.jobs.dir(job.id), 'run.log'));
   return true;
 }
 
 /** `orchestrator` is the agent that called the tool, as OpenClaw reports it. The job records it so its notices come back through that agent. */
 export async function jobNew(ex: Execution, input: unknown, orchestrator?: string) {
-  const { repo, title, type, tags, planFirst } = parseInput(newInput, input);
-  const info = await stat(repo).catch(() => undefined);
-  if (info === undefined || !info.isDirectory()) throw new Error(`${repo} is not a directory on this machine. A job needs the path of a local git repository.`);
+  const { repo, project, title, type, tags, planFirst } = parseInput(newInput, input);
+  const entry = project === undefined ? undefined : await openProjects(ex.home).read(project);
+  if (project !== undefined && entry === undefined) throw new Error(`There is no project ${project}. Ask the user which one they mean, or register it with \`mind project add\`.`);
+  const remote = entry?.worker !== undefined;
+  const where = repo ?? entry?.repos[0];
+  if (!remote) {
+    if (where === undefined) throw new Error(`Project ${project} has no repository. Give repo, the absolute path of a local git repository.`);
+    const info = await stat(where).catch(() => undefined);
+    if (info === undefined || !info.isDirectory()) throw new Error(`${where} is not a directory on this machine. A job needs the path of a local git repository.`);
+  }
   await ex.runner.ensureAvailable();
   const job = await ex.harness
-    .create({ repo, title, runner: 'claude', ...(orchestrator === undefined ? {} : { orchestrator }), ...(type === undefined ? {} : { type }), ...(tags === undefined ? {} : { tags }), ...(planFirst === undefined ? {} : { planFirst }) })
+    .create({ repo: where ?? '', ...(project === undefined ? {} : { project }), title, runner: 'claude', ...(orchestrator === undefined ? {} : { orchestrator }), ...(type === undefined ? {} : { type }), ...(tags === undefined ? {} : { tags }), ...(planFirst === undefined ? {} : { planFirst }) })
     .catch((e: unknown) => {
-      throw new Error(`Cannot start a job in ${repo}: ${e instanceof Error ? e.message : String(e)}. A job needs a local git repository with at least one commit.`);
+      throw new Error(`Cannot start a job in ${remote ? `project ${project}` : where}: ${e instanceof Error ? e.message : String(e)}${remote ? '' : '. A job needs a local git repository with at least one commit.'}`);
     });
   const started = await runInBackground(ex, job);
-  const where = `${job.type} job ${job.id} for project ${job.project}`;
+  const what = `${job.type} job ${job.id} for project ${job.project}${job.worker === undefined ? '' : ` on worker ${job.worker}`}`;
   return {
     ...summary(job),
-    message: started
-      ? `Started ${where}. It runs in the background${job.planFirst ? ' and holds after the plan for your approval' : ''}. Ask for its status any time.`
-      : `Created ${where}. It is ${describe(job)} and starts when the project has a free slot.`,
+    message:
+      started || job.worker !== undefined
+        ? `Started ${what}. It runs in the background${job.planFirst ? ' and holds after the plan for your approval' : ''}. Ask for its status any time.`
+        : `Created ${what}. It is ${describe(job)} and starts when the project has a free slot.`,
   };
 }
 

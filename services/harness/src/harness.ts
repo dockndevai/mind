@@ -151,7 +151,7 @@ export function openHarness(deps: HarnessDeps) {
   async function promote(project: string): Promise<string[]> {
     return withLock(p.lock(project), async () => {
       const { maxActiveJobs } = await readProjectConfig(home, project);
-      const mine = (await jobs.list()).jobs.filter((j) => j.project === project);
+      const mine = (await jobs.list()).jobs.filter((j) => j.project === project && j.worker === undefined);
       let free = maxActiveJobs - mine.filter((j) => isActive(j.phase) && j.phase !== 'intake').length;
       const waiting = mine.filter((j) => j.phase === 'intake' || j.phase === 'queued').sort((a, b) => a.createdAt.localeCompare(b.createdAt));
       const started: string[] = [];
@@ -634,7 +634,7 @@ export function openHarness(deps: HarnessDeps) {
    */
   async function resumeApproved(): Promise<string[]> {
     const resumed: string[] = [];
-    for (const job of (await jobs.list()).jobs.filter((j) => j.phase === 'need_human' && j.park?.kind === 'awaiting_approval')) {
+    for (const job of (await jobs.list()).jobs.filter((j) => j.worker === undefined && j.phase === 'need_human' && j.park?.kind === 'awaiting_approval')) {
       const approvals = await policy.approvals(job.project);
       for (const waiting of (job.park?.approvals ?? []).filter((a) => a.status === 'pending')) {
         const found = await approvals.get(waiting.id);

@@ -16,6 +16,7 @@ export * from './skill-review.js';
 export * from './store.js';
 export * from './tiers.js';
 export * from './watcher.js';
+export * from './workers/index.js';
 export * from './worktrees.js';
 
 import { createClaudeRunner } from './runners/claude.js';

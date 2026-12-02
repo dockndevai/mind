@@ -1,5 +1,5 @@
 import { answersOf, NOTIFY_CHANNELS, notifyMode, type Orchestrator } from '@openclaw-mind/contracts';
-import { openJobs } from '@openclaw-mind/harness';
+import { openJobs, readLink } from '@openclaw-mind/harness';
 import { createFakeNotifier, type Notifier } from '@openclaw-mind/notify';
 import { readConfig } from '../config-io.js';
 import type { ExecResult } from '../exec.js';
@@ -45,6 +45,8 @@ const hasChat = (o: Orchestrator): boolean => (NOTIFY_CHANNELS as readonly strin
  * send if its turn fails. `direct` sends the plain text.
  */
 export async function resolveNotifier(home: string, deps: NotifyDeps, override: NotifyOverride = {}): Promise<Notifier | undefined> {
+  // A worker's coordinator speaks for its jobs (ADR-0019). Telling the user from here too would be a second message.
+  if (override.channel === undefined && (await readLink(home)) !== null) return undefined;
   const file = deps.env[NOTIFY_FILE_ENV];
   if (file !== undefined && file !== '') return createFakeNotifier({ file });
   const dryRun = override.dryRun === true || deps.env[NOTIFY_DRY_RUN_ENV] === '1';

@@ -69,6 +69,11 @@ export const projectConfigSchema = z.object({
   repos: z.array(z.string().min(1)).default([]),
   maxActiveJobs: z.number().int().positive().default(1),
   policy: z.string().min(1).optional(),
+  /**
+   * The remote worker that runs this project's jobs, by id (ADR-0019). `repos` then name paths on that worker's
+   * machine, which the coordinator never reads.
+   */
+  worker: jobId.optional(),
 });
 export type ProjectConfig = z.infer<typeof projectConfigSchema>;
 
