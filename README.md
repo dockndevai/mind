@@ -10,7 +10,7 @@ Milestone M0 is in progress: local install, first persona, Telegram. See the [ro
 
 ## Install
 
-macOS only for now.
+macOS or Linux. On Linux the job sandbox needs `bubblewrap` and `socat` (`sudo apt-get install bubblewrap socat`), and Ubuntu 24.04 also needs an AppArmor profile for `bwrap`; `mind doctor` checks both and says how to fix them.
 
 ```bash
 git clone git@github.com:dockndevai/mind.git
@@ -39,17 +39,43 @@ When an orchestrator has a WhatsApp or Telegram channel, the orchestrator that s
 ```bash
 mind notify test --dry-run   # print what would run, deliver nothing
 mind notify test             # send one test message to yourself
-mind watch --install-service # write ~/Library/LaunchAgents/ai.mind.watcher.plist
+mind watch --install-service # write the watcher's user service: a launchd agent on macOS, a systemd unit on Linux
 ```
 
-Messages from a job come from the process that runs it. Stalls, dead agents and approvals come from the watcher, which `--install-service` sets up to run at login. It only writes the file. To start it, and to stop it:
+Messages from a job come from the process that runs it. Stalls, dead agents and approvals come from the watcher, which `--install-service` sets up to run at login. It only writes the file. To start it, and to stop it, on macOS:
 
 ```bash
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ai.mind.watcher.plist
 launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/ai.mind.watcher.plist
 ```
 
+and on Linux (it writes `~/.config/systemd/user/mind-watcher.service`):
+
+```bash
+systemctl --user daemon-reload && systemctl --user enable --now mind-watcher.service
+systemctl --user disable --now mind-watcher.service
+loginctl enable-linger "$USER"   # once, so it keeps running after you log out
+```
+
 Register a repository as a project with `mind project add <name> --repo <path>`, so jobs started there belong to it. `mind projects` lists them.
+
+## Running a project's jobs on another machine
+
+A project can run its jobs on a worker: another Mac or Linux machine that holds the repository and the Claude Code login. The worker connects out to your machine, so it needs no open port and gives you no shell on it. The worker needs Node, git and the Claude Code CLI, and no checkout of MIND or OpenClaw ([ADR-0019](docs/adr/0019-remote-workers-connect-out-over-a-small-mind-protocol.md) says why it is not OpenClaw's node host).
+
+```bash
+# on your machine (the coordinator)
+mind worker add build1 --token-file ~/build1.token   # shows the token once, or writes it to a file (mode 600)
+mind worker serve --bind <an address build1 can reach>   # loopback unless you say; add --tls-cert and --tls-key for HTTPS
+mind project add app --worker build1                     # app's jobs now run on build1
+
+# on build1: unpack the runtime built here by `node scripts/build-worker-runtime.mjs <dir>` into ~/mind-home/runtime
+mind project add app --repo ~/src/app
+mind worker connect --url http://<that address>:4710 --token-file ~/build1.token   # saved; later runs need no flags
+mind worker status                                       # checks Claude Code, the Linux sandbox, the address and the token
+```
+
+Then start jobs as usual (`mind job new --project app --title "..."`, or ask the orchestrator). They run on `build1`, in its own MIND home and checkout. `mind job status`, the tools and the office show them here, you hear about them through the orchestrator, and your answers, approvals and cancels reach the job. Branches stay in the repository on `build1`. Use plain HTTP only on loopback, a private network or a tunnel; the worker and `mind worker serve` warn otherwise. `mind worker list` and `mind doctor` show which workers are connected. `scripts/worker-e2e.sh` runs the whole path against a second MIND home on this machine, or against a Multipass VM with `scripts/worker-e2e.sh vm`.
 
 ## Documentation
 

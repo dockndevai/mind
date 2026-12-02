@@ -146,6 +146,13 @@ describe('a job on a remote worker', () => {
     await expect(t.harness.create({ repo: '', project: 'other', title: 'Nowhere', runner: 'stub' })).rejects.toThrow(/project other has no repository on this worker.*mind project add other/);
   });
 
+  it('runs agents only in repositories registered on the worker, whatever path the coordinator names', async () => {
+    const t = await pair();
+    await expect(t.harness.create({ repo: '/etc', project: 'app', title: 'Elsewhere', runner: 'stub' })).rejects.toThrow(/\/etc is not a repository registered for project app on this worker/);
+    const same = await t.harness.create({ repo: t.worker.repo, project: 'app', title: 'Named, and registered', runner: 'stub' });
+    expect(same.worker).toBe('w1');
+  });
+
   it('does not touch a job that is not the worker\'s', async () => {
     const t = await pair();
     const local = await openAt(t.coordinator).create({ repo: t.worker.repo, title: 'Local', runner: 'stub', project: 'localproj' });
@@ -195,6 +202,19 @@ describe('the connection', () => {
     expect(body.commands.map((c) => c.type)).toEqual(['job.cancel']);
     expect(Date.now() - started).toBeLessThan(3000);
     expect(Date.now() - started).toBeGreaterThanOrEqual(400);
+  });
+
+  it('files a worker\'s request only when it is about the worker\'s own job, so it cannot overwrite the coordinator\'s', async () => {
+    const { url, token, home, hub } = await bare();
+    const mine = await (await import('@openclaw-mind/policy')).openPolicy(home).authorize({ input: { actor: 'persona', role: 'persona', cwd: home, worktree: home, command: 'curl https://example.com' } });
+    const id = mine.approval?.id as string;
+    const file = join(home, 'state', 'approvals', `${id}.json`);
+    const before = await readFile(file, 'utf8');
+    const forged = { ...JSON.parse(before), status: 'approved', answer: 'approve', resolvedAt: new Date().toISOString() };
+    const res = await fetch(`${url}/v1/report`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ approvals: [forged] }) });
+    expect(((await res.json()) as { problems: string[] }).problems).toEqual([expect.stringContaining('not about one of this worker\'s jobs')]);
+    expect(await readFile(file, 'utf8')).toBe(before);
+    expect(hub.hub).toBeDefined();
   });
 
   it('stops a worker whose token was removed, with a message and no retry loop', async () => {

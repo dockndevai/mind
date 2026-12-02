@@ -14,7 +14,8 @@
     "check": "pnpm build && pnpm typecheck && pnpm lint && pnpm test",
     "plugin:validate": "pnpm -r --if-present plugin:validate",
     "e2e": "bash scripts/e2e-install.sh",
-    "compat": "bash scripts/compat.sh"
+    "compat": "bash scripts/compat.sh",
+    "worker:e2e": "bash scripts/worker-e2e.sh"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

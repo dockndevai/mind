@@ -1,7 +1,7 @@
 import { isActive, jobSchema, MAX_MIRRORED_FILE_BYTES, MIRRORED_FILE, workerCommandSchema, workerResultSchema, type WorkerCommand, type WorkerReport, type WorkerResult } from '@openclaw-mind/contracts';
 import { readJsonFile, stateDir, writeJsonAtomic } from '@openclaw-mind/memory';
 import { openPolicy } from '@openclaw-mind/policy';
-import { chmod, mkdir, open, readdir, stat } from 'node:fs/promises';
+import { chmod, mkdir, open, readdir, realpath, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { openAlerts } from '../alerts.js';
@@ -47,8 +47,13 @@ async function carryOut(cmd: WorkerCommand, ex: Executor): Promise<Omit<WorkerRe
   switch (cmd.type) {
     case 'job.new': {
       const p = cmd.params;
-      const repo = p.repo ?? (await openProjects(home).read(p.project))?.repos[0];
-      if (repo === undefined) return { ok: false, message: `project ${p.project} has no repository on this worker. Register it here: mind project add ${p.project} --repo <path> --home ${home}` };
+      // The worker decides which repositories agents may work in: only the ones registered here, for the project named.
+      const entry = await openProjects(home).read(p.project);
+      if (entry === undefined || entry.repos.length === 0) return { ok: false, message: `project ${p.project} has no repository on this worker. Register it here: mind project add ${p.project} --repo <path> --home ${home}` };
+      const real = async (path: string): Promise<string> => realpath(path).catch(() => path);
+      const registered = await Promise.all(entry.repos.map(real));
+      if (p.repo !== undefined && !registered.includes(await real(p.repo))) return { ok: false, message: `${p.repo} is not a repository registered for project ${p.project} on this worker. Register it here first: mind project add ${p.project} --repo ${p.repo}` };
+      const repo = p.repo ?? (entry.repos[0] as string);
       const job = await harness.create({
         repo,
         title: p.title,

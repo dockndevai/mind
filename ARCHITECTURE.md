@@ -134,7 +134,7 @@ MIND keeps four locations apart so that each can be backed up, upgraded or remov
 | Platform code | wherever the repo is cloned | MIND | This repository. No user data. |
 | MIND home | `~/mind-home`, asked at setup | MIND | `mind.config.json`, orchestrator workspaces, the installed `mind` runtime, project worktrees, runtime state |
 | OpenClaw state | `~/.openclaw` | OpenClaw | Gateway config, credentials, sessions. MIND writes here only through the `openclaw` CLI. |
-| Secrets | OpenClaw credential store, macOS Keychain | OpenClaw | Bot tokens, model credentials. Never in the repo, MIND home config or memory files. |
+| Secrets | OpenClaw credential store (the macOS Keychain where there is one) | OpenClaw | Bot tokens, model credentials. Never in the repo, MIND home config or memory files. A worker's token is the one secret MIND keeps itself: `state/worker-link.json` on the worker (mode 600), and only its hash on the coordinator. |
 
 MIND home is laid out by purpose:
 
@@ -151,10 +151,10 @@ MIND home is laid out by purpose:
 ├── harness.json            time limit, budget per agent, watcher thresholds (M4), job budgets and sandbox (M5)
 ├── projects/
 │   └── <project>/          project.json (the registry entry, M6), policy.json (M5) and worktrees/<job>/<agent>/ (M4)
-└── state/                  ledger, lessons, decisions, roster, hire-archive.jsonl, jobs/<id>/, watcher/ (from M2), approvals/, audit.jsonl (M5), notify/ (M6)
+└── state/                  ledger, lessons, decisions, roster, hire-archive.jsonl, jobs/<id>/, watcher/ (from M2), approvals/, audit.jsonl (M5), notify/ (M6), workers/ and worker-link.json (M7)
 ```
 
-The runtime exists because a Gateway started by launchd cannot read a checkout under `~/Documents`, `~/Desktop` or `~/Downloads`. The `mind-runtime` setup step bundles the built CLI with esbuild and writes it and the templates into `runtime/`. It reinstalls them when the build changes. The `mind-extensions` step sets `mind-execution`'s `mindCli` to `runtime/main.js`.
+The runtime exists because, on macOS, a Gateway started by launchd cannot read a checkout under `~/Documents`, `~/Desktop` or `~/Downloads`. On Linux it still keeps jobs independent of the checkout, and it is the only part of MIND a worker machine needs (see Remote workers). The `mind-runtime` setup step bundles the built CLI with esbuild and writes it and the templates into `runtime/`. It reinstalls them when the build changes. The `mind-extensions` step sets `mind-execution`'s `mindCli` to `runtime/main.js`.
 
 ## Installation
 
@@ -172,7 +172,7 @@ flowchart LR
     H --> I[mind doctor]
 ```
 
-`install.sh` is deliberately small. It checks for macOS, Node and pnpm, builds the CLI, and hands over to `mind setup`. All logic lives in the CLI, where it is typed and tested.
+`install.sh` is deliberately small. It checks for macOS or Linux, git, Node and pnpm, builds the CLI, and hands over to `mind setup`. All logic lives in the CLI, where it is typed and tested.
 
 `mind setup` works in three phases.
 
@@ -287,7 +287,7 @@ The detecting half lives in `services/harness` as `openWatcher(...).sweep()`, ru
 
 The speaking half is, as built, code as well, and the message is the formatter's (see Talking to the user). `mind watch` sweeps and then hands every current event to the dispatcher: jobs parked for the user, jobs that just ended, approvals waiting, the open 90-minute stall escalations and dead-agent alerts. The 30-minute warning and a failing role are not sent. The persona, an agent, answers "what is everyone doing" and routes the user's replies; it cannot change job state itself.
 
-`mind watch --install-service` writes `~/Library/LaunchAgents/ai.mind.watcher.plist`, a user agent that runs `mind watch --home <home>` at login and restarts it. It never loads it. The user does, with `launchctl bootstrap gui/$(id -u) <plist>`, and stops it with `launchctl bootout gui/$(id -u) <plist>`.
+`mind watch --install-service` writes the watcher's user service and never starts it. On macOS that is `~/Library/LaunchAgents/ai.mind.watcher.plist`, a launchd agent the user loads with `launchctl bootstrap gui/$(id -u) <plist>` and stops with `launchctl bootout gui/$(id -u) <plist>`. On Linux it is `~/.config/systemd/user/mind-watcher.service` (under `$XDG_CONFIG_HOME` when set), a systemd user unit the user starts with `systemctl --user daemon-reload` and `systemctl --user enable --now mind-watcher.service`, and stops with `systemctl --user disable --now mind-watcher.service`. A user service stops when its owner logs out, so MIND also says to run `loginctl enable-linger "$USER"` once. Either service runs `mind watch --home <home>` at login and restarts it. `mind worker serve` and `mind worker connect` take the same `--install-service` flag, for the units `ai.mind.hub` and `ai.mind.worker` (`mind-hub.service` and `mind-worker.service` on Linux).
 
 ## Jobs and phases
 
@@ -422,8 +422,25 @@ claude -p --output-format stream-json --verbose --safe-mode
 - The tool rules are the policy service's, not a table of the harness's own: `claudeToolRules(policy, role, worktree)` with the project's `policy.json` merged in (see The policy service). File edits are limited by path with `Edit(//absolute/path)` rules, which also cover `Write`: the agent's own deliverable, its worktree when its job is to change code (not for planner, plan reviewer and reviewer), and `a2a/` for team members. `job.json`, `notes.md`, `agents/` and `logs/` are denied. Rules compare real paths, so the runner resolves symlinks first (on macOS `/tmp` is `/private/tmp`).
 - Shell commands are an allowlist the policy generates: read-only git everywhere; `git add|commit|rm|mv|restore`, the project's own scripts and test runners for roles that change code, and the same scripts for the reviewer. `git push|merge|rebase|reset|checkout|switch|fetch|worktree|remote|config`, `gh`, `curl`, `rm`, `sudo` and the like are denied by name as well. Installing what the lockfile pins (`npm ci`, `pnpm install --frozen-lockfile`, `yarn install --frozen-lockfile|--immutable`) is level 1, so a builder can set up a fresh worktree and a reviewer can run the builder's tests. Every other install stays level 2. The run denies it, and the job then parks to ask the user (see Approvals that wait) unless a project's `policy.json` allows it.
 - Tool calls the runner refused (the `permission_denials` on the result line) are appended to `state/audit.jsonl` as `deny` records with the rule `runner:denied`. What the runner allowed was decided up front from the policy and is not an audit event.
-- The tool rules decide which commands run. Claude Code's own sandbox (Seatbelt on macOS) limits what an allowed command can touch. `sandboxPlan` lets a job agent's shell write to its worktree, the job directory except `job.json`, `notes.md`, `agents/` and `logs/`, the repository's object store, the worktree's git directory, this job's branch refs, the temp directory and any `sandbox.extraWritePaths` in `harness.json`. Network is limited to the policy's `network.allowedDomains`, which by default are the npm and Yarn registries, and a project's `policy.json` adds more. The settings turn off `autoAllowBashIfSandboxed` and `allowUnsandboxedCommands`, and `failIfUnavailable` fails a run on a machine that cannot sandbox. `sandbox.enabled: false` in `harness.json` turns it off.
+- The tool rules decide which commands run. Claude Code's own sandbox (Seatbelt on macOS, bubblewrap on Linux) limits what an allowed command can touch. On Linux it needs the `bubblewrap` and `socat` packages, and on Ubuntu 24.04 an AppArmor profile that lets `bwrap` create a user namespace; `mind doctor` checks all three before a job fails for lack of them. `sandboxPlan` lets a job agent's shell write to its worktree, the job directory except `job.json`, `notes.md`, `agents/` and `logs/`, the repository's object store, the worktree's git directory, this job's branch refs, the temp directory and any `sandbox.extraWritePaths` in `harness.json`. Network is limited to the policy's `network.allowedDomains`, which by default are the npm and Yarn registries, and a project's `policy.json` adds more. The settings turn off `autoAllowBashIfSandboxed` and `allowUnsandboxedCommands`, and `failIfUnavailable` fails a run on a machine that cannot sandbox. `sandbox.enabled: false` in `harness.json` turns it off.
 - Pushing is also blocked in the environment: every push URL is rewritten to a protocol that does not exist (`url.mind-push-blocked://.pushInsteadOf` through `GIT_CONFIG_*`), forge tokens are withheld, and commits carry the agent's name.
+
+### Remote workers
+
+A project can be bound to a worker: another machine that runs its jobs in its own MIND home and its own checkout of the repository (ADR-0019). The worker always connects out; the coordinator never opens a connection to it.
+
+```text
+coordinator                                          worker
+  mind worker serve  <-- HTTP, token per worker ---  mind worker connect
+  state/workers/<id>/         GET  /v1/commands (long poll)       the harness, the claude runner,
+  state/jobs/<id>/ (a copy)   POST /v1/report                     the watcher's sweep, the repository
+```
+
+- **Coordinator.** `mind worker add <id>` registers a worker and shows its token once (or writes it to a file with `--token-file`); only the token's SHA-256 is stored. `mind worker serve --bind <address>` runs the hub. It listens on loopback unless given an address, refuses every interface without `--any-interface`, and serves HTTPS with `--tls-cert` and `--tls-key`. `mind project add <name> --worker <id>` binds a project, and `--repo` there names a path on the worker, which is not checked here. `mind worker list` and `mind doctor` show whether each worker is connected.
+- **Worker.** The machine needs Node, git, the Claude Code CLI and the bundled runtime (`scripts/build-worker-runtime.mjs` writes it), and nothing else: no checkout of MIND and no OpenClaw. `mind worker connect --url <address> --token-file <file>` saves the address and token in `state/worker-link.json`, reports its jobs every two seconds, long-polls for commands and sweeps the watcher every 30 seconds. `mind worker status` checks Claude Code, the Linux sandbox, the address and the token. The repository is registered there with `mind project add <name> --repo <path>`.
+- **A remote job.** `mind job new --project <p>`, `mind_job_new` with `project`, or the chat all send `job.new` to the worker, which creates the job in its own home and starts `mind job run` as it does for a local one. The worker then reports `job.json`, `notes.md` and the deliverables at the top of the job directory. The hub writes them to `state/jobs/<id>/` with `worker` set. That copy is read like any job (`mind job status`, `mind_job_status`, the office, the project board), and nothing on the coordinator can change it: the harness refuses every event for it, and the watcher, queue and prune skip it. Logs, prompts and worktrees stay on the worker.
+- **Four verbs.** The coordinator can only send `job.new`, `job.answer`, `job.cancel` and `approval.answer`, each checked against a schema. Answering or cancelling a copy sends the verb and waits up to 30 seconds for the worker's result. A worker that is not connected refuses with the command that fixes it, and an answer is never silently queued. The worker keeps each command's result by id, so a redelivered command is answered from the record and not run twice.
+- **Notices and approvals.** The hub runs the same `transitionEvents` and dispatcher the harness runs when a report moves a copy to a parked or ended phase, so the orchestrator that started the job tells the user once. The worker's alerts (a stall, a dead agent) are mirrored into the coordinator's, and a home that is a worker sends no notice of its own. An approval filed on the worker appears in the coordinator's `state/approvals/`. Answering it there with `mind approve`, `mind deny` or `mind_approval_answer` writes the coordinator's file, and the hub forwards the answer to the worker, which resumes the job.
 
 There is no ACP runner (ADR-0018). OpenClaw's ACP spawn needs a model turn to start, and it cannot carry per-job tool rules, sandbox settings or a spending cap. Direct runs stay visible instead: OpenClaw lists Claude Code sessions from `~/.claude/projects/`, and each run's `--name` is its title there. Job agents can be found there but not steered. The harness still stops them through the pid file. The `AgentRunner` interface is where an ACP runner would go if OpenClaw adds what is missing.
 
@@ -575,7 +592,7 @@ The persona's identity is separate from the machine it runs on. Three rules keep
 
 1. Setup can run unattended from a config file, so a server install uses the same code path as a laptop install.
 2. Services talk through contracts, so the execution service can move to another host without the orchestration service knowing.
-3. A cloud-hosted Gateway reaches a local machine only through an outbound connection opened by a worker on that machine. The machine never exposes a shell to the internet.
+3. A cloud-hosted Gateway reaches a local machine only through an outbound connection opened by a worker on that machine. The machine never exposes a shell to the internet. Remote workers (above, ADR-0019) are this rule: the worker connects out and is only ever told one of four verbs.
 
 ## Compatibility with OpenClaw
 
@@ -597,6 +614,8 @@ OpenClaw's plugin SDK changes between releases. MIND therefore:
 | M4 | `mind-execution`: harness, job phases, output checks, model tiers, queueing, the watcher's sweep | Done: service, CLI, extension and office source. Jobs run through `claude -p`, not ACP (ADR-0018) |
 | M5 | `mind-policy`: policy service, approvals, budgets, audit | Done: service, CLI, harness rules, the persona's allowlist, approval answers, approvals that wait, job budgets and the shell sandbox. There is no separate `mind-policy` extension: `mind_approval_answer` is in `mind-execution`. Containers are not built |
 | M6 | `mind-projects` and `mind-observability`: project registry, the watcher's voice, cost, an office view of who is working | Done: registry, voice through the orchestrators, cost, the office view and both extensions |
-| M7 | Remote workers and community release | Not started |
+| M7 | Remote workers and community release | In progress. Done: Linux support in setup (systemd user units, the sandbox check, Linux exec paths) and remote workers over an outbound connection (ADR-0019). Open: licence decision, publishing generic extensions to ClawHub, and running a real Claude Code job on a Linux worker (see below) |
 
-v1 is a personal tool for one user on macOS. Linux, multi-user support and publication to the OpenClaw community come with M7.
+v1 was a personal tool for one user on macOS. M7 adds Linux and remote workers. Multi-user support and publication to the OpenClaw community are still ahead.
+
+Linux and remote workers are tested with the stub runner through the real binary and a real HTTP connection (`scripts/worker-e2e.sh`, locally or against a Multipass VM). A real `claude` job on a Linux worker needs a Claude Code login there, which only its owner can do. Logging in and running one is the last check.

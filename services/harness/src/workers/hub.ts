@@ -35,11 +35,21 @@ export function openHub(opts: HubOptions) {
   const approvalDir = join(stateDir(home), POLICY_FILES.approvalsDir);
   const readApproval = (id: string): Promise<Approval | null> => readJsonFile(join(approvalDir, `${id}.json`), approvalSchema.nullable(), null).catch(() => null);
 
-  async function mirrorApprovals(worker: WorkerRecord, reported: readonly Approval[]): Promise<void> {
-    if (reported.length === 0) return;
+  /**
+   * Files the worker's approval requests. Only requests about the worker's own jobs are taken: a worker cannot
+   * write over a request that belongs to the coordinator, or to another worker, by reusing its id.
+   */
+  async function mirrorApprovals(worker: WorkerRecord, reported: readonly Approval[]): Promise<string[]> {
+    if (reported.length === 0) return [];
     await mkdir(approvalDir, { recursive: true });
     const mirror = await workers.mirror(worker.id);
+    const problems: string[] = [];
     for (const a of reported) {
+      const job = a.jobId === undefined ? undefined : await jobs.read(a.jobId).catch(() => undefined);
+      if (job?.worker !== worker.id) {
+        problems.push(`request ${a.id} is not about one of this worker's jobs, so it was not filed`);
+        continue;
+      }
       const local = await readApproval(a.id);
       // An answer given here that the worker has not heard yet wins over a request it still shows as waiting.
       const keepLocal = local !== null && local.status !== 'pending' && a.status === 'pending';
@@ -47,33 +57,27 @@ export function openHub(opts: HubOptions) {
       mirror.approvals[a.id] = a.status;
     }
     await workers.setMirror(worker.id, mirror);
+    return problems;
   }
 
-  async function mirrorJob(worker: WorkerRecord, entry: WorkerReport['jobs'][number]): Promise<string[]> {
-    const problems: string[] = [];
+  /** Writes a job's files as the coordinator's read-only copy. Returns what it could not file, and the move to announce once the job's requests are filed too. */
+  async function mirrorJob(worker: WorkerRecord, entry: WorkerReport['jobs'][number]): Promise<{ problems: string[]; moved?: { before: Job; after: Job } }> {
     const raw = entry.files['job.json'];
     let after: Job | undefined;
     if (raw !== undefined) {
       const parsed = jobSchema.safeParse(JSON.parse(raw));
-      if (!parsed.success) return [`job ${entry.id}: job.json does not parse`];
-      if (parsed.data.id !== entry.id) return [`job ${entry.id}: job.json names another job`];
+      if (!parsed.success) return { problems: [`job ${entry.id}: job.json does not parse`] };
+      if (parsed.data.id !== entry.id) return { problems: [`job ${entry.id}: job.json names another job`] };
       after = { ...parsed.data, worker: worker.id };
     }
     const before = await jobs.read(entry.id).catch(() => undefined);
-    if (before !== undefined && before.worker !== worker.id) return [`job ${entry.id} already exists here and is not this worker's, so its copy was not written`];
-    if (before === undefined && after === undefined) return [];
+    if (before !== undefined && before.worker !== worker.id) return { problems: [`job ${entry.id} already exists here and is not this worker's, so its copy was not written`] };
+    if (before === undefined && after === undefined) return { problems: [] };
     const dir = paths(home).jobDir(entry.id);
     await mkdir(dir, { recursive: true });
     for (const [name, text] of Object.entries(entry.files)) if (name !== 'job.json') await writeFile(join(dir, name), text);
     if (after !== undefined) await writeJsonAtomic(join(dir, 'job.json'), after);
-    if (before !== undefined && after !== undefined && opts.onEvent !== undefined) {
-      try {
-        for (const e of await transitionEvents(home, before, after)) await opts.onEvent(e);
-      } catch (e) {
-        problems.push(`could not tell the user about job ${entry.id}: ${e instanceof Error ? e.message : String(e)}`);
-      }
-    }
-    return problems;
+    return { problems: [], ...(before !== undefined && after !== undefined ? { moved: { before, after } } : {}) };
   }
 
   async function mirrorAlerts(worker: WorkerRecord, reported: NonNullable<WorkerReport['alerts']>): Promise<void> {
@@ -104,9 +108,24 @@ export function openHub(opts: HubOptions) {
     /** Files one report. Returns what it could not file, one line each. */
     async accept(worker: WorkerRecord, report: WorkerReport): Promise<string[]> {
       await workers.seen(worker, report.info);
-      await mirrorApprovals(worker, report.approvals);
       const problems: string[] = [];
-      for (const entry of report.jobs) problems.push(...(await mirrorJob(worker, entry).catch((e: unknown) => [`job ${entry.id}: ${e instanceof Error ? e.message : String(e)}`])));
+      const moves: Array<{ before: Job; after: Job }> = [];
+      for (const entry of report.jobs) {
+        const filed = await mirrorJob(worker, entry).catch((e: unknown) => ({ problems: [`job ${entry.id}: ${e instanceof Error ? e.message : String(e)}`] }) as Awaited<ReturnType<typeof mirrorJob>>);
+        problems.push(...filed.problems);
+        if (filed.moved !== undefined) moves.push(filed.moved);
+      }
+      problems.push(...(await mirrorApprovals(worker, report.approvals)));
+      // Told after the files and the requests are in place: what a notice says can depend on both.
+      if (opts.onEvent !== undefined) {
+        for (const { before, after } of moves) {
+          try {
+            for (const e of await transitionEvents(home, before, after)) await opts.onEvent(e);
+          } catch (e) {
+            problems.push(`could not tell the user about job ${after.id}: ${e instanceof Error ? e.message : String(e)}`);
+          }
+        }
+      }
       if (report.alerts !== undefined) await mirrorAlerts(worker, report.alerts);
       for (const r of report.results) await workers.record(worker.id, r);
       await forwardAnswers(worker.id);
