@@ -101,6 +101,8 @@ export interface OpenClaw {
   mcpServers(): Promise<Record<string, Record<string, unknown>>>;
   /** `agents.entries.<id>.tools.deny`, or [] when unset. */
   toolDeny(agentId: string): Promise<string[]>;
+  /** `agents.entries.<id>.tools.allow` and `.alsoAllow`. OpenClaw rejects a scope that sets both. */
+  toolAllow(agentId: string): Promise<{ allow: string[] | undefined; alsoAllow: string[] | undefined }>;
   /** Applies all operations in one write, through a private temporary file. */
   setConfig(ops: ConfigOp[]): Promise<void>;
   unsetConfig(path: string): Promise<void>;

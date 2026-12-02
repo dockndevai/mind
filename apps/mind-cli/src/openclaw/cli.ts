@@ -213,6 +213,18 @@ export class OpenClawCli implements OpenClaw {
     }
   }
 
+  async toolAllow(agentId: string): Promise<{ allow: string[] | undefined; alsoAllow: string[] | undefined }> {
+    try {
+      const tools = z
+        .object({ allow: z.array(z.string()).optional(), alsoAllow: z.array(z.string()).optional() })
+        .passthrough()
+        .parse(parseJsonOutput(await this.run(['config', 'get', `agents.entries.${agentId}.tools`])));
+      return { allow: tools.allow, alsoAllow: tools.alsoAllow };
+    } catch {
+      return { allow: undefined, alsoAllow: undefined };
+    }
+  }
+
   async setConfig(ops: ConfigOp[]): Promise<void> {
     if (ops.length === 0) return;
     const file = join(tmpdir(), `mind-config-${randomUUID()}.json`);

@@ -29,7 +29,7 @@ describe('whatsapp channel', () => {
     const h = await linkedWithNova();
     expect(await runSetup(setup(await writeAnswers(h.home, { channel: 'whatsapp' })), h.deps)).toBe(0);
     expect(h.fake.bound).toEqual([{ agentId: 'jarvis', channel: 'whatsapp', accountId: 'default' }]);
-    expect((await readConfig(h)).restore).toEqual({ 'whatsapp-channel': 'main', 'mind-extensions': JSON.stringify(MIND_EXTENSIONS.map((e) => e.name).sort()) });
+    expect((await readConfig(h)).restore).toMatchObject({ 'whatsapp-channel': 'main', 'mind-extensions': JSON.stringify(MIND_EXTENSIONS.map((e) => e.name).sort()) });
 
     h.fake.mutations.length = 0;
     expect(await runSetup(setup(await writeAnswers(h.home, { channel: 'whatsapp' })), h.deps)).toBe(0);
@@ -122,5 +122,29 @@ describe('mcp servers from claude code', () => {
     h.fake.running = true;
     expect(await runDoctor({ home: h.home, profile: undefined }, h.deps)).toBe(1);
     expect(h.out.join('\n')).toContain('also visible to newcomer');
+  });
+});
+
+describe('persona tools', () => {
+  it('allows the persona exactly the MIND tools, keeps what was there, and removes only its own on uninstall', async () => {
+    const h = await makeHarness();
+    h.fake.allowTools.set('jarvis', { alsoAllow: ['tts'] });
+    expect(await runSetup(setup(await writeAnswers(h.home, {})), h.deps)).toBe(0);
+    const granted = h.fake.allowTools.get('jarvis')?.alsoAllow ?? [];
+    expect(granted).toContain('tts');
+    expect(granted).toEqual(expect.arrayContaining(['mind_status', 'mind_job_new', 'mind_learn', 'mind_residents']));
+    expect(h.fake.allowTools.has('main')).toBe(false);
+
+    h.fake.mutations.length = 0;
+    expect(await runSetup(setup(await writeAnswers(h.home, {})), h.deps)).toBe(0);
+    expect(h.fake.mutations).toEqual([]);
+  });
+
+  it('adds to allow instead when the persona already has an allow list', async () => {
+    const h = await makeHarness();
+    h.fake.allowTools.set('jarvis', { allow: ['read'] });
+    expect(await runSetup(setup(await writeAnswers(h.home, {})), h.deps)).toBe(0);
+    expect(h.fake.allowTools.get('jarvis')?.alsoAllow).toBeUndefined();
+    expect(h.fake.allowTools.get('jarvis')?.allow).toEqual(expect.arrayContaining(['read', 'mind_job_new']));
   });
 });

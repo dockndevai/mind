@@ -45,7 +45,7 @@ describe('setup', () => {
     expect(h.fake.models.has('main')).toBe(false);
 
     const config = JSON.parse(await readFile(join(h.home, 'mind.config.json'), 'utf8'));
-    expect(config.applied).toEqual(['mind-home', 'persona-workspace', 'openclaw-agent', 'mind-extensions', 'persona-model', 'exec-allowlist', 'mind-config']);
+    expect(config.applied).toEqual(['mind-home', 'persona-workspace', 'openclaw-agent', 'mind-extensions', 'persona-tools', 'persona-model', 'exec-allowlist', 'mind-config']);
   });
 
   it('applies nothing on a second run and keeps a file the user edited', async () => {
@@ -164,7 +164,7 @@ describe('plan', () => {
 
   it('orders the steps and includes Telegram only when asked for', () => {
     expect(ids(buildPlan(machine, { kind: 'absent' }, parse()))).toEqual([
-      'mind-home', 'persona-workspace', 'openclaw-agent', 'mind-extensions', 'persona-model', 'exec-allowlist', 'mind-config',
+      'mind-home', 'persona-workspace', 'openclaw-agent', 'mind-extensions', 'persona-tools', 'persona-model', 'exec-allowlist', 'mind-config',
     ]);
     expect(ids(buildPlan(machine, { kind: 'absent' }, parse({ channel: 'telegram' })))).toContain('telegram-channel');
   });

@@ -15,6 +15,7 @@ export class FakeOpenClaw implements OpenClaw {
   chat = new Map<string, string[]>();
   mcp: Record<string, Record<string, unknown>> = {};
   deny = new Map<string, string[]>();
+  allowTools = new Map<string, { allow?: string[]; alsoAllow?: string[] }>();
   bound: Array<Binding & { agentId: string }> = [];
   plugins = new Map<string, FakePlugin>();
   telegramAccounts = new Set<string>();
@@ -61,6 +62,7 @@ export class FakeOpenClaw implements OpenClaw {
     this.exec.delete(id);
     this.models.delete(id);
     this.deny.delete(id);
+    this.allowTools.delete(id);
     this.bound = this.bound.filter((b) => b.agentId !== id);
   }
   async agentModel(id: string) {
@@ -114,12 +116,18 @@ export class FakeOpenClaw implements OpenClaw {
   async toolDeny(agentId: string) {
     return [...(this.deny.get(agentId) ?? [])];
   }
+  async toolAllow(agentId: string) {
+    const t = this.allowTools.get(agentId) ?? {};
+    return { allow: t.allow ? [...t.allow] : undefined, alsoAllow: t.alsoAllow ? [...t.alsoAllow] : undefined };
+  }
   async setConfig(ops: ConfigOp[]) {
     for (const { path, value } of ops) {
       this.mutate(`setConfig ${path}`);
       const server = /^mcp\.servers\.(.+)$/.exec(path);
       const deny = /^agents\.entries\.(.+)\.tools\.deny$/.exec(path);
-      if (server?.[1]) this.mcp[server[1]] = structuredClone(value) as Record<string, unknown>;
+      const allow = /^agents\.entries\.(.+)\.tools\.(allow|alsoAllow)$/.exec(path);
+      if (allow?.[1] && allow[2]) this.allowTools.set(allow[1], { ...this.allowTools.get(allow[1]), [allow[2]]: [...(value as string[])] });
+      else if (server?.[1]) this.mcp[server[1]] = structuredClone(value) as Record<string, unknown>;
       else if (deny?.[1]) this.deny.set(deny[1], [...(value as string[])]);
       else throw new Error(`fake openclaw: unsupported config path ${path}`);
     }
@@ -128,7 +136,12 @@ export class FakeOpenClaw implements OpenClaw {
     this.mutate(`unsetConfig ${path}`);
     const server = /^mcp\.servers\.(.+)$/.exec(path);
     const deny = /^agents\.entries\.(.+)\.tools\.deny$/.exec(path);
-    if (server?.[1]) delete this.mcp[server[1]];
+    const allow = /^agents\.entries\.(.+)\.tools\.(allow|alsoAllow)$/.exec(path);
+    if (allow?.[1] && allow[2]) {
+      const t = { ...this.allowTools.get(allow[1]) };
+      delete t[allow[2] as 'allow' | 'alsoAllow'];
+      this.allowTools.set(allow[1], t);
+    } else if (server?.[1]) delete this.mcp[server[1]];
     else if (deny?.[1]) this.deny.delete(deny[1]);
     else throw new Error(`fake openclaw: unsupported config path ${path}`);
   }

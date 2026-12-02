@@ -4,6 +4,7 @@ export const STEP_IDS = [
   'persona-workspace',
   'openclaw-agent',
   'mind-extensions',
+  'persona-tools',
   'persona-model',
   'exec-allowlist',
   'telegram-channel',
