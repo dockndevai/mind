@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { createStubRunner, openHarness } from '@openclaw-mind/harness';
 import { describe, expect, it } from 'vitest';
 import { runJob, type JobOptions } from '../src/commands/job.js';
+import { rolesDir } from '../src/paths.js';
 import { runWatch } from '../src/commands/watch.js';
 
 const git = (cwd: string, ...args: string[]): string =>
@@ -20,7 +21,7 @@ async function setup() {
   git(repo, 'commit', '-q', '-m', 'init');
   const home = join(root, 'home');
   const out: string[] = [];
-  const make = (h: string) => openHarness({ home: h, runners: { stub: createStubRunner(), claude: createStubRunner() } });
+  const make = (h: string) => openHarness({ home: h, rolesDir, runners: { stub: createStubRunner(), claude: createStubRunner() } });
   const base: JobOptions = { home, action: undefined, args: [], repo, title: undefined, type: undefined, project: undefined, tags: undefined, planFirst: false, runner: 'stub', issue: undefined, base: undefined, olderThan: undefined, apply: false };
   const job = (o: Partial<JobOptions>): Promise<number> => runJob({ ...base, ...o }, (l) => out.push(l), make);
   const idOf = (): string => /Created job (\S+)/.exec(out.join('\n'))?.[1] ?? '';
