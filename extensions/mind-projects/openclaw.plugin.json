@@ -1,0 +1,29 @@
+{
+  "id": "mind-projects",
+  "name": "MIND projects",
+  "description": "Lets the persona see the registered projects and their job boards, and register a repository as a project.",
+  "version": "0.1.0",
+  "configSchema": {
+    "type": "object",
+    "required": [
+      "mindHome"
+    ],
+    "properties": {
+      "mindHome": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Absolute path of the MIND home directory."
+      }
+    }
+  },
+  "activation": {
+    "onStartup": true
+  },
+  "contracts": {
+    "tools": [
+      "mind_projects",
+      "mind_project_add",
+      "mind_project_board"
+    ]
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "id": "mind-observability",
+  "name": "MIND observability",
+  "description": "Lets the persona answer what MIND costs and what everyone is doing right now.",
+  "version": "0.1.0",
+  "configSchema": {
+    "type": "object",
+    "required": [
+      "mindHome"
+    ],
+    "properties": {
+      "mindHome": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Absolute path of the MIND home directory."
+      }
+    }
+  },
+  "activation": {
+    "onStartup": true
+  },
+  "contracts": {
+    "tools": [
+      "mind_cost",
+      "mind_whos_doing_what"
+    ]
+  }
+}

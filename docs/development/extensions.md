@@ -4,7 +4,7 @@ A MIND extension is an OpenClaw plugin under `extensions/<name>/`. It is a thin 
 
 Before you write one, classify the capability with the table in [ARCHITECTURE.md](../../ARCHITECTURE.md#choosing-a-delivery-mechanism). Configuration, a skill or an MCP server is lighter than a plugin and is preferred when it fits.
 
-The extensions are `mind-core` (status), `mind-memory` (lessons, decisions, ledger), `mind-agents` (residents, skill proposals, hiring preview) and `mind-execution` (jobs). `extensions/mind-core` is the template. It is a real extension (the `mind_status` tool) kept small enough to copy.
+The extensions are `mind-core` (status), `mind-memory` (lessons, decisions, ledger), `mind-agents` (residents, skill proposals, hiring preview), `mind-projects` (project registry and boards), `mind-observability` (cost, who is doing what) and `mind-execution` (jobs). `extensions/mind-core` is the template. It is a real extension (the `mind_status` tool) kept small enough to copy.
 
 ## Copy the template
 
