@@ -284,3 +284,13 @@ describe('templates', () => {
     expect(() => renderTemplate('hi {{persona.mood}}', { id: 'x' as never, name: 'X', role: 'y' })).toThrow(/placeholder/);
   });
 });
+
+describe('protected folder warning', () => {
+  it('warns only when the checkout is under Documents, Desktop or Downloads', async () => {
+    const { protectedFolderWarning } = await import('../src/commands/doctor.js');
+    expect(protectedFolderWarning('/Users/a/Documents/projects/mind', '/Users/a')[0]).toContain('~/Documents');
+    expect(protectedFolderWarning('/Users/a/Desktop/mind', '/Users/a')).toHaveLength(3);
+    expect(protectedFolderWarning('/Users/a/code/mind', '/Users/a')).toEqual([]);
+    expect(protectedFolderWarning('/Users/a/DocumentsArchive/mind', '/Users/a')).toEqual([]);
+  });
+});

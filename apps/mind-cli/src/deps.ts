@@ -10,6 +10,9 @@ export interface Deps {
   extensions: readonly MindExtension[];
   allowlistFile: string;
   mcpPolicyFile: string;
+  /** The MIND checkout and the user's home, for the protected-folder warning. */
+  repoRoot: string;
+  homeDir: string;
   claudeConfigFile: string;
   makeOpenClaw(profile: string | undefined): OpenClaw;
   claudeCode(): Promise<ClaudeCodeProbe>;

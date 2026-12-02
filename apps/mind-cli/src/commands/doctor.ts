@@ -63,10 +63,28 @@ export async function runDoctor(opts: DoctorOptions, deps: Deps): Promise<number
     const start = profile === undefined ? 'openclaw gateway start' : `openclaw --profile ${profile} gateway start`;
     fail('Gateway', 'The OpenClaw Gateway is not running, so the persona cannot receive messages.', `run \`${start}\`.`);
   }
+  for (const line of protectedFolderWarning(deps.repoRoot, deps.homeDir)) deps.print(line);
   for (const r of await checkSteps(stepsFor(answers), ctx)) {
     if (r.state.kind === 'satisfied') deps.print(`ok    ${r.title}`);
     else if (r.state.kind === 'needed') fail(r.title, r.state.reason, r.state.fix ?? 'run `mind setup`');
     else fail(r.title, r.state.reason, r.state.fix);
   }
   return failures === 0 ? 0 : 1;
+}
+
+const PROTECTED = ['Documents', 'Desktop', 'Downloads'];
+
+/**
+ * The Gateway runs as a macOS background service, and macOS keeps such services out of Documents, Desktop and
+ * Downloads until the user allows it. Jobs started from chat, and MCP servers kept there, then hang. MIND cannot
+ * read the permission, so it warns whenever the checkout sits in one of those folders.
+ */
+export function protectedFolderWarning(repoRoot: string, homeDir: string): string[] {
+  const folder = PROTECTED.find((f) => repoRoot === `${homeDir}/${f}` || repoRoot.startsWith(`${homeDir}/${f}/`));
+  if (!folder) return [];
+  return [
+    `warn  MIND is in ~/${folder}, which macOS keeps from background services until you allow it.`,
+    '      Jobs started from chat, and MCP servers stored there, wait forever without that permission.',
+    `      Fix: System Settings > Privacy & Security > Full Disk Access, add ${process.execPath}, then run \`openclaw gateway restart\`.`,
+  ];
 }

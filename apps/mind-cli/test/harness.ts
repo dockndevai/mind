@@ -43,6 +43,8 @@ export async function makeHarness(
     extensions: opts.extensions ?? MIND_EXTENSIONS,
     allowlistFile,
     mcpPolicyFile,
+    repoRoot: '/work/mind',
+    homeDir: '/Users/someone',
     claudeConfigFile: join(home, '..', 'claude.json'),
     makeOpenClaw: () => fake,
     claudeCode: async () => ({ kind: 'logged-in' }),

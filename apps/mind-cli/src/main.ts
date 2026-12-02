@@ -18,7 +18,7 @@ import type { Deps } from './deps.js';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { MIND_EXTENSIONS } from './extensions.js';
-import { allowlistFile, defaultMindHome, expandHome, mcpPolicyFile, templatesDir } from './paths.js';
+import { repoRoot, allowlistFile, defaultMindHome, expandHome, mcpPolicyFile, templatesDir } from './paths.js';
 import { probeClaudeCode } from './probe.js';
 import { clackPrompts } from './prompts.js';
 
@@ -55,6 +55,8 @@ const deps: Deps = {
   extensions: MIND_EXTENSIONS,
   allowlistFile,
   mcpPolicyFile,
+  repoRoot,
+  homeDir: homedir(),
   claudeConfigFile: join(homedir(), '.claude.json'),
   makeOpenClaw: (profile) => new OpenClawCli(profile),
   claudeCode: probeClaudeCode,
