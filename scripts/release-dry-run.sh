@@ -84,7 +84,9 @@ for id in "${PUBLISHABLE[@]}"; do
   step "publish folder $pub validates and lints"
   (cd "$pub" && find . -type f | sort | sed 's/^/       /')
 
-  COMMANDS+=("clawhub package publish $pub --dry-run" "clawhub package publish $pub")
+  # clawhub requires --source-repo and --source-commit together.
+  args="--family code-plugin --source-repo dockndevai/mind --source-commit $COMMIT --source-path extensions/$id"
+  COMMANDS+=("clawhub package publish $pub $args --dry-run" "clawhub package publish $pub $args")
 done
 
 echo
