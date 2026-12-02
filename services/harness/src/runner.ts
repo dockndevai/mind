@@ -53,6 +53,8 @@ export interface RunResult {
   /** Null when the process was stopped by a signal. */
   code: number | null;
   timedOut: boolean;
+  /** The model the run actually used, as the runner saw it. Recorded in place of the one that was asked for. */
+  model?: string;
   costUsd?: number;
   inputTokens?: number;
   outputTokens?: number;

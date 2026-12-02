@@ -69,9 +69,15 @@ importers:
       '@openclaw-mind/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@openclaw-mind/harness':
+        specifier: workspace:*
+        version: link:../../services/harness
       '@openclaw-mind/memory':
         specifier: workspace:*
         version: link:../../services/memory
+      '@openclaw-mind/policy':
+        specifier: workspace:*
+        version: link:../../services/policy
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2

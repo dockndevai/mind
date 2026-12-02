@@ -76,6 +76,20 @@ export function claudeArgs(run: AgentRun, real: { worktree: string; jobDir: stri
   ];
 }
 
+/** The model Claude Code says it started the session on: `model` on the `system` `init` line of a stream-json log. */
+export function readInitModel(log: string): string | undefined {
+  for (const line of log.split('\n')) {
+    if (!line.startsWith('{') || !line.includes('"subtype":"init"')) continue;
+    try {
+      const e = JSON.parse(line) as { type?: unknown; subtype?: unknown; model?: unknown };
+      if (e.type === 'system' && e.subtype === 'init' && typeof e.model === 'string' && e.model !== '') return e.model;
+    } catch {
+      // not a JSON line
+    }
+  }
+  return undefined;
+}
+
 /** What the final `result` line of a stream-json log says about the run. */
 export interface ResultLine {
   costUsd?: number;
@@ -164,10 +178,13 @@ export function createClaudeRunner(bin = 'claude', baseEnv: NodeJS.ProcessEnv = 
         const finish = async (code: number | null): Promise<void> => {
           clearTimeout(timer);
           closeSync(log);
-          const result = readResultLine(await readFile(run.logFile, 'utf8').catch(() => ''));
+          const text = await readFile(run.logFile, 'utf8').catch(() => '');
+          const result = readResultLine(text);
+          const model = readInitModel(text);
           resolve({
             code: code === 0 && result?.isError === true ? 1 : code,
             timedOut,
+            ...(model === undefined ? {} : { model }),
             ...(result?.costUsd === undefined ? {} : { costUsd: result.costUsd }),
             ...(result?.inputTokens === undefined ? {} : { inputTokens: result.inputTokens, outputTokens: result.outputTokens ?? 0 }),
             ...(result?.turns === undefined ? {} : { turns: result.turns }),

@@ -50,4 +50,4 @@ export function resident(id: string, skills: string[], over: Partial<Resident> =
 }
 
 /** A reviewer that ran on the high tier. */
-export const HIGH = { tier: 'high', model: 'opus' } as const;
+export const HIGH = { tier: 'high', model: 'opus', verified: true } as const;
