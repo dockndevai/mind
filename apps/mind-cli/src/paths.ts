@@ -12,7 +12,6 @@ export const extensionsDir = join(repoRoot, 'extensions');
 export const rolesDir = join(repoRoot, 'templates', 'roles');
 export const templatesDir = join(repoRoot, 'templates', 'workspace');
 export const mcpPolicyFile = join(repoRoot, 'apps', 'mind-cli', 'data', 'mcp-policy.json');
-export const allowlistFile = join(repoRoot, 'apps', 'mind-cli', 'data', 'exec-allowlist.json');
 
 export const officeAssetsDir = join(repoRoot, 'apps', 'mind-cli', 'data', 'office');
 

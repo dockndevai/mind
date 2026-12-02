@@ -2,6 +2,7 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseSetupAnswers } from '@openclaw-mind/contracts';
+import { defaultPolicy, openclawAllowlist } from '@openclaw-mind/policy';
 import { runDoctor } from '../src/commands/doctor.js';
 import { runSetup } from '../src/commands/setup.js';
 import { runUninstall } from '../src/commands/uninstall.js';
@@ -46,6 +47,20 @@ describe('setup', () => {
 
     const config = JSON.parse(await readFile(join(h.home, 'mind.config.json'), 'utf8'));
     expect(config.applied).toEqual(['mind-home', 'persona-workspace', 'openclaw-agent', 'mind-extensions', 'persona-tools', 'persona-model', 'exec-allowlist', 'mind-config']);
+  });
+
+  it('takes the persona allowlist from the policy service, nothing more and nothing less', async () => {
+    const h = await makeHarness();
+    await runSetup(setup(await writeAnswers(h.home)), h.deps);
+    const want = openclawAllowlist(defaultPolicy()).patterns.sort();
+    expect([...(h.fake.allow.get('jarvis') ?? [])].sort()).toEqual(want);
+    // Programs policy asks about or denies for the persona never reach the allowlist.
+    for (const p of ['/usr/bin/curl', '/usr/bin/ssh', '/bin/rm', '/usr/bin/sudo', '/usr/local/bin/docker']) expect(want).not.toContain(p);
+    expect(want).toEqual(expect.arrayContaining(['/usr/bin/git', '/opt/homebrew/bin/pnpm', '/bin/ls']));
+    // A second run adds nothing.
+    h.fake.mutations.length = 0;
+    await runSetup(setup(await writeAnswers(h.home)), h.deps);
+    expect(h.fake.mutations.filter((m) => m.startsWith('allowCommand'))).toEqual([]);
   });
 
   it('applies nothing on a second run and keeps a file the user edited', async () => {

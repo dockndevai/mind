@@ -46,7 +46,6 @@ export async function runDoctor(opts: DoctorOptions, deps: Deps): Promise<number
     mindVersion: MIND_VERSION,
     templatesDir: deps.templatesDir,
     extensions: deps.extensions,
-    allowlistFile: deps.allowlistFile,
     mcpPolicyFile: deps.mcpPolicyFile,
     claudeConfigFile: deps.claudeConfigFile,
     claudeCode: machine.claudeCode,

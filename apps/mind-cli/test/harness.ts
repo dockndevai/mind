@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Deps, Prompts } from '../src/deps.js';
 import { MIND_EXTENSIONS, type MindExtension } from '../src/extensions.js';
-import { allowlistFile, mcpPolicyFile, templatesDir } from '../src/paths.js';
+import { mcpPolicyFile, templatesDir } from '../src/paths.js';
 import { FakeOpenClaw } from './fake-openclaw.js';
 
 export interface Harness {
@@ -41,7 +41,6 @@ export async function makeHarness(
     nodeVersion: 'v24.23.0',
     templatesDir,
     extensions: opts.extensions ?? MIND_EXTENSIONS,
-    allowlistFile,
     mcpPolicyFile,
     claudeConfigFile: join(home, '..', 'claude.json'),
     makeOpenClaw: () => fake,

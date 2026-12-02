@@ -8,7 +8,6 @@ export interface Deps {
   nodeVersion: string;
   templatesDir: string;
   extensions: readonly MindExtension[];
-  allowlistFile: string;
   mcpPolicyFile: string;
   claudeConfigFile: string;
   makeOpenClaw(profile: string | undefined): OpenClaw;
