@@ -25,6 +25,8 @@
   "devDependencies": {
     "@openclaw-mind/contracts": "workspace:*",
     "@openclaw-mind/agents": "workspace:*",
+    "@openclaw-mind/harness": "workspace:*",
+    "@openclaw-mind/policy": "workspace:*",
     "@openclaw-mind/memory": "workspace:*",
     "esbuild": "^0.28.2",
     "openclaw": "2026.11.13"

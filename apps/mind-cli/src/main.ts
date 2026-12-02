@@ -105,6 +105,7 @@ async function main(argv: string[]): Promise<number> {
       notes: { type: 'string' },
       preset: { type: 'string' },
       model: { type: 'string' },
+      auto: { type: 'boolean', default: false },
       plan: { type: 'string' },
       job: { type: 'string' },
       repo: { type: 'string' },
@@ -169,7 +170,7 @@ async function main(argv: string[]): Promise<number> {
     case 'skill': {
       const [action, ...args] = positionals;
       return runSkill(
-        { home, action, args, text: values.text, file: values.file, by: values.by, evidence: values.evidence, needsTools: values['needs-tools'], verdict: values.verdict, notes: values.notes, model: values.model },
+        { home, action, args, text: values.text, file: values.file, by: values.by, evidence: values.evidence, needsTools: values['needs-tools'], verdict: values.verdict, notes: values.notes, model: values.model, auto: values.auto },
         deps.print,
       );
     }

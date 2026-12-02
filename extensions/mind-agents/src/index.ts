@@ -1,7 +1,7 @@
 import { TIERS } from '@openclaw-mind/contracts';
 import { defineToolPlugin } from 'openclaw/plugin-sdk/tool-plugin';
 import { Type } from 'typebox';
-import { hirePreview, moveIn, proposeSkill, residents, skills } from './tools.js';
+import { hirePreview, moveIn, proposeSkill, residents, reviewSkill, skills } from './tools.js';
 
 /**
  * Thin adapter between OpenClaw's plugin interface and the agents service (ADR-0004).
@@ -50,6 +50,17 @@ export default defineToolPlugin({
       }),
       workspaceAccess: false,
       execute: (params, config) => proposeSkill(config.mindHome, params),
+    }),
+    tool({
+      name: 'mind_skill_review',
+      label: 'Review a skill proposal',
+      description:
+        'Have the high-tier reviewer judge a skill proposal and record its verdict. The review runs the high-tier model itself and records the model it ran on; you cannot supply a verdict, model or tier. It takes a few minutes and costs money, so review each proposal once. The user still accepts.',
+      parameters: Type.Object({
+        proposal: Type.String({ minLength: 1, maxLength: 64, description: 'The proposal id from mind_skills or mind_skill_propose.' }),
+      }),
+      workspaceAccess: false,
+      execute: (params, config) => reviewSkill(config.mindHome, params),
     }),
     tool({
       name: 'mind_skills',

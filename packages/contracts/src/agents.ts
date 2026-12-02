@@ -132,8 +132,12 @@ export const skillProposalSchema = z.object({
   /** Tools or permissions the skill needs beyond what its users already have. */
   needsNewTools: z.array(nonEmpty),
   status: z.enum(PROPOSAL_STATUSES),
-  /** `tier` and `model` say what the reviewer ran on. Accepting needs `tier: 'high'` (ADR-0013). */
-  review: z.object({ by: nonEmpty, verdict: z.enum(REVIEW_VERDICTS), notes: z.string(), at: isoTime, tier: tier.optional(), model: nonEmpty.optional() }).optional(),
+  /**
+   * `tier` and `model` say what the reviewer ran on. Accepting needs `tier: 'high'` and `verified: true` (ADR-0013).
+   * `verified` is set only by the review service, when `model` is the one the runner reported running. A verdict
+   * typed in by a caller carries a model name nobody checked and never counts toward acceptance.
+   */
+  review: z.object({ by: nonEmpty, verdict: z.enum(REVIEW_VERDICTS), notes: z.string(), at: isoTime, tier: tier.optional(), model: nonEmpty.optional(), verified: z.boolean().optional() }).optional(),
   userApproval: z.object({ at: isoTime }).optional(),
 });
 export type SkillProposal = z.infer<typeof skillProposalSchema>;

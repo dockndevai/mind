@@ -7,6 +7,7 @@ Gives the persona the agent community as agent tools. All logic is in `services/
 | `mind_residents()` | Lists residents with role, tier, skills and equipped library skills. |
 | `mind_move_in(name, role, skills, tier?)` | Adds a resident. The tier defaults to mid. |
 | `mind_skill_propose(name, text, evidenceJob)` | Files a skill proposal under the persona's id. |
+| `mind_skill_review(proposal)` | Runs the high-tier model from `tiers.json` over a proposal and records its verdict with the model the run reported. The caller cannot name a model, tier or verdict. |
 | `mind_skills()` | The library, pending proposals and skills flagged for failing jobs. |
 | `mind_hire_preview(planText)` | Dry run: who would fill each seat of a plan's `Agents needed` section. Writes nothing. |
 

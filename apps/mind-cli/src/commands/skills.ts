@@ -1,5 +1,5 @@
 import { REVIEW_VERDICTS, TIERS, type Tier } from '@openclaw-mind/contracts';
-import { readTiers } from '@openclaw-mind/harness';
+import { createClaudeRunner, readTiers, reviewSkillAuto, type AgentRunner } from '@openclaw-mind/harness';
 import { openAgents } from '@openclaw-mind/agents';
 import { readFile } from 'node:fs/promises';
 
@@ -40,6 +40,10 @@ export interface SkillOptions {
   notes: string | undefined;
   /** The model the reviewer ran on. It must be one of the models in `tiers.json`. */
   model: string | undefined;
+  /** Run the high tier's model over the proposal and record what it says. */
+  auto?: boolean;
+  /** The runner for `--auto`. Tests pass a stub. */
+  runner?: AgentRunner;
 }
 
 /** The highest tier whose configured model is `model`, or undefined when no tier runs it. */
@@ -50,8 +54,11 @@ async function tierOf(home: string, model: string): Promise<Tier | undefined> {
 
 const USAGE = `Usage:
   mind skill propose <name> (--text "<procedure>" | --file <path>) --by <agent> --evidence <job> [--needs-tools a,b]
+  mind skill review <proposal> --auto
+                                     runs the high tier's model from tiers.json over the proposal and records its verdict
+                                     with the model the run reported. Accept needs this review.
   mind skill review <proposal> --verdict approve|reject --by <agent> --model <model> [--notes "<text>"]
-                                     accept needs a review on the high tier: --model must be the model tiers.json gives high
+                                     records a verdict you typed in. It cannot be accepted: its model is not checked
   mind skill approve <proposal>      the user approves the new tools a proposal needs
   mind skill accept <proposal>       writes an approved proposal into the library
   mind skill equip <resident> <skill>`;
@@ -78,6 +85,16 @@ export async function runSkill(o: SkillOptions, print: Print): Promise<number> {
       return 0;
     }
     case 'review': {
+      if (o.auto === true) {
+        if (first === undefined || o.verdict !== undefined || o.by !== undefined || o.model !== undefined || o.notes !== undefined) return usage();
+        print(`Reviewing ${first} on the high tier. This takes a few minutes.`);
+        const r = await reviewSkillAuto(o.home, first, { runner: o.runner ?? createClaudeRunner() });
+        const cost = r.costUsd === undefined ? '' : ` Cost $${r.costUsd.toFixed(2)}.`;
+        print(`${r.proposal.name}: ${r.proposal.review?.verdict} on the ${r.tier} tier by ${r.model}. Status is ${r.proposal.status}.${cost}`);
+        if (r.proposal.review?.notes) print(r.proposal.review.notes);
+        if (r.proposal.review?.verdict === 'approve') print(`You can now run: mind skill accept ${r.proposal.id}`);
+        return 0;
+      }
       const verdict = REVIEW_VERDICTS.find((v) => v === o.verdict);
       if (first === undefined || o.by === undefined || verdict === undefined || o.model === undefined) return usage();
       const tier = await tierOf(o.home, o.model);
@@ -86,7 +103,7 @@ export async function runSkill(o: SkillOptions, print: Print): Promise<number> {
         return 2;
       }
       const p = await agents.skills.review(first, verdict, o.by, { tier, model: o.model }, o.notes ?? '');
-      print(`${p.name}: ${verdict} by ${o.by} on the ${tier} tier. Status is ${p.status}.${tier === 'high' ? '' : ' It cannot be accepted: acceptance needs a review on the high tier.'}`);
+      print(`${p.name}: ${verdict} by ${o.by} on the ${tier} tier. Status is ${p.status}.${tier === 'high' ? '' : ' It cannot be accepted: acceptance needs a review on the high tier.'}${tier === 'high' ? ` It cannot be accepted either: the model was typed in. Run mind skill review ${first} --auto.` : ''}`);
       return 0;
     }
     case 'approve': {

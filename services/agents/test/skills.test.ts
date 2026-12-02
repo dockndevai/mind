@@ -69,6 +69,16 @@ describe('accepting', () => {
     await expect(agents.skills.accept(legacy.id)).rejects.toThrow(/no recorded tier/);
   });
 
+  it('does not accept a high-tier review whose model was typed in', async () => {
+    const { agents } = await setup();
+    const p = await propose(agents);
+    const typed = await agents.skills.review(p.id, 'approve', 'bo', { tier: 'high', model: 'opus' });
+    expect(typed.review).toMatchObject({ tier: 'high', model: 'opus' });
+    expect(typed.review?.verified).toBeUndefined();
+    await expect(agents.skills.accept(p.id)).rejects.toThrow(/typed in, not reported by a run.*--auto/);
+    expect(await agents.library.list()).toEqual([]);
+  });
+
   it('records the tier and model of a high-tier review', async () => {
     const { agents } = await setup();
     const p = await propose(agents);

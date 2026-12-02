@@ -12,6 +12,7 @@ export * from './projects.js';
 export * from './runner.js';
 export * from './runners/claude.js';
 export * from './runners/stub.js';
+export * from './skill-review.js';
 export * from './store.js';
 export * from './tiers.js';
 export * from './watcher.js';

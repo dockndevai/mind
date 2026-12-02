@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openAgents } from '@openclaw-mind/agents';
 import { describe, expect, it } from 'vitest';
-import { hirePreview, moveIn, personaId, proposeSkill, residents, skills } from '../src/tools.js';
+import { hirePreview, moveIn, personaId, proposeSkill, residents, reviewSkill, skills } from '../src/tools.js';
 
 /** A MIND home with a mind.config.json the way setup writes it, for the persona id. */
 async function homeWithPersona(id = 'ada'): Promise<string> {
@@ -71,7 +71,7 @@ describe('the agent cannot approve its own changes (ADR-0013)', () => {
   it('registers no tool that accepts a skill, approves one or moves a resident out', async () => {
     const source = await readFile(new URL('../src/index.ts', import.meta.url), 'utf8');
     const names = [...source.matchAll(/name: '(mind_[a-z_]+)'/g)].map((m) => m[1]);
-    expect(names).toEqual(['mind_residents', 'mind_move_in', 'mind_skill_propose', 'mind_skills', 'mind_hire_preview']);
+    expect(names).toEqual(['mind_residents', 'mind_move_in', 'mind_skill_propose', 'mind_skill_review', 'mind_skills', 'mind_hire_preview']);
     expect(source).not.toMatch(/approveByUser|\.accept\(|moveOut|\.review\(/);
   });
 });
@@ -99,5 +99,32 @@ describe('hirePreview', () => {
     expect((await hirePreview(home, { planText: plan('- none') })).message).toBe('The plan needs no helpers.');
     await expect(hirePreview(home, { planText: plan('- x: tier=bogus') })).rejects.toThrow(/Agents needed/);
     await expect(hirePreview(home, { planText: '' })).rejects.toThrow(/planText/);
+  });
+});
+
+describe('mind_skill_review', () => {
+  it('takes only a proposal id: no model, tier or verdict can be supplied', async () => {
+    const home = await homeWithPersona();
+    const stub = { id: 'claude', start: () => Promise.reject(new Error('must not run')) } as const;
+    for (const extra of [{ model: 'opus' }, { tier: 'high' }, { verdict: 'approve' }]) {
+      await expect(reviewSkill(home, { proposal: 'abc', ...extra }, stub)).rejects.toThrow(/Invalid input/);
+    }
+    await expect(reviewSkill(home, {}, stub)).rejects.toThrow(/proposal/);
+  });
+
+  it('records the verdict with the model the run reported and leaves acceptance to the user', async () => {
+    const home = await homeWithPersona('ada');
+    const { proposal } = await proposeSkill(home, { name: 'release-notes', text: '1. Read the log\n2. Write', evidenceJob: 'job-1' });
+    const runner = {
+      id: 'claude',
+      async start(run: { deliverables: readonly string[] }) {
+        await writeFile(run.deliverables[0] as string, 'Verdict: approve\nSpecific and safe.');
+        return { pid: undefined, stop: () => undefined, done: Promise.resolve({ code: 0, timedOut: false, model: 'claude-opus-5-5' }) };
+      },
+    } as unknown as Parameters<typeof reviewSkill>[2];
+    const r = await reviewSkill(home, { proposal }, runner);
+    expect(r).toMatchObject({ proposal, verdict: 'approve', tier: 'high', model: 'claude-opus-5-5' });
+    expect(r.message).toContain('Only the user can accept it');
+    expect((await openAgents(home).skills.get(proposal))?.review).toMatchObject({ verified: true, model: 'claude-opus-5-5' });
   });
 });

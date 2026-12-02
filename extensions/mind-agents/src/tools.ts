@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { openAgents, renderSeatDecisions } from '@openclaw-mind/agents';
+import { createClaudeRunner, reviewSkillAuto, type AgentRunner } from '@openclaw-mind/harness';
 import { CONFIG_FILE_NAME, jobId, skillName, TIERS } from '@openclaw-mind/contracts';
 import { z } from 'zod';
 
@@ -18,6 +19,8 @@ export const moveInInput = z
   .object({ name: text(60), role: text(200), skills: z.array(text(64)).max(20), tier: z.enum(TIERS).optional() })
   .strict();
 export const proposeInput = z.object({ name: skillName, text: text(20_000), evidenceJob: jobId }).strict();
+/** The proposal and nothing else. The model, tier and verdict come from the review run, never from the caller. */
+export const reviewInput = z.object({ proposal: text(64) }).strict();
 export const hirePreviewInput = z.object({ planText: text(50_000) }).strict();
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -56,6 +59,27 @@ export async function proposeSkill(home: string, input: unknown) {
   return {
     proposal: p.id,
     message: `Proposed skill ${p.name} as ${p.id}, from job ${p.evidenceJob}. A different agent must review it, then the user accepts it. You cannot accept it yourself.`,
+  };
+}
+
+/**
+ * Reviews a skill proposal on the high tier and records the verdict. `runner` is the harness's Claude Code runner;
+ * tests pass a stub. Accepting stays with the user.
+ */
+export async function reviewSkill(home: string, input: unknown, runner: AgentRunner = createClaudeRunner()) {
+  const { proposal } = parseInput(reviewInput, input);
+  const r = await reviewSkillAuto(home, proposal, { runner });
+  const review = r.proposal.review;
+  return {
+    proposal: r.proposal.id,
+    verdict: review?.verdict,
+    tier: r.tier,
+    model: r.model,
+    notes: review?.notes ?? '',
+    message:
+      review?.verdict === 'approve'
+        ? `Approved ${r.proposal.name} on the ${r.tier} tier (${r.model}). Only the user can accept it, with \`mind skill accept ${r.proposal.id}\`.`
+        : `Rejected ${r.proposal.name} on the ${r.tier} tier (${r.model}). The proposal is closed. Propose a revised skill to try again.`,
   };
 }
 
