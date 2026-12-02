@@ -19,6 +19,8 @@ export const MIND_EXTENSIONS: readonly MindExtension[] = [
   { name: 'mind-core', path: join(extensionsDir, 'mind-core'), configFor: (answers) => ({ mindHome: answers.mindHome }) },
   { name: 'mind-memory', path: join(extensionsDir, 'mind-memory'), configFor: (answers) => ({ mindHome: answers.mindHome }) },
   { name: 'mind-agents', path: join(extensionsDir, 'mind-agents'), configFor: (answers) => ({ mindHome: answers.mindHome }) },
+  { name: 'mind-projects', path: join(extensionsDir, 'mind-projects'), configFor: (answers) => ({ mindHome: answers.mindHome }) },
+  { name: 'mind-observability', path: join(extensionsDir, 'mind-observability'), configFor: (answers) => ({ mindHome: answers.mindHome }) },
   // Jobs run in a detached `mind job run`, so this one also needs to know where the CLI is.
   { name: 'mind-execution', path: join(extensionsDir, 'mind-execution'), configFor: (answers) => ({ mindHome: answers.mindHome, mindCli: mindCliFile }) },
 ];
