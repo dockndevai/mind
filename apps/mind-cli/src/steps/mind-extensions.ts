@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { expectedVersion, type MindExtension } from '../extensions.js';
+import { declaredTools } from './persona-tools.js';
 import type { PluginInfo } from '../openclaw/port.js';
 import type { Step, StepContext } from '../step.js';
 
@@ -21,9 +22,15 @@ function problems(ext: MindExtension, ctx: StepContext, want: string, have: Plug
   ];
 }
 
-/** What loading the plugin showed that is wrong. Empty when it loaded cleanly and registered every tool it declares. */
-function loadProblems(ext: MindExtension, { health }: PluginInfo): string[] {
+/**
+ * What loading the plugin showed that is wrong. Empty when it loaded cleanly, registered every tool it declares,
+ * and declares the same tools as the repository's copy (a changed extension whose version was not bumped).
+ */
+async function loadProblems(ext: MindExtension, { health }: PluginInfo): Promise<string[]> {
+  const inRepo = await declaredTools([ext]);
+  const stale = inRepo.filter((t) => !health.declaredTools.includes(t));
   return [
+    ...(stale.length > 0 ? [`${ext.name} in OpenClaw is older than the repository's copy (missing ${stale.join(', ')})`] : []),
     ...(health.loaded ? [] : [`${ext.name} did not load`]),
     ...health.errors.map((e) => `${ext.name}: ${e}`),
     ...health.declaredTools.filter((t) => !health.registeredTools.includes(t)).map((t) => `${ext.name} did not register its tool ${t}`),
@@ -49,7 +56,7 @@ export const mindExtensions: Step = {
           fix: `Remove it with \`openclaw plugins uninstall ${ext.name}\`, then run \`mind setup\` again.`,
         };
       }
-      const issues = wrong.length > 0 || !have ? wrong : loadProblems(ext, have);
+      const issues = wrong.length > 0 || !have ? wrong : await loadProblems(ext, have);
       if (issues.length > 0) failing.push(ext.name);
       found.push(...issues);
     }
@@ -65,7 +72,7 @@ export const mindExtensions: Step = {
     for (const ext of ctx.extensions) {
       const want = await expectedVersion(ext);
       let have = await ctx.openclaw.plugin(ext.name);
-      const loadsBadly = have !== null && problems(ext, ctx, want, have).length === 0 && loadProblems(ext, have).length > 0;
+      const loadsBadly = have !== null && problems(ext, ctx, want, have).length === 0 && (await loadProblems(ext, have)).length > 0;
       if (have?.version !== want || loadsBadly) {
         await ctx.openclaw.installPlugin(ext.path);
         ctx.restore[RECORD] = JSON.stringify([...ours(ctx).add(ext.name)].sort());

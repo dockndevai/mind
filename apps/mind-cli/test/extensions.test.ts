@@ -149,6 +149,18 @@ describe('mind-extensions step', () => {
     expect((await h.fake.plugin('mind-core'))?.version).toBe(await expectedVersion(mindCore));
   });
 
+  it('reinstalls an extension whose installed copy lacks a tool the repository declares, even at the same version', async () => {
+    const h = await makeHarness();
+    const file = await writeAnswers(h.home);
+    await runSetup(setup(file), h.deps);
+    const installed = h.fake.plugins.get('mind-execution')!;
+    installed.health = { ...installed.health, declaredTools: installed.health.declaredTools.slice(1), registeredTools: installed.health.registeredTools.slice(1) };
+    h.fake.mutations.length = 0;
+
+    expect(await runSetup(setup(file), h.deps)).toBe(0);
+    expect(h.fake.mutations).toEqual(['installPlugin mind-execution']);
+  });
+
   it('refuses to replace a plugin of the same id that MIND did not install', async () => {
     const h = await makeHarness();
     h.fake.plugins.set('mind-core', {

@@ -2,7 +2,7 @@
   "id": "mind-execution",
   "name": "MIND execution",
   "description": "Lets the persona start, follow, answer and cancel MIND jobs, and answer the approval requests policy files for the user.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "configSchema": {
     "type": "object",
     "required": [
