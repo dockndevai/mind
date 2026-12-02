@@ -2,6 +2,8 @@
 
 Status: accepted (2026-12-02)
 
+Superseded in part by ADR-0018.
+
 ## Context
 
 Jobs move through phases. If an agent decides when its own job advances, a confused or manipulated agent can skip review, loop forever or corrupt job state.

@@ -2,6 +2,8 @@
 
 Status: accepted (2026-12-02)
 
+Superseded in part by ADR-0018.
+
 ## Context
 
 Several workers may run at once. Coding agents edit files and run commands.
