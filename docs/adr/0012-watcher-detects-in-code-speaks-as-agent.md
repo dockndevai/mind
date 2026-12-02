@@ -13,3 +13,7 @@ Split the watcher. A scheduled sweep in the harness detects stalls, dead agents,
 ## Consequences
 
 Detection costs no tokens and cannot be argued with. The user still deals with one voice that understands context. Two parts must be kept consistent: every finding the sweep can emit needs a line the agent can explain.
+
+## Amendment (M6)
+
+The messages the watcher sends are written by code, not by an agent. `formatForUser` turns each event into a fixed message and the dispatcher sends it once, so the contract in ARCHITECTURE (what happened first, one concrete question, how to reply) holds for every message, costs no tokens, and cannot drift from what the sweep found. The agent half is the persona: it answers status questions and turns the user's replies into `mind_job_answer`, `mind_job_cancel` and `mind_approval_answer`. The consequence above now reads: every event the sweep can emit has an exact message in the formatter's tests.
