@@ -102,7 +102,7 @@ mind/
 │   └── contracts/          shared types and schemas
 ├── extensions/             OpenClaw plugins
 │   └── mind-core/          the mind_status tool, and the template for new extensions
-├── services/               memory, agents, harness; policy comes later
+├── services/               memory, agents, harness, policy
 ├── skills/                 specialist role definitions (from M3)
 ├── templates/
 │   ├── workspace/          persona workspace files rendered by setup
@@ -420,7 +420,7 @@ The user chose an allowlist model. Routine development commands run without a pr
 
 M0 implements this with OpenClaw's own exec approvals, set for the persona agent only. Setup installs a starter allowlist of programs (file inspection, `git`, `rg`, `node`, `npm`, `pnpm`), sets the agent to ask on anything else, and relies on OpenClaw's default of denying when nobody answers.
 
-OpenClaw matches the program's path, not its arguments. Allowing `git` therefore allows every `git` subcommand, including a force-push. The rules under which job agents work forbid that. From M4 the `claude` runner enforces the most important of them for job agents (no push, no merge, edits confined by path, no forge credentials), described under Running agents. Rules for the persona's own shell still rest on instructions until M5, when the policy service applies rules at the level of the full command and records every decision.
+OpenClaw matches the program's path, not its arguments. Allowing `git` therefore allows every `git` subcommand, including a force-push. The rules under which job agents work forbid that. From M4 the `claude` runner enforces the most important of them for job agents (no push, no merge, edits confined by path, no forge credentials), described under Running agents. The policy service (below) applies rules at the level of the full command and records every decision. Until the harness and the persona's shell call it, job agents still run under the tables in the harness and the persona's shell under the allowlist and its instructions.
 
 Approval of a command is not a sandbox. An approved command can touch any file the Gateway process can reach. Worktrees, added in M4, keep tasks from overwriting each other and confine file edits. Containers are what will confine a task's shell.
 
@@ -428,12 +428,37 @@ Approval of a command is not a sandbox. An approved command can touch any file t
 
 These are written into every agent's instructions and enforced by the harness and policy, not left to the agent's goodwill.
 
-- May comment on issues and pull requests, open pull requests, push branches, and message teammates.
+- May comment on issues and pull requests, open pull requests, and message teammates. Their branches are pushed by the harness (the action `branch.push`); `git push` in an agent's own shell is denied.
 - Never merges or closes a pull request. Never force-pushes. Never deploys. Never changes production data.
 - Never deletes files outside its worktree, branches, worktrees, or another agent's output.
 - Never widens its own assignment.
 
 Reversible work proceeds without asking. Anything irreversible goes to the user.
+
+### The policy service
+
+`services/policy` (`@openclaw-mind/policy`) is the one place that decides whether an agent may run a command or take an action. It reads no prompt and runs no command. Its data shapes are in `packages/contracts/src/policy.ts`, and every file it reads is validated by them.
+
+- **Rules.** A command rule names a program, optionally a prefix of its arguments and flags that must be among them (`git push`, `--force`, `-f`, `+*`), a level, an effect (`allow`, `ask` or `deny`) and a reason. Conditions limit it: the working directory is inside the agent's worktree, every path argument is inside it (or one is outside), the branch is the agent's own (an unknown branch counts as shared). A rule may name the roles it applies to and whether it writes. A locked default deny cannot be overridden. Otherwise a project's rule beats a default one, then the most specific rule wins, then the stricter. Anything no rule covers is level 2 and asks. Named actions (`pr.merge`, `deploy`, `branch.push`) work the same way.
+- **Roles.** Each role has a ceiling: the highest level it may reach, whether it may write, and what `ask` becomes. A job agent cannot ask the user, so its `ask` is `deny`. The ceiling applies after the rule, so a rule that allows cannot lift a role above it.
+
+| Role | Highest level | Writes | Ask becomes |
+|---|---|---|---|
+| persona | 3 | yes | ask |
+| planner, plan reviewer, watcher | 0 | no | deny |
+| reviewer | 1 | no | deny |
+| builder, test author, helper, executor | 1 | yes | deny |
+
+- **Commands.** `parseCommand` splits a line into the commands it would run: `&&`, `||`, `;`, `|`, `&` and newlines separate them, command substitutions, backticks and `sh -c` scripts add theirs, and `timeout`, `env`, `nice` and the like are peeled off. Quoting is honored. It refuses what it cannot read with certainty: an unbalanced quote, a subshell, a here-document, process substitution, `eval`, a program or `sh -c` script known only at run time, `git -c`, and environment variables that change what runs (`PATH`, `GIT_*`, `LD_*`). `decide` then judges each command and the strictest wins. Output redirects count as writes. Deleting or moving is checked by path: an argument outside the worktree, or one that cannot be resolved, is denied, as is the worktree itself or its `.git`. A `cd` earlier in the line moves the directory later commands are judged in. Paths are compared as text, so the caller passes real paths.
+- **Defaults.** Reading and `git status|diff|log|show` are level 0. `git add|commit` inside the worktree, the project's test, build, lint and typecheck scripts, and `node`, `python` and test runners are level 1. Installs are level 2 and ask, so a builder is denied them until a project allows them in its `policy.json`. `git push`, `gh`, `ssh`, publishing and anything that looks like a deploy (`kubectl apply`, `terraform apply`, `helm upgrade`, `az ... create|delete`) are level 3 and ask. A forced or deleting push, `git reset --hard` on a shared branch, `rm`, `mv` or `cp` outside the worktree, and `sudo` are denied for everyone. Creating a branch with `git checkout -b` is the persona's: a job agent's branch comes from the harness.
+- **Projects.** `<MIND home>/projects/<project>/policy.json` adds rules and actions, changes a role's ceiling field by field, adds shared branches and sets how long an approval waits. A planner, plan reviewer, watcher or reviewer stays read-only whatever it says. A file that does not parse is an error, not a fallback to the defaults.
+- **For Claude Code.** `claudeToolRules(policy, role, worktree, extras)` returns the `--tools`, `--allowedTools` and `--disallowedTools` values for a role: `Bash(<command> *)` for each allow it can state exactly, `Edit(//absolute/path)` for the agent's deliverables, its worktree when the role writes and the bus, and a `Bash` deny for everything the role may not do. A test holds it to what the harness grants today: no wider, and every harness deny still denied.
+- **For OpenClaw.** `openclawAllowlist(policy)` returns the program paths for the persona's exec allowlist, and lists the programs for which a program-level pattern allows more than policy does. `git` is the main one: the pattern allows `push`, `merge` and `reset --hard`, so the persona's `AGENTS.md` rule still has to cover them.
+- **Approvals.** An `ask` becomes a file in `state/approvals/` with an id derived from who asked for what, one sentence of context and one question, for the chat formatter. `approve`, `yes` and `ok` allow, anything else denies, and a request nobody answers within the project's time (an hour by default) expires to a deny. Asking again while one is waiting returns the same request.
+- **Audit.** `state/audit.jsonl` holds one line per decision: time, actor, role, job, project, the command or action, level, effect, rule and reason. `authorize` writes it, and so does every answer and every expiry. `mind policy check` is a dry run and writes nothing.
+- **CLI.** `mind policy check "<command>" [--role r] [--project p] [--cwd dir] [--worktree dir] [--branch b]` exits 0 for allow, 3 for ask and 1 for deny. `mind policy show`, `mind approvals`, `mind approve <id>`, `mind deny <id>` and `mind audit [--job id] [--since 1d]` read and answer the rest.
+
+Command approval is still not a sandbox. A command the policy allows can reach anything the user can; containers (ADR-0006) confine it. Budgets are not part of this service yet.
 
 ## Talking to the user
 
@@ -496,7 +521,7 @@ OpenClaw's plugin SDK changes between releases. MIND therefore:
 | M2 | `mind-memory`: decision log, ledger, lessons | In progress: store and CLI done, extension pending |
 | M3 | `mind-agents`: roster, moving in, message bus, skill exchange, hiring | In progress: core done, extension pending |
 | M4 | `mind-execution`: harness, job phases, output checks, model tiers, queueing, the watcher's sweep | In progress: service, CLI and office source done, extension pending |
-| M5 | `mind-policy`: policy service, approvals, budgets, audit | Planned |
+| M5 | `mind-policy`: policy service, approvals, budgets, audit | In progress: service and CLI done, harness and persona wiring pending |
 | M6 | `mind-projects` and `mind-observability`: project registry, the watcher's voice, cost, an office view of who is working | In progress: office view done |
 | M7 | Remote workers and community release | Planned |
 

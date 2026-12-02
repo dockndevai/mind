@@ -9,6 +9,7 @@ import { runJob } from './commands/job.js';
 import { runWatch } from './commands/watch.js';
 import { runLearn, runLessons } from './commands/learn.js';
 import { runLedger } from './commands/ledger.js';
+import { runApprovals, runAnswer, runAudit, runPolicy } from './commands/policy.js';
 import { runMoveIn, runMoveOut, runResidents } from './commands/residents.js';
 import { runSetup } from './commands/setup.js';
 import { runSkill, runSkills } from './commands/skills.js';
@@ -38,6 +39,11 @@ const USAGE = `Usage:
   mind skill propose|review|approve|accept|equip ...   (mind skill for details)
   mind hire --plan <plan.md> [--job <id>] [--home <dir>]   dry run
   mind job new|advance|run|status|answer|cancel|prune ...   (mind job for details)
+  mind policy check "<command>" [--role r] [--project p] [--cwd dir] [--worktree dir] [--branch b] [--home <dir>]
+  mind policy show [--project p] [--home <dir>]
+  mind approvals [--home <dir>]   requests waiting for an answer
+  mind approve|deny <id> [--home <dir>]
+  mind audit [--job <id>] [--since 1d] [--actor a] [--effect allow|ask|deny] [--home <dir>]
   mind watch [--once] [--home <dir>]   sweep running jobs for stalls, dead agents and free queue slots
 
 --home defaults to $MIND_HOME, then ~/mind-home. --profile selects an OpenClaw profile.`;
@@ -97,6 +103,12 @@ async function main(argv: string[]): Promise<number> {
       apply: { type: 'boolean', default: false },
       once: { type: 'boolean', default: false },
       source: { type: 'string' },
+      cwd: { type: 'string' },
+      worktree: { type: 'string' },
+      branch: { type: 'string' },
+      actor: { type: 'string' },
+      since: { type: 'string' },
+      effect: { type: 'string' },
       'no-openclaw': { type: 'boolean', default: false },
       help: { type: 'boolean', default: false },
     },
@@ -147,6 +159,17 @@ async function main(argv: string[]): Promise<number> {
         deps.print,
       );
     }
+    case 'policy': {
+      const [action, ...args] = positionals;
+      return runPolicy({ home, action, args, role: values.role, project: values.project, cwd: values.cwd, worktree: values.worktree, branch: values.branch, actor: values.actor, job: values.job }, deps.print);
+    }
+    case 'approvals':
+      return runApprovals({ home }, deps.print);
+    case 'approve':
+    case 'deny':
+      return runAnswer({ home, id: positionals[0], answer: command }, deps.print);
+    case 'audit':
+      return runAudit({ home, job: values.job, since: values.since, actor: values.actor, effect: values.effect }, deps.print);
     case 'watch': {
       const stop = new AbortController();
       process.once('SIGINT', () => stop.abort());
