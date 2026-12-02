@@ -81,6 +81,10 @@ export const roleCeilingSchema = z.strictObject({
 });
 export type RoleCeiling = z.infer<typeof roleCeilingSchema>;
 
+/** Hosts a job agent's shell may reach. Anything not listed is blocked by the sandbox. */
+export const networkPolicySchema = z.strictObject({ allowedDomains: z.array(nonEmpty) });
+export type NetworkPolicy = z.infer<typeof networkPolicySchema>;
+
 /** The resolved policy: defaults with a project's overrides applied. */
 export const policySchema = z.strictObject({
   project: nonEmpty.optional(),
@@ -91,6 +95,8 @@ export const policySchema = z.strictObject({
   sharedBranches: z.array(nonEmpty),
   /** How long an unanswered approval waits before it counts as a no. */
   approvalTtlMs: z.number().int().positive(),
+  /** What a sandboxed job agent can reach. Absent means nothing. */
+  network: networkPolicySchema.optional(),
 });
 export type Policy = z.infer<typeof policySchema>;
 
@@ -101,6 +107,8 @@ export const projectPolicySchema = z.strictObject({
   roles: z.record(nonEmpty, roleCeilingSchema.partial()).optional(),
   sharedBranches: z.array(nonEmpty).optional(),
   approvalTtlMs: z.number().int().positive().optional(),
+  /** Hosts added to the defaults. */
+  network: networkPolicySchema.optional(),
 });
 export type ProjectPolicy = z.infer<typeof projectPolicySchema>;
 

@@ -3,6 +3,7 @@ import { PLAN_REVIEW_VERDICTS, PHASE_SPECS, type Verdict } from '@openclaw-mind/
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
+import { exactBashRule } from '@openclaw-mind/policy';
 import { git, HARNESS_IDENTITY } from '../git.js';
 import type { AgentRun, AgentRunner, RunHandle, RunResult } from '../runner.js';
 
@@ -17,6 +18,14 @@ const behaviorSchema = z.object({
   ask: z.string().optional(),
   /** Shell commands this agent tries and the runner refuses, so the harness has denials to audit. */
   denied: z.array(z.string()).optional(),
+  /**
+   * A command the agent needs and policy asks the user about. Its first run stops at the refusal, like Claude Code
+   * does: no deliverable, the command as a denial. Once the user approves it the rule is in the agent's scope and
+   * the run goes through. A resumed run that was refused finishes without it.
+   */
+  needs: z.string().optional(),
+  /** Stop with the run's own spending cap reached, once. */
+  hitBudget: z.boolean().optional(),
 });
 
 /** `stub.json` in a job directory scripts the stub for that job. Every key is optional. */
@@ -119,7 +128,8 @@ export function createStubRunner(): AgentRunner {
       const behavior = config.behavior[run.agentId] ?? config.behavior[run.role] ?? {};
       await mkdir(dirname(run.logFile), { recursive: true });
       await writeFile(run.pidFile, `${process.pid}\n`);
-      await appendFile(run.logFile, `stub ${run.agentId} (${run.role}) attempt ${run.attempt} on ${run.model}\n`);
+      await appendFile(run.logFile, `stub ${run.agentId} (${run.role}) attempt ${run.attempt} on ${run.model} (session ${run.session.id}${run.session.resume ? ', resumed' : ''})\n`);
+      if (run.session.resume) await appendFile(run.logFile, `told: ${run.continuation ?? ''}\n`);
       let stopped = false;
       let timedOut = false;
       let wake: () => void = () => undefined;
@@ -135,6 +145,15 @@ export function createStubRunner(): AgentRunner {
         }
         if (config.delayMs > 0) await Promise.race([sleep(config.delayMs), interrupted]);
         if (stopped || timedOut) return { code: null, timedOut };
+        const usage = { costUsd: config.usage?.costUsd ?? 0, ...(config.usage === undefined ? {} : { inputTokens: config.usage.inputTokens, outputTokens: config.usage.outputTokens }) };
+        if (behavior.needs !== undefined && !run.session.resume && !run.scope.allow.includes(exactBashRule(behavior.needs))) {
+          await appendFile(run.logFile, `stub refused: ${behavior.needs}\n`);
+          return { code: 0, timedOut: false, ...usage, turns: 1, denials: [behavior.needs, ...(behavior.denied ?? [])].map((target) => ({ tool: 'Bash', target })) };
+        }
+        if (behavior.hitBudget === true && run.attempt === 1) {
+          await appendFile(run.logFile, 'stub reached its spending cap\n');
+          return { code: 1, timedOut: false, ...usage, turns: 1, budget: 'agent_cost' };
+        }
         if (behavior.fail === true) {
           await appendFile(run.logFile, 'stub told to fail\n');
           return { code: 1, timedOut: false };
@@ -144,8 +163,8 @@ export function createStubRunner(): AgentRunner {
         return {
           code: 0,
           timedOut: false,
-          costUsd: config.usage?.costUsd ?? 0,
-          ...(config.usage === undefined ? {} : { inputTokens: config.usage.inputTokens, outputTokens: config.usage.outputTokens }),
+          ...usage,
+          turns: 1,
           ...(behavior.denied === undefined ? {} : { denials: behavior.denied.map((target) => ({ tool: 'Bash', target })) }),
         };
       };

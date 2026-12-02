@@ -47,6 +47,7 @@ export function mergePolicy(base: Policy, override: ProjectPolicy, project?: str
     roles,
     sharedBranches: [...new Set([...base.sharedBranches, ...(override.sharedBranches ?? [])])],
     approvalTtlMs: override.approvalTtlMs ?? base.approvalTtlMs,
+    network: { allowedDomains: [...new Set([...(base.network?.allowedDomains ?? []), ...(override.network?.allowedDomains ?? [])])] },
   };
 }
 

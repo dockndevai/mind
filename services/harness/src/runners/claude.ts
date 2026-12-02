@@ -36,6 +36,25 @@ export function agentEnv(base: NodeJS.ProcessEnv, agentId: string): Record<strin
   };
 }
 
+/**
+ * Claude Code's sandbox settings for a run, passed through `--settings`. `autoAllowBashIfSandboxed` stays off so the
+ * allow list from policy still decides what runs, and the sandbox only limits what an allowed command can touch.
+ * `allowUnsandboxedCommands` is off so the agent cannot ask for a command to run outside it, and `failIfUnavailable`
+ * makes a machine that cannot sandbox fail the run instead of quietly running unconfined.
+ */
+export function sandboxSettings(plan: NonNullable<AgentRun['sandbox']>, swap: (path: string) => string = (p) => p): string {
+  return JSON.stringify({
+    sandbox: {
+      enabled: true,
+      failIfUnavailable: true,
+      autoAllowBashIfSandboxed: false,
+      allowUnsandboxedCommands: false,
+      filesystem: { allowWrite: plan.allowWrite.map(swap), denyWrite: plan.denyWrite.map(swap) },
+      network: { allowedDomains: plan.allowedDomains },
+    },
+  });
+}
+
 /** The `claude` arguments for a run. Paths are resolved first because permission rules compare real paths. */
 export function claudeArgs(run: AgentRun, real: { worktree: string; jobDir: string }): string[] {
   const swap = (rule: string): string => rule.split(run.cwd).join(real.worktree).split(run.jobDir).join(real.jobDir);
@@ -44,7 +63,8 @@ export function claudeArgs(run: AgentRun, real: { worktree: string; jobDir: stri
     '--output-format', 'stream-json',
     '--verbose',
     '--safe-mode',
-    '--no-session-persistence',
+    ...(run.session.resume ? ['--resume', run.session.id] : ['--session-id', run.session.id]),
+    ...(run.sandbox === undefined ? [] : ['--settings', sandboxSettings(run.sandbox, swap)]),
     '--model', run.model,
     '--max-budget-usd', String(run.maxBudgetUsd),
     '--permission-mode', 'dontAsk',
@@ -63,6 +83,9 @@ export interface ResultLine {
   /** Fresh input, cache writes and cache reads together. */
   inputTokens?: number;
   outputTokens?: number;
+  turns?: number;
+  /** Claude Code stopped the run at `--max-budget-usd`. */
+  budgetHit?: boolean;
   denials?: Denial[];
 }
 
@@ -85,7 +108,7 @@ export function readResultLine(log: string): ResultLine | undefined {
   for (const line of log.split('\n').reverse()) {
     if (!line.startsWith('{') || !line.includes('"type":"result"')) continue;
     try {
-      const r = JSON.parse(line) as { type?: unknown; total_cost_usd?: unknown; is_error?: unknown; usage?: Record<string, unknown>; permission_denials?: unknown };
+      const r = JSON.parse(line) as { type?: unknown; subtype?: unknown; total_cost_usd?: unknown; is_error?: unknown; num_turns?: unknown; usage?: Record<string, unknown>; permission_denials?: unknown };
       if (r.type !== 'result') continue;
       const u = r.usage;
       const denials = denialsOf(r.permission_denials);
@@ -93,6 +116,8 @@ export function readResultLine(log: string): ResultLine | undefined {
         isError: r.is_error === true,
         ...(typeof r.total_cost_usd === 'number' ? { costUsd: r.total_cost_usd } : {}),
         ...(u === undefined || typeof u !== 'object' ? {} : { inputTokens: count(u['input_tokens']) + count(u['cache_creation_input_tokens']) + count(u['cache_read_input_tokens']), outputTokens: count(u['output_tokens']) }),
+        ...(typeof r.num_turns === 'number' ? { turns: count(r.num_turns) } : {}),
+        ...(r.subtype === 'error_max_budget_usd' ? { budgetHit: true } : {}),
         ...(denials.length === 0 ? {} : { denials }),
       };
     } catch {
@@ -114,7 +139,7 @@ export function createClaudeRunner(bin = 'claude', baseEnv: NodeJS.ProcessEnv = 
       const real = { worktree: await realpath(run.cwd), jobDir: await realpath(run.jobDir) };
       await mkdir(dirname(run.logFile), { recursive: true });
       const log = openSync(run.logFile, 'a');
-      const prompt = await readFile(run.promptFile, 'utf8');
+      const prompt = run.session.resume && run.continuation !== undefined ? run.continuation : await readFile(run.promptFile, 'utf8');
       const child = spawn(bin, claudeArgs(run, real), { cwd: real.worktree, env: agentEnv(baseEnv, run.agentId), stdio: ['pipe', log, log], detached: true });
       if (child.pid !== undefined) await writeFile(run.pidFile, `${child.pid}\n`);
       child.stdin?.on('error', () => undefined);
@@ -145,6 +170,8 @@ export function createClaudeRunner(bin = 'claude', baseEnv: NodeJS.ProcessEnv = 
             timedOut,
             ...(result?.costUsd === undefined ? {} : { costUsd: result.costUsd }),
             ...(result?.inputTokens === undefined ? {} : { inputTokens: result.inputTokens, outputTokens: result.outputTokens ?? 0 }),
+            ...(result?.turns === undefined ? {} : { turns: result.turns }),
+            ...(result?.budgetHit === true ? { budget: 'agent_cost' as const } : {}),
             ...(result?.denials === undefined ? {} : { denials: result.denials }),
           });
         };

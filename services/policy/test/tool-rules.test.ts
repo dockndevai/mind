@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { claudeToolRules, defaultPolicy, editRule, mergePolicy } from '../src/index.js';
+import { claudeToolRules, defaultPolicy, editRule, exactBashRule, isEvasive, isLiteral, mergePolicy } from '../src/index.js';
 
 const policy = defaultPolicy();
 const WT = '/real/work/wt';
@@ -81,5 +81,44 @@ describe('claudeToolRules', () => {
     expect(r.deny).not.toContain('Bash(kubectl apply *)');
     expect(r.allow).not.toContain('Bash(kubectl apply *)');
     expect(claudeToolRules(policy, 'executor', WT).deny).toContain('Bash(kubectl apply *)');
+  });
+});
+
+describe('commands the user approved for one job', () => {
+  const grants = ['pnpm add left-pad'];
+
+  it('adds an exact allow rule and lifts the deny an ask rule wrote for it', () => {
+    const before = claudeToolRules(policy, 'builder', WT);
+    expect(before.deny).toContain('Bash(pnpm add *)');
+    const after = claudeToolRules(policy, 'builder', WT, { grants });
+    expect(after.allow).toContain('Bash(pnpm add left-pad)');
+    expect(after.deny).not.toContain('Bash(pnpm add *)');
+    // The rest of the policy is untouched: nothing else about the role changed.
+    expect(after.deny.filter((d) => d !== 'Bash(pnpm add *)')).toEqual(before.deny.filter((d) => d !== 'Bash(pnpm add *)'));
+    expect(after.allow.filter((a) => a !== 'Bash(pnpm add left-pad)')).toEqual(before.allow);
+  });
+
+  it('grants each command of a chain and the whole line', () => {
+    const r = claudeToolRules(policy, 'builder', WT, { grants: ['pnpm add left-pad && pnpm test'] });
+    expect(r.allow).toEqual(expect.arrayContaining(['Bash(pnpm add left-pad && pnpm test)', 'Bash(pnpm add left-pad)', 'Bash(pnpm test)']));
+  });
+
+  it('states the command as typed, and says when it cannot be stated exactly', () => {
+    expect(exactBashRule("perl -e 'print 42'")).toBe("Bash(perl -e 'print 42')");
+    expect(isLiteral('pnpm add left-pad')).toBe(true);
+    for (const c of ['rm *.log', 'echo (hi)', 'echo a\\b']) expect(isLiteral(c), c).toBe(false);
+  });
+
+  it('never lifts a deny that is a deny, whatever the user approved', () => {
+    const r = claudeToolRules(policy, 'builder', WT, { grants: ['git push --force origin main', 'sudo ls'] });
+    expect(r.deny).toContain('Bash(sudo *)');
+    expect(r.deny).toContain('Bash(git push *)');
+  });
+});
+
+describe('isEvasive', () => {
+  it('recognises the forms a job agent is never offered', () => {
+    for (const c of ['git -c core.x=1 status', 'sh -c "pnpm add x"', 'bash script.sh', 'eval "$X"', 'ls | sh']) expect(isEvasive(c), c).toBe(true);
+    for (const c of ['pnpm add left-pad', 'npm install lodash']) expect(isEvasive(c), c).toBe(false);
   });
 });

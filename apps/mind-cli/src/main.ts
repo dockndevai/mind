@@ -2,6 +2,7 @@
 import { parseArgs } from 'node:util';
 import { OpenClawCli } from './openclaw/cli.js';
 import { DEFAULT_OFFICE_PORT, runOffice } from './commands/office.js';
+import { detachedJobRunner } from './detach.js';
 import { runDecide, runDecisions } from './commands/decide.js';
 import { runDoctor } from './commands/doctor.js';
 import { runHire } from './commands/hire.js';
@@ -218,7 +219,7 @@ async function main(argv: string[]): Promise<number> {
       return runApprovals({ home }, deps.print);
     case 'approve':
     case 'deny':
-      return runAnswer({ home, id: positionals[0], answer: command }, deps.print);
+      return runAnswer({ home, id: positionals[0], answer: command }, deps.print, { harness: openHarness({ home, runners: defaultRunners(), rolesDir }), launch: detachedJobRunner(home) });
     case 'audit':
       return runAudit({ home, job: values.job, since: values.since, actor: values.actor, effect: values.effect }, deps.print);
     case 'watch': {
@@ -229,7 +230,7 @@ async function main(argv: string[]): Promise<number> {
       const stop = new AbortController();
       process.once('SIGINT', () => stop.abort());
       process.once('SIGTERM', () => stop.abort());
-      return runWatch({ home, once: values.once, signal: stop.signal, notifier: await resolveNotifier(home, deps) }, deps.print);
+      return runWatch({ home, once: values.once, signal: stop.signal, notifier: await resolveNotifier(home, deps), launch: detachedJobRunner(home) }, deps.print);
     }
     case 'office': {
       const port = values.port === undefined ? DEFAULT_OFFICE_PORT : Number(values.port);

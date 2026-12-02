@@ -6,6 +6,8 @@ import { createStubRunner, openHarness } from '@openclaw-mind/harness';
 import { describe, expect, it } from 'vitest';
 import { runJob, type JobOptions } from '../src/commands/job.js';
 import { rolesDir } from '../src/paths.js';
+import { runAnswer } from '../src/commands/policy.js';
+import { detachedJobRunner } from '../src/detach.js';
 import { runWatch } from '../src/commands/watch.js';
 
 const git = (cwd: string, ...args: string[]): string =>
@@ -141,5 +143,53 @@ describe('mind watch', () => {
     expect(out.join('\n')).toContain('1 active');
     expect(await readFile(join(home, 'state', 'watcher', 'last-report.txt'), 'utf8')).toContain('Watched');
     expect(root).toBeDefined();
+  });
+
+  it('starts the detached runner for a job it promotes, as the extension does for a job started from chat', async () => {
+    const { repo, home, out, make } = await setup();
+    const h = make(home);
+    const a = await h.create({ repo, title: 'First', runner: 'stub' });
+    const b = await h.create({ repo, title: 'Second', runner: 'stub' });
+    await h.cancel(a.id);
+    const launched: string[] = [];
+    expect(await runWatch({ home, once: true, launch: (id) => void launched.push(id) }, (l) => out.push(l), make)).toBe(0);
+    expect(launched).toEqual([b.id]);
+    expect(out.join('\n')).toContain(`Started a runner for: ${b.id}`);
+  });
+});
+
+describe('detachedJobRunner', () => {
+  it('runs `mind job run <id> --home <home>` in the background and logs to the job directory', async () => {
+    const { root, home } = await setup();
+    const cli = join(root, 'fake-mind.mjs');
+    await writeFile(cli, 'import { writeFileSync } from "node:fs"; writeFileSync(process.argv[6] + "/ran.txt", process.argv.slice(2).join(" "));\n');
+    await mkdir(home, { recursive: true });
+    detachedJobRunner(home, cli)('j1');
+    const marker = join(home, 'ran.txt');
+    for (let i = 0; i < 50 && !(await readFile(marker, 'utf8').catch(() => '')); i++) await new Promise((r) => setTimeout(r, 100));
+    expect(await readFile(marker, 'utf8')).toBe(`job run j1 --home ${home}`);
+    expect((await readFile(join(home, 'state', 'jobs', 'j1', 'run.log'), 'utf8'))).toBe('');
+  });
+});
+
+describe('mind approve on a job parked for it', () => {
+  it('resumes the job and starts its runner, and says when you said no', async () => {
+    for (const answer of ['approve', 'deny'] as const) {
+      const { repo, home, out, make } = await setup();
+      const h = make(home);
+      const j = await h.create({ repo, title: 'Needs a package', runner: 'stub', project: 'p' });
+      await writeFile(join(home, 'state', 'jobs', j.id, 'stub.json'), JSON.stringify({ behavior: { builder: { needs: 'pnpm add left-pad' } } }));
+      const parked = await runJob({ home, action: 'run', args: [j.id], repo: undefined, title: undefined, type: undefined, project: undefined, tags: undefined, planFirst: false, runner: undefined, issue: undefined, base: undefined, olderThan: undefined, apply: false }, (l) => out.push(l), make);
+      expect(parked).toBe(3);
+      expect(out.join('\n')).toMatch(/Waiting for you \(awaiting_approval\) in build/);
+      const id = (await h.jobs.read(j.id)).park?.approvals?.[0]?.id as string;
+      expect(out.join('\n')).toContain(`mind approve ${id}  |  mind deny ${id}`);
+      out.length = 0;
+      const launched: string[] = [];
+      expect(await runAnswer({ home, id, answer }, (l) => out.push(l), { harness: h, launch: (jobId) => void launched.push(jobId) })).toBe(answer === 'approve' ? 0 : 1);
+      expect(launched).toEqual([j.id]);
+      expect(out.join('\n')).toContain(`Job ${j.id} is working again${answer === 'deny' ? ', told that you said no' : ''}.`);
+      expect((await h.jobs.read(j.id)).phase).toBe('build');
+    }
   });
 });

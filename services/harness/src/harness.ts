@@ -10,25 +10,27 @@ import {
   type AgentRecord,
   type Job,
   type JobType,
+  type ParkApproval,
   type Phase,
   type Resident,
   type RunnerId,
   type TemporaryHire,
 } from '@openclaw-mind/contracts';
-import { randomBytes } from 'node:crypto';
-import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
-import { basename, join } from 'node:path';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { mkdir, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
 import { helperSpec, helperSpecFromRecord, phaseSpec, type AgentSpec } from './agent-specs.js';
 import { openAlerts } from './alerts.js';
+import { budgetScale, jobBreach } from './budgets.js';
 import { check } from './checks.js';
 import { transitionEvents, type EventSink } from './events.js';
 import { paths, readHarnessConfig, readProjectConfig, readTiers } from './files.js';
-import { changedLines, commitLeftovers } from './git.js';
+import { changedLines, commitLeftovers, git } from './git.js';
 import { assemblePrompt, readRoleTemplate, renderHelperOutputs, renderJobContext, SAFETY_RULES } from './instructions.js';
 import { ledgerEntries } from './ledger.js';
-import { phasesOf } from './machine.js';
+import { lastPhaseFinish, phasesOf } from './machine.js';
 import { openProjects } from './projects.js';
-import type { AgentRun, Denial, RunHandle, RunnerRegistry } from './runner.js';
+import type { AgentRun, Denial, RunHandle, RunnerRegistry, SandboxPlan } from './runner.js';
 import { openJobs, TransitionError, type NewEvent } from './store.js';
 import { ensureWorktree, removeWorktree, repoRoot, resolveCommit } from './worktrees.js';
 
@@ -202,20 +204,20 @@ export function openHarness(deps: HarnessDeps) {
   }
 
   /** Moves a deliverable that already exists aside as `<name>.round<N>`, so a new run cannot pass on the old file. */
-  async function archive(jobDir: string, file: string): Promise<string | undefined> {
-    const from = join(jobDir, file);
+  async function archive(dir: string, file: string): Promise<string | undefined> {
+    const from = join(dir, file);
     if ((await readText(from)) === undefined) return undefined;
     const dot = file.lastIndexOf('.');
     const [stem, ext] = [file.slice(0, dot), file.slice(dot)];
-    const n = (await readdir(jobDir)).filter((f) => f.startsWith(`${stem}.round`)).length + 1;
-    const to = join(jobDir, `${stem}.round${n}${ext}`);
+    const n = (await readdir(dir)).filter((f) => f.startsWith(`${stem}.round`)).length + 1;
+    const to = join(dir, `${stem}.round${n}${ext}`);
     await rename(from, to);
     return to;
   }
 
   async function helperOutputs(jobDir: string, except: string): Promise<{ id: string; text: string }[]> {
     const dir = join(jobDir, 'helpers');
-    const files = (await readdir(dir).catch(() => [] as string[])).filter((f) => f.endsWith('.md') && f !== `${except}.md`).sort();
+    const files = (await readdir(dir).catch(() => [] as string[])).filter((f) => f.endsWith('.md') && f !== `${except}.md` && !/\.round\d+\.md$/.test(f)).sort();
     const out: { id: string; text: string }[] = [];
     for (const f of files) {
       const text = (await readText(join(dir, f))) ?? '';
@@ -274,8 +276,11 @@ export function openHarness(deps: HarnessDeps) {
     await ensureWorktree({ repo: job.repo, path: spec.worktree, branch: spec.branch, base: spec.baseFrom });
     const notes: string[] = [];
     const deliverable = spec.deliverables[0];
-    if (spec.kind === 'phase' && deliverable !== undefined) {
-      const moved = await archive(jobDir, basename(deliverable));
+    // An agent picked up where it stopped keeps its files and its prompt: the session already holds both.
+    const resuming = job.resume?.agentId === spec.id ? job.resume : undefined;
+    // A job-scoped helper is invoked again in later phases, and its earlier notes stay as a round.
+    if (resuming === undefined && deliverable !== undefined && (spec.kind === 'phase' || spec.scope === 'job')) {
+      const moved = await archive(dirname(deliverable), basename(deliverable));
       if (moved !== undefined) notes.push(`An earlier attempt at ${basename(deliverable)} is kept at ${moved}. Write a new one at ${deliverable}.`);
     }
     if (spec.role === 'planner') {
@@ -285,8 +290,13 @@ export function openHarness(deps: HarnessDeps) {
     const attempts = (job.agents.find((a) => a.id === spec.id)?.attempts ?? 0) + 1;
     const promptFile = join(jobDir, 'agents', `${spec.id}.prompt.md`);
     await mkdir(join(jobDir, 'agents'), { recursive: true });
-    if ((await readText(promptFile)) !== undefined) await rename(promptFile, join(jobDir, 'agents', `${spec.id}.prompt.${attempts - 1}.md`));
-    await writeFile(promptFile, await buildPrompt(job, spec, attempts, notes));
+    if (resuming === undefined || (await readText(promptFile)) === undefined) {
+      if ((await readText(promptFile)) !== undefined) await rename(promptFile, join(jobDir, 'agents', `${spec.id}.prompt.${attempts - 1}.md`));
+      await writeFile(promptFile, await buildPrompt(job, spec, attempts, notes));
+    }
+    const policyFor = await loadPolicy(home, job.project);
+    const session = resuming === undefined ? { id: randomUUID(), resume: false } : { id: resuming.sessionId, resume: true };
+    const sandbox = await sandboxPlan(job, spec, ctx, policyFor.network?.allowedDomains ?? []);
     const run: AgentRun = {
       jobId: job.id,
       agentId: spec.id,
@@ -302,12 +312,16 @@ export function openHarness(deps: HarnessDeps) {
       pidFile: join(jobDir, 'logs', `${spec.id}.pid`),
       model: spec.model,
       timeoutMs: ctx.cfg.phaseTimeoutMinutes * 60_000,
-      maxBudgetUsd: ctx.cfg.maxBudgetUsdPerAgent,
-      scope: claudeToolRules(await loadPolicy(home, job.project), spec.role, spec.worktree, {
+      maxBudgetUsd: ctx.cfg.maxBudgetUsdPerAgent * budgetScale(job),
+      scope: claudeToolRules(policyFor, spec.role, spec.worktree, {
         jobDir,
         deliverables: spec.deliverables,
         team: (await community.bus(job.id).team().catch(() => undefined)) !== undefined,
+        grants: job.grants ?? [],
       }),
+      session,
+      ...(resuming === undefined ? {} : { continuation: resuming.note }),
+      ...(sandbox === undefined ? {} : { sandbox }),
       deliverables: spec.deliverables,
     };
     const handle = await runners[job.runner].start(run);
@@ -325,6 +339,7 @@ export function openHarness(deps: HarnessDeps) {
       ...(spec.feeds === undefined ? {} : { feeds: spec.feeds }),
       resident: spec.resident !== undefined,
       status: 'running',
+      sessionId: session.id,
       attempts,
       ...(handle.pid === undefined ? {} : { pid: handle.pid }),
       branch: spec.branch,
@@ -366,6 +381,44 @@ export function openHarness(deps: HarnessDeps) {
     if (denials.length > 0) await jobs.note(job.id, `${spec.id}: ${denials.length} tool call(s) were refused by policy (see "mind audit --job ${job.id}")`);
   }
 
+  /** Files in a job's directory that only the harness writes. A sandboxed shell cannot change them either. */
+  const HARNESS_FILES = ['job.json', 'notes.md', 'agents', 'logs'];
+
+  /**
+   * What confines an agent's shell (ADR-0006, without containers). Git needs to write outside the worktree to commit:
+   * the shared object store, the worktree's own admin directory and the refs and reflogs of this job's branches.
+   * Nothing else in the repository is writable, so a command cannot move another branch or edit the repository's config.
+   */
+  async function sandboxPlan(job: Job, spec: AgentSpec, ctx: Context, allowedDomains: readonly string[]): Promise<SandboxPlan | undefined> {
+    if (!ctx.cfg.sandbox.enabled || job.runner !== 'claude') return undefined;
+    const worktree = await realpath(spec.worktree);
+    const gitDir = (await git(worktree, ['rev-parse', '--absolute-git-dir'])).trim();
+    const common = resolve(worktree, (await git(worktree, ['rev-parse', '--git-common-dir'])).trim());
+    const jobDir = p.jobDir(job.id);
+    return {
+      allowWrite: [join(common, 'objects'), gitDir, join(common, 'refs', 'heads', 'mind', job.id), join(common, 'logs', 'refs', 'heads', 'mind', job.id), ...ctx.cfg.sandbox.extraWritePaths],
+      denyWrite: HARNESS_FILES.map((f) => join(jobDir, f)),
+      allowedDomains: [...allowedDomains],
+    };
+  }
+
+  /**
+   * The tool calls a runner refused that a person could approve: shell commands policy asks about at level 2 or
+   * below. Each becomes a request waiting for the user. A command already answered for this agent is not asked
+   * again, and anything policy denies outright stays denied.
+   */
+  async function askAboutDenials(job: Job, spec: AgentSpec, denials: readonly Denial[]): Promise<ParkApproval[]> {
+    const worktree = await realpath(spec.worktree).catch(() => spec.worktree);
+    const asked: ParkApproval[] = [];
+    for (const d of denials) {
+      if (d.tool !== 'Bash' || d.target === '' || asked.some((a) => a.command === d.target)) continue;
+      const e = await policy.escalate({ input: { actor: spec.id, role: spec.role, cwd: worktree, worktree, branch: spec.branch, command: d.target }, jobId: job.id, project: job.project });
+      if (e.approval !== undefined) asked.push({ id: e.approval.id, command: d.target, grants: e.grants, status: 'pending' });
+      else if (e.refused === 'answered') await jobs.note(job.id, `${spec.id} tried "${d.target}" again after the request for it was answered, so it was not asked about again`);
+    }
+    return asked;
+  }
+
   const CHANGES_CODE = new Set(['builder', 'test-author', 'executor', 'helper']);
 
   /** Runs these agents side by side and records how each ended. Returns whether the phase timed out or the job was cancelled. */
@@ -388,14 +441,24 @@ export function openHarness(deps: HarnessDeps) {
         const text = file === undefined ? undefined : await readText(file);
         const outputLines = text !== undefined ? lineCount(text) : spec.role === 'builder' ? await changedLines(spec.worktree, job.baseRef) : 0;
         await auditDenials(job, spec, result.denials ?? []);
-        const after = await commit(job.id, {
-          type: 'agent_exited',
+        const exit = {
           agentId: spec.id,
           code: result.code,
           outputLines,
           ...(result.costUsd === undefined ? {} : { costUsd: result.costUsd }),
           ...(result.inputTokens === undefined ? {} : { inputTokens: result.inputTokens, outputTokens: result.outputTokens ?? 0 }),
-        });
+          ...(result.turns === undefined ? {} : { turns: result.turns }),
+        };
+        const asked = await askAboutDenials(job, spec, result.denials ?? []);
+        const limit = ctx.cfg.maxBudgetUsdPerAgent * budgetScale(job);
+        const after = await commit(
+          job.id,
+          asked.length > 0
+            ? { type: 'agent_blocked', ...exit, block: { kind: 'approval', approvals: asked } }
+            : result.budget === undefined
+              ? { type: 'agent_exited', ...exit }
+              : { type: 'agent_blocked', ...exit, block: { kind: 'budget', budget: result.budget, limit, spent: result.costUsd ?? limit } },
+        );
         if (after === undefined) cancelled = true;
       }),
     );
@@ -408,6 +471,24 @@ export function openHarness(deps: HarnessDeps) {
     const later = phasesOf(job).filter((x) => x === 'test' || x === 'review').map((x) => ({ id: PHASE_SPECS[x].role, role: PHASE_SPECS[x].role }));
     const members = [{ id: 'builder', role: 'builder' }, ...helpers.map((h) => ({ id: h.id, role: 'helper' })), ...later];
     await bus.createTeam(buildManifest(job.id, members, now(), 'builder'));
+  }
+
+  /**
+   * A job-scoped helper has been on the team since build and is needed again in each phase after. Its notes are stale
+   * once a phase has finished since it last ran. A helper that never ran has no record and is not stale, only unfinished.
+   */
+  function staleHelper(job: Job, id: string): boolean {
+    const a = job.agents.find((x) => x.id === id);
+    return a !== undefined && a.kind === 'helper' && a.scope === 'job' && a.status === 'standing' && (a.endedAt === undefined || Date.parse(a.endedAt) <= lastPhaseFinish(job));
+  }
+
+  /** A phase after build: its agent, preceded or joined by the job-scoped helpers whose notes have gone stale. */
+  function laterStages(job: Job, ctx: Context, tiers: Awaited<ReturnType<typeof readTiers>>, phase: AgentPhase): AgentSpec[][] {
+    const primary = phaseSpec({ home, job, phase, tiers, residents: ctx.residents });
+    const helpers = job.agents.filter((a) => staleHelper(job, a.id)).map((a) => ({ ...helperSpecFromRecord(home, job, a, ctx.residents), phase }));
+    const feeders = helpers.filter((h) => h.feeds === 'builder');
+    const alongside = helpers.filter((h) => h.feeds !== 'builder');
+    return feeders.length > 0 ? [feeders, [primary, ...alongside]] : [[primary, ...alongside]];
   }
 
   /** The agents of a build phase, in the order they must start. A helper that feeds the builder goes first. */
@@ -430,7 +511,7 @@ export function openHarness(deps: HarnessDeps) {
     }
     await ensureTeam(job, helpers);
     const todo = (s: AgentSpec): Promise<boolean> =>
-      s.kind === 'helper' ? readText(s.deliverables[0] ?? '').then((t) => (t ?? '').trim() === '') : Promise.resolve(true);
+      s.kind === 'helper' ? (staleHelper(job, s.id) ? Promise.resolve(true) : readText(s.deliverables[0] ?? '').then((t) => (t ?? '').trim() === '')) : Promise.resolve(true);
     const pending = (await Promise.all(helpers.map(async (h) => ((await todo(h)) ? h : undefined)))).filter((h): h is AgentSpec => h !== undefined);
     const feeders = pending.filter((h) => h.feeds === 'builder');
     const alongside = pending.filter((h) => h.feeds !== 'builder');
@@ -450,8 +531,10 @@ export function openHarness(deps: HarnessDeps) {
     const tiers = await readTiers(home);
     const jobDir = p.jobDir(id);
 
-    const stages: AgentSpec[][] | { missing: string[] } =
-      phase === 'build' ? await buildStages(job, ctx, tiers) : [[phaseSpec({ home, job, phase, tiers, residents: ctx.residents })]];
+    const breach = jobBreach(job, ctx.cfg.budgets);
+    if (breach !== undefined) return (await commit(id, { type: 'budget_exceeded', ...breach })) ?? (await jobs.read(id));
+
+    const stages: AgentSpec[][] | { missing: string[] } = phase === 'build' ? await buildStages(job, ctx, tiers) : laterStages(job, ctx, tiers, phase);
     if (!Array.isArray(stages)) return (await commit(id, { type: 'outputs_missing', missing: stages.missing })) ?? (await jobs.read(id));
 
     for (const [i, stage] of stages.entries()) {
@@ -461,7 +544,8 @@ export function openHarness(deps: HarnessDeps) {
       const current = await jobs.read(id);
       if (current.phase !== phase) return current;
       if (i < stages.length - 1) {
-        const missing = (await check(jobDir, 'build')).missing.filter((m) => m.startsWith('helpers/') && stage.some((s) => m === `helpers/${s.id}.md`));
+        const missing: string[] = [];
+        for (const s of stage) if (s.kind === 'helper' && ((await readText(s.deliverables[0] ?? '')) ?? '').trim() === '') missing.push(`helpers/${s.id}.md`);
         if (missing.length > 0) return (await commit(id, { type: 'outputs_missing', missing, blame: stage.map((s) => s.id) })) ?? (await jobs.read(id));
       }
     }
@@ -493,8 +577,41 @@ export function openHarness(deps: HarnessDeps) {
     }
   }
 
+  const leaseFile = (id: string): string => join(p.jobDir(id), 'run.lock');
+  const alive = (pid: number): boolean => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (e) {
+      return (e as NodeJS.ErrnoException).code === 'EPERM';
+    }
+  };
+
+  /** The process running this job, when there is one: the one that holds its lease and is still alive. */
+  async function runnerOf(id: string): Promise<number | undefined> {
+    const pid = Number((await readText(leaseFile(id)))?.trim());
+    return Number.isInteger(pid) && pid > 0 && alive(pid) ? pid : undefined;
+  }
+
+  /** One process runs a job at a time. A lease left by a process that died is taken over. */
+  async function lease(id: string): Promise<() => Promise<void>> {
+    const holder = await runnerOf(id);
+    if (holder !== undefined && holder !== process.pid) throw new Error(`job ${id} is already being run by process ${holder}`);
+    await writeFile(leaseFile(id), `${process.pid}\n`);
+    return () => rm(leaseFile(id), { force: true });
+  }
+
   /** Advances the job until it ends, parks, or waits in the queue. Returns the job as it then stands. */
   async function run(id: string, onStep?: (job: Job) => void): Promise<Job> {
+    const release = await lease(id);
+    try {
+      return await runLoop(id, onStep);
+    } finally {
+      await release();
+    }
+  }
+
+  async function runLoop(id: string, onStep?: (job: Job) => void): Promise<Job> {
     let job = await jobs.read(id);
     for (let step = 0; step < MAX_STEPS; step++) {
       if (isTerminal(job.phase) || job.phase === 'need_human') return job;
@@ -507,9 +624,43 @@ export function openHarness(deps: HarnessDeps) {
     throw new Error(`job ${id} did not settle after ${MAX_STEPS} steps`);
   }
 
+  /**
+   * Moves jobs parked on approval requests along when those requests have been answered or have expired, whoever
+   * answered them: `mind approve`, the persona, or time. Idempotent, so every place that answers calls it and the
+   * watcher calls it again. Returns the jobs that are working again.
+   */
+  async function resumeApproved(): Promise<string[]> {
+    const resumed: string[] = [];
+    for (const job of (await jobs.list()).jobs.filter((j) => j.phase === 'need_human' && j.park?.kind === 'awaiting_approval')) {
+      const approvals = await policy.approvals(job.project);
+      for (const waiting of (job.park?.approvals ?? []).filter((a) => a.status === 'pending')) {
+        const found = await approvals.get(waiting.id);
+        if (found?.status === 'pending') continue;
+        const status = found?.status === 'approved' ? 'approved' : found?.status === 'expired' ? 'expired' : 'denied';
+        await commit(job.id, { type: 'approval_answered', approvalId: waiting.id, status, ...(found?.answer === undefined ? {} : { answer: found.answer }) });
+      }
+      const now = await jobs.read(job.id);
+      if (now.phase === 'queued') await promote(now.project);
+      const after = await jobs.read(job.id);
+      if (isActive(after.phase) && after.phase !== 'intake') resumed.push(job.id);
+    }
+    return resumed;
+  }
+
+  /** Answers every request a job waits on with the same words, as `mind job answer` does for an approval park. */
+  async function answerApprovals(job: Job, text: string): Promise<void> {
+    const approvals = await policy.approvals(job.project);
+    for (const a of (job.park?.approvals ?? []).filter((x) => x.status === 'pending')) await approvals.resolve(a.id, text, 'user');
+    await resumeApproved();
+  }
+
   async function answer(id: string, text: string): Promise<Job> {
     const before = await jobs.read(id);
     const park = before.park;
+    if (park?.kind === 'awaiting_approval') {
+      await answerApprovals(before, text);
+      return jobs.read(id);
+    }
     const { after } = await jobs.apply(id, { type: 'human_answer', answer: text }).catch((e: unknown) => {
       throw e instanceof TransitionError ? new Error(e.message) : e;
     });
@@ -562,7 +713,7 @@ export function openHarness(deps: HarnessDeps) {
     return found;
   }
 
-  return { jobs, alerts, create, promote, advance, run, answer, cancel, prune, commit };
+  return { jobs, alerts, create, promote, advance, run, runnerOf, answer, resumeApproved, cancel, prune, commit };
 }
 export type Harness = ReturnType<typeof openHarness>;
 
