@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "MIND observability extension for OpenClaw: cost and tokens per job, agent and day, and who is doing what right now, as agent tools",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "files": [
     "dist",
     "openclaw.plugin.json",

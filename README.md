@@ -55,3 +55,7 @@ Register a repository as a project with `mind project add <name> --repo <path>`,
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) describes the design.
 - [docs/adr](docs/adr) records the decisions behind it.
+
+## Licence
+
+MIND is licensed under the [Apache License 2.0](LICENSE). See [NOTICE](NOTICE) and [ADR-0020](docs/adr/0020-apache-2-0-licence.md).

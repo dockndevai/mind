@@ -1,0 +1,8 @@
+MIND
+Copyright 2026 dockndevai
+
+This product is licensed under the Apache License, Version 2.0. See LICENSE.
+
+MIND builds on OpenClaw (https://github.com/openclaw/openclaw, MIT licence). It
+does not copy or modify OpenClaw source. It installs OpenClaw separately and
+talks to it through its documented plugin, configuration and CLI interfaces.

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "MIND agent community: roster, message bus, skill exchange and hiring",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

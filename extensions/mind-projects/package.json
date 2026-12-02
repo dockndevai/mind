@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "description": "MIND projects extension for OpenClaw: list projects, add or infer one from a repository, show a project board and its job limit, as agent tools",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "Apache-2.0",
   "files": [
     "dist",
     "openclaw.plugin.json",
