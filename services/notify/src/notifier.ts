@@ -5,7 +5,15 @@ import { dirname } from 'node:path';
 export interface Notifier {
   readonly id: string;
   /** Delivers one message. Rejects when it could not, so the caller can try again later. */
-  send(text: string): Promise<void>;
+  send(text: string, about?: NoticeAbout): Promise<void>;
+}
+
+/** What a message is about, so a notifier can route it: to the orchestrator that started the job. */
+export interface NoticeAbout {
+  /** The job the message is about. Absent for an approval that no job asked for. */
+  job?: string;
+  /** The kind of event, such as `question` or `done`. */
+  kind: string;
 }
 
 export interface FakeNotifier extends Notifier {

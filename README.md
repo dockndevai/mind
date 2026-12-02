@@ -20,12 +20,24 @@ cd mind
 
 The script checks prerequisites and starts `mind setup`, which asks a few questions and configures everything else. It is safe to run again.
 
-## Hearing from MIND
+## Orchestrators
 
-When your channel is WhatsApp or Telegram, MIND messages you in that chat when a job needs you, an approval is waiting, a phase stalls for 90 minutes or an agent dies, and when a job ends. Each message ends with a question and how to reply. Reply in your own words: your agent turns `approve <job-id>`, `answer <job-id> <text>`, `cancel <job-id>` and `approve <request-id>` into the matching action. Setup asks whether you want this (`notify` in `mind.config.json`, on by default for those channels).
+You talk only to an orchestrator: an agent with its own name and role (Banner for general work, Bruce for issue triage). It decides whether to answer, to start a job, or to report on one, and follows each job through. Setup creates the first. Add or remove others any time:
 
 ```bash
-mind notify test --dry-run   # print what OpenClaw would send, deliver nothing
+mind orchestrator add --answers bruce.json   # {"name": "Bruce", "role": "triage incoming issues", "channel": "telegram"}
+mind orchestrator list
+mind orchestrator remove bruce               # undoes what it added; its workspace is kept
+```
+
+Each orchestrator has its own workspace, OpenClaw agent, tools, model and channel. A WhatsApp account routes to one agent, so a second orchestrator on WhatsApp needs its own linked account (`"account": "<id>"`) or another channel. Jobs run from a copy of the `mind` CLI that setup bundles into `<MIND home>/runtime`, so the Gateway never needs to read this checkout.
+
+## Hearing from MIND
+
+When an orchestrator has a WhatsApp or Telegram channel, the orchestrator that started a job tells you in that chat when the job needs you, an approval is waiting, a phase stalls for 90 minutes or an agent dies, and when it ends. MIND runs the orchestrator's own turn with delivery, so the message is in its voice and lands in the session you chat in, and your reply has context. It settles what it can itself and asks you only when it must. Each message ends with a question and how to reply, and your reply can be in your own words. The address is the first `allowFrom` entry of the channel in OpenClaw, which for WhatsApp in self-chat mode is your own number; set `notifyTarget` in the setup answers to use another. `notify` in `mind.config.json` is `orchestrator` (the default for those channels), `direct` (plain text through `openclaw message send`, with no agent turn) or `none`. If an orchestrator's turn fails, the plain text is sent instead.
+
+```bash
+mind notify test --dry-run   # print what would run, deliver nothing
 mind notify test             # send one test message to yourself
 mind watch --install-service # write ~/Library/LaunchAgents/ai.mind.watcher.plist
 ```

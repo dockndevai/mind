@@ -1,17 +1,17 @@
-import type { Step } from '../step.js';
+import type { OrchestratorStep } from '../step.js';
 
 /**
- * Pins the persona to a Claude model and runs it through the local Claude Code login, for this agent only.
+ * Pins the orchestrator to a Claude model and runs it through the local Claude Code login, for this agent only.
  * OpenClaw's own `models auth login --method cli` would switch every agent on the machine, so it is not used.
  */
-export const personaModel: Step = {
+export const personaModel: OrchestratorStep = {
   id: 'persona-model',
   needs: ['openclaw-agent'],
-  title: 'Persona model through Claude Code',
+  title: 'Orchestrator model through Claude Code',
   async check(ctx) {
-    const { persona, model } = ctx.answers;
-    const current = await ctx.openclaw.agentModel(persona.id);
-    if (!current) return { kind: 'blocked', reason: `OpenClaw does not know agent "${persona.id}"`, fix: 'Run `mind setup`.' };
+    const { id: personaId, model } = ctx.orchestrator;
+    const current = await ctx.openclaw.agentModel(personaId);
+    if (!current) return { kind: 'blocked', reason: `OpenClaw does not know agent "${personaId}"`, fix: 'Run `mind setup`.' };
     if (current.model === model && current.runtime === 'claude-cli') return { kind: 'satisfied' };
     if (ctx.claudeCode.kind !== 'logged-in') {
       return {
@@ -23,14 +23,14 @@ export const personaModel: Step = {
             : 'Run `claude auth login`, then `mind setup` again.',
       };
     }
-    return { kind: 'needed', reason: `agent "${persona.id}" does not run ${model} through Claude Code` };
+    return { kind: 'needed', reason: `agent "${personaId}" does not run ${model} through Claude Code` };
   },
   async apply(ctx) {
-    await ctx.openclaw.routeAgentThroughClaudeCode(ctx.answers.persona.id, ctx.answers.model);
+    await ctx.openclaw.routeAgentThroughClaudeCode(ctx.orchestrator.id, ctx.orchestrator.model);
   },
   async undo(ctx) {
-    if (await ctx.openclaw.agentModel(ctx.answers.persona.id)) {
-      await ctx.openclaw.clearAgentModel(ctx.answers.persona.id, ctx.answers.model);
+    if (await ctx.openclaw.agentModel(ctx.orchestrator.id)) {
+      await ctx.openclaw.clearAgentModel(ctx.orchestrator.id, ctx.orchestrator.model);
     }
   },
 };

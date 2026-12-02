@@ -115,14 +115,15 @@ async function work(ctx: StepContext) {
   const servers = Object.fromEntries(Object.entries(plan.servers).filter(([name]) => !current[name] || mine.has(name)));
   const stale = Object.keys(servers).filter((name) => !current[name] || !isDeepStrictEqual(shape(current[name]), shape(servers[name] ?? {})));
   const patterns = Object.keys(servers).map((name) => `${name}__*`);
-  const others = (await ctx.openclaw.listAgents()).filter((a) => a.id !== ctx.answers.persona.id);
+  const orchestrators = new Set<string>(ctx.answers.orchestrators.map((o) => o.id));
+  const others = (await ctx.openclaw.listAgents()).filter((a) => !orchestrators.has(a.id));
   const denies = await Promise.all(others.map(async (a) => ({ id: a.id, deny: await ctx.openclaw.toolDeny(a.id) })));
   const exposed = denies.filter((d) => patterns.some((p) => !d.deny.includes(p)));
   return { servers, stale, patterns, exposed };
 }
 
 /**
- * Gives the persona the MCP servers Claude Code has. OpenClaw starts the persona's Claude Code without Claude
+ * Gives the orchestrators the MCP servers Claude Code has. OpenClaw starts an orchestrator's Claude Code without Claude
  * Code's own servers, so they are registered in OpenClaw (`mcp.servers`). Those are visible to every agent, so
  * each other agent gets a `tools.deny` for them and behaves exactly as before.
  */

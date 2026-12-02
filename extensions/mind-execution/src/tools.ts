@@ -75,13 +75,14 @@ async function runInBackground(ex: Execution, job: Job): Promise<boolean> {
   return true;
 }
 
-export async function jobNew(ex: Execution, input: unknown) {
+/** `orchestrator` is the agent that called the tool, as OpenClaw reports it. The job records it so its notices come back through that agent. */
+export async function jobNew(ex: Execution, input: unknown, orchestrator?: string) {
   const { repo, title, type, tags, planFirst } = parseInput(newInput, input);
   const info = await stat(repo).catch(() => undefined);
   if (info === undefined || !info.isDirectory()) throw new Error(`${repo} is not a directory on this machine. A job needs the path of a local git repository.`);
   await ex.runner.ensureAvailable();
   const job = await ex.harness
-    .create({ repo, title, runner: 'claude', ...(type === undefined ? {} : { type }), ...(tags === undefined ? {} : { tags }), ...(planFirst === undefined ? {} : { planFirst }) })
+    .create({ repo, title, runner: 'claude', ...(orchestrator === undefined ? {} : { orchestrator }), ...(type === undefined ? {} : { type }), ...(tags === undefined ? {} : { tags }), ...(planFirst === undefined ? {} : { planFirst }) })
     .catch((e: unknown) => {
       throw new Error(`Cannot start a job in ${repo}: ${e instanceof Error ? e.message : String(e)}. A job needs a local git repository with at least one commit.`);
     });

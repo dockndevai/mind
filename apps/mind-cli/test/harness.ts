@@ -4,7 +4,15 @@ import { join } from 'node:path';
 import type { Deps, Prompts } from '../src/deps.js';
 import { MIND_EXTENSIONS, type MindExtension } from '../src/extensions.js';
 import { mcpPolicyFile, templatesDir } from '../src/paths.js';
+import type { RuntimeFiles } from '../src/runtime.js';
 import { FakeOpenClaw } from './fake-openclaw.js';
+
+/** A runtime of three small files, so a setup test does not bundle the real CLI. */
+export const fakeRuntime: RuntimeFiles = new Map([
+  ['main.js', '#!/usr/bin/env node\nconsole.log("fake mind runtime");\n'],
+  ['mind-runtime.json', '{"mindVersion":"test"}\n'],
+  ['templates/roles/builder.md', 'builder\n'],
+]);
 
 export interface Harness {
   deps: Deps;
@@ -17,6 +25,10 @@ export interface Harness {
 const noPrompts = (calls: string[]): Prompts => ({
   askAnswers: async () => {
     calls.push('askAnswers');
+    return null;
+  },
+  askOrchestrator: async () => {
+    calls.push('askOrchestrator');
     return null;
   },
   askToken: async () => {
@@ -42,7 +54,7 @@ export async function makeHarness(
     templatesDir,
     extensions: opts.extensions ?? MIND_EXTENSIONS,
     mcpPolicyFile,
-    repoRoot: '/work/mind',
+    buildRuntime: async () => fakeRuntime,
     homeDir: '/Users/someone',
     claudeConfigFile: join(home, '..', 'claude.json'),
     makeOpenClaw: () => fake,

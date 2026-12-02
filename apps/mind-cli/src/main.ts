@@ -7,6 +7,7 @@ import { runDoctor } from './commands/doctor.js';
 import { runHire } from './commands/hire.js';
 import { runJob } from './commands/job.js';
 import { runNotify } from './commands/notify.js';
+import { runOrchestrator } from './commands/orchestrator.js';
 import { runProject, runProjects } from './commands/project.js';
 import { installService } from './commands/service.js';
 import { runWatch } from './commands/watch.js';
@@ -20,16 +21,19 @@ import { runSetup } from './commands/setup.js';
 import { runSkill, runSkills } from './commands/skills.js';
 import { runUninstall } from './commands/uninstall.js';
 import type { Deps } from './deps.js';
+import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { MIND_EXTENSIONS } from './extensions.js';
-import { defaultMindHome, expandHome, mcpPolicyFile, mindCliFile, repoRoot, rolesDir, templatesDir } from './paths.js';
+import { defaultMindHome, expandHome, mcpPolicyFile, mindCliFile, rolesDir, templatesDir } from './paths.js';
 import { resolveNotifier } from './notify/resolve.js';
 import { probeClaudeCode } from './probe.js';
+import { bundleRuntime, runtimeCliFile } from './runtime.js';
 import { clackPrompts } from './prompts.js';
 
 const USAGE = `Usage:
   mind setup [--config <file>] [--profile <name>] [--yes]
+  mind orchestrator add [--answers <file>] | list | remove <id>   [--profile <name>] [--home <dir>]
   mind doctor [--profile <name>] [--home <dir>]
   mind uninstall [--purge] [--profile <name>] [--home <dir>]
   mind office [--port 4600] [--demo] [--source openclaw|mind] [--no-openclaw] [--profile <name>] [--home <dir>]
@@ -65,7 +69,7 @@ const deps: Deps = {
   templatesDir,
   extensions: MIND_EXTENSIONS,
   mcpPolicyFile,
-  repoRoot,
+  buildRuntime: bundleRuntime,
   homeDir: homedir(),
   claudeConfigFile: join(homedir(), '.claude.json'),
   makeOpenClaw: (profile) => new OpenClawCli(profile),
@@ -81,6 +85,8 @@ async function main(argv: string[]): Promise<number> {
     allowPositionals: true,
     options: {
       config: { type: 'string' },
+      answers: { type: 'string' },
+      orchestrator: { type: 'string' },
       profile: { type: 'string' },
       home: { type: 'string' },
       yes: { type: 'boolean', default: false },
@@ -140,6 +146,10 @@ async function main(argv: string[]): Promise<number> {
   switch (command) {
     case 'setup':
       return runSetup({ config: values.config, profile: values.profile, yes: values.yes }, deps);
+    case 'orchestrator': {
+      const [action, ...args] = positionals;
+      return runOrchestrator({ home, action, args, answers: values.answers, profile: values.profile }, deps);
+    }
     case 'doctor':
       return runDoctor({ home, profile: values.profile }, deps);
     case 'uninstall':
@@ -191,7 +201,7 @@ async function main(argv: string[]): Promise<number> {
               }),
         });
       return runJob(
-        { home, action, args, repo: values.repo, title: values.title, type: values.type, project: values.project, tags: values.tags, planFirst: values['plan-first'], runner: values.runner, issue: values.issue, base: values.base, olderThan: values['older-than'], apply: values.apply },
+        { home, action, args, repo: values.repo, title: values.title, type: values.type, project: values.project, tags: values.tags, planFirst: values['plan-first'], runner: values.runner, issue: values.issue, orchestrator: values.orchestrator, base: values.base, olderThan: values['older-than'], apply: values.apply },
         deps.print,
         makeHarness,
       );
@@ -220,7 +230,7 @@ async function main(argv: string[]): Promise<number> {
       return runAudit({ home, job: values.job, since: values.since, actor: values.actor, effect: values.effect }, deps.print);
     case 'watch': {
       if (values['install-service']) {
-        await installService({ home, mindCli: mindCliFile, ...(values['launch-agents-dir'] === undefined ? {} : { launchAgentsDir: values['launch-agents-dir'] }) }, deps.print);
+        await installService({ home, mindCli: existsSync(runtimeCliFile(home)) ? runtimeCliFile(home) : mindCliFile, ...(values['launch-agents-dir'] === undefined ? {} : { launchAgentsDir: values['launch-agents-dir'] }) }, deps.print);
         return 0;
       }
       const stop = new AbortController();

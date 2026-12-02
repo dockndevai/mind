@@ -20,13 +20,14 @@ export default defineToolPlugin({
       name: 'mind_status',
       label: 'MIND status',
       description:
-        'Report the MIND version, the MIND home directory, the persona, and which MIND setup steps are applied on this machine.',
+        'Report the MIND version, the MIND home directory, the orchestrators (the agents the user talks to, each for its own role), and which MIND setup steps are applied on this machine.',
       parameters: Type.Object({}),
       outputSchema: Type.Object(
         {
           mindVersion: Type.String(),
           mindHome: Type.String(),
           persona: Type.Object({ id: Type.String(), name: Type.String() }, { additionalProperties: false }),
+          orchestrators: Type.Array(Type.Object({ id: Type.String(), name: Type.String(), channel: Type.Optional(Type.String()) }, { additionalProperties: false })),
           appliedSteps: Type.Array(Type.String()),
         },
         { additionalProperties: false },

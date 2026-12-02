@@ -16,13 +16,14 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
-    "zod": "^4.6.7",
     "@clack/prompts": "^1.9.0",
-    "@openclaw-mind/contracts": "workspace:*",
-    "@openclaw-mind/memory": "workspace:*",
     "@openclaw-mind/agents": "workspace:*",
+    "@openclaw-mind/contracts": "workspace:*",
     "@openclaw-mind/harness": "workspace:*",
+    "@openclaw-mind/memory": "workspace:*",
+    "@openclaw-mind/notify": "workspace:*",
     "@openclaw-mind/policy": "workspace:*",
-    "@openclaw-mind/notify": "workspace:*"
+    "esbuild": "^0.28.2",
+    "zod": "^4.6.7"
   }
 }

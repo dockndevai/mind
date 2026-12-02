@@ -21,6 +21,7 @@ describe('whatsapp channel', () => {
   async function linkedWithNova(): Promise<Harness> {
     const h = await makeHarness();
     h.fake.chat.set('whatsapp', ['default']);
+    h.fake.owners.set('whatsapp', 'owner-address');
     h.fake.bound.push({ agentId: 'main', channel: 'whatsapp', accountId: 'default' });
     return h;
   }
@@ -29,7 +30,9 @@ describe('whatsapp channel', () => {
     const h = await linkedWithNova();
     expect(await runSetup(setup(await writeAnswers(h.home, { channel: 'whatsapp' })), h.deps)).toBe(0);
     expect(h.fake.bound).toEqual([{ agentId: 'jarvis', channel: 'whatsapp', accountId: 'default' }]);
-    expect((await readConfig(h)).restore).toMatchObject({ 'whatsapp-channel': 'main', 'mind-extensions': JSON.stringify(MIND_EXTENSIONS.map((e) => e.name).sort()) });
+    const config = await readConfig(h);
+    expect(config.orchestrators[0].restore).toEqual({ 'whatsapp-channel': 'main', 'persona-tools': expect.any(String) });
+    expect(config.restore).toMatchObject({ 'mind-extensions': JSON.stringify(MIND_EXTENSIONS.map((e) => e.name).sort()) });
 
     h.fake.mutations.length = 0;
     expect(await runSetup(setup(await writeAnswers(h.home, { channel: 'whatsapp' })), h.deps)).toBe(0);
@@ -37,12 +40,15 @@ describe('whatsapp channel', () => {
 
     expect(await uninstall(h)).toBe(0);
     expect(h.fake.bound).toEqual([{ agentId: 'main', channel: 'whatsapp', accountId: 'default' }]);
-    expect((await readConfig(h)).restore).toEqual({});
+    const after = await readConfig(h);
+    expect(after.restore).toEqual({});
+    expect(after.orchestrators[0].restore).toEqual({});
   });
 
   it('removes a wildcard route held by another agent', async () => {
     const h = await makeHarness();
     h.fake.chat.set('whatsapp', ['default']);
+    h.fake.owners.set('whatsapp', 'owner-address');
     h.fake.bound.push({ agentId: 'main', channel: 'whatsapp', accountId: '*' });
     expect(await runSetup(setup(await writeAnswers(h.home, { channel: 'whatsapp' })), h.deps)).toBe(0);
     expect(h.fake.bound).toEqual([{ agentId: 'jarvis', channel: 'whatsapp', accountId: 'default' }]);

@@ -6,7 +6,8 @@ const HOME = '/home/ada/mind-home';
 
 const config = (over: Record<string, unknown> = {}) => ({
   mindVersion: '0.1.0',
-  answers: { persona: { id: 'ada', name: 'Ada', role: 'tester' }, mindHome: HOME, channel: 'none', mcp: 'none', model: 'anthropic/claude-sonnet-5-5' },
+  answers: { mindHome: HOME, mcp: 'none' },
+  orchestrators: [{ id: 'ada', name: 'Ada', role: 'tester', channel: 'none', model: 'anthropic/claude-sonnet-5-5', applied: [], restore: {} }],
   applied: ['mind-home', 'openclaw-agent'],
   restore: {},
   ...over,
@@ -21,9 +22,19 @@ describe('readStatus', () => {
         mindVersion: '0.1.0',
         mindHome: HOME,
         persona: { id: 'ada', name: 'Ada' },
+        orchestrators: [{ id: 'ada', name: 'Ada', channel: 'none' }],
         appliedSteps: ['mind-home', 'openclaw-agent'],
       },
     });
+  });
+
+  it('lists every orchestrator and still reads the single-persona config an earlier MIND wrote', () => {
+    const two = config({ orchestrators: [{ id: 'ada', name: 'Ada' }, { id: 'bruce', name: 'Bruce', channel: 'telegram' }] });
+    const r = readStatus(HOME, JSON.stringify(two));
+    expect(r.kind === 'ok' && r.status.orchestrators.map((o) => o.id)).toEqual(['ada', 'bruce']);
+    const legacy = { mindVersion: '0.1.0', answers: { persona: { id: 'ada', name: 'Ada', role: 'x' }, mindHome: HOME }, applied: [], restore: {} };
+    const old = readStatus(HOME, JSON.stringify(legacy));
+    expect(old.kind === 'ok' && [old.status.persona.id, old.status.orchestrators.length]).toEqual(['ada', 1]);
   });
 
   it('tells the user to run setup when the config file is missing', () => {

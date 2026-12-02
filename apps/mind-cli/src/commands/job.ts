@@ -18,13 +18,15 @@ export interface JobOptions {
   planFirst: boolean;
   runner: string | undefined;
   issue: string | undefined;
+  /** The orchestrator that started the job, whose voice its notices come in. */
+  orchestrator?: string | undefined;
   base: string | undefined;
   olderThan: string | undefined;
   apply: boolean;
 }
 
 const USAGE = `Usage:
-  mind job new --repo <path> --title "..." [--type feature|review|cleanup] [--project p] [--tags a,b] [--plan-first] [--runner stub|claude] [--issue n] [--base <ref>]
+  mind job new --repo <path> --title "..." [--type feature|review|cleanup] [--project p] [--tags a,b] [--plan-first] [--runner stub|claude] [--issue n] [--base <ref>] [--orchestrator <id>]
   mind job advance <id>        run the job's current phase once
   mind job run <id>            advance until the job ends, parks or waits in the queue
   mind job status [id]
@@ -58,7 +60,7 @@ function describePark(job: Job, print: Print): void {
 
 function printDetail(job: Job, home: string, print: Print): void {
   print(`${job.id}  ${job.phase.toUpperCase()}  ${job.title}`);
-  print(`  ${job.type} job, project ${job.project}, runner ${job.runner}${job.planFirst ? ', plan-first' : ''}${job.tags.length > 0 ? `, tags ${job.tags.join(',')}` : ''}`);
+  print(`  ${job.type} job, project ${job.project}, runner ${job.runner}${job.orchestrator === undefined ? '' : `, started by ${job.orchestrator}`}${job.planFirst ? ', plan-first' : ''}${job.tags.length > 0 ? `, tags ${job.tags.join(',')}` : ''}`);
   print(`  repo ${job.repo} @ ${job.baseRef.slice(0, 10)}, plan reviews ${job.planRounds}`);
   describePark(job, print);
   if (job.phase === 'queued') print(`  Queued behind another ${job.project} job.${job.resumeAt === undefined ? '' : ` Resumes in ${job.resumeAt}.`}`);
@@ -98,6 +100,7 @@ export async function runJob(opts: JobOptions, print: Print, makeHarness: (home:
         planFirst: opts.planFirst,
         ...(opts.runner === undefined ? {} : { runner: oneOf<RunnerId>(opts.runner, RUNNERS, '--runner') as RunnerId }),
         ...(opts.issue === undefined ? {} : { issue: opts.issue }),
+        ...(opts.orchestrator === undefined ? {} : { orchestrator: opts.orchestrator }),
         ...(opts.base === undefined ? {} : { baseRef: opts.base }),
       });
       print(`Created job ${job.id} (${job.type}, project ${job.project}, runner ${job.runner}).`);

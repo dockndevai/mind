@@ -10,9 +10,9 @@ export interface ExecResult {
 const TIMEOUT_MS = 120_000;
 
 /** Run a program without a shell and capture its output. Never throws for a non-zero exit. */
-export function execCapture(file: string, args: string[]): Promise<ExecResult> {
+export function execCapture(file: string, args: string[], timeoutMs: number = TIMEOUT_MS): Promise<ExecResult> {
   return new Promise((resolve) => {
-    const child = spawn(file, args, { stdio: ['ignore', 'pipe', 'pipe'], timeout: TIMEOUT_MS });
+    const child = spawn(file, args, { stdio: ['ignore', 'pipe', 'pipe'], timeout: timeoutMs });
     let stdout = '';
     let stderr = '';
     child.stdout.setEncoding('utf8').on('data', (d: string) => (stdout += d));

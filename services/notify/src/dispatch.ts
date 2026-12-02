@@ -43,7 +43,7 @@ export function createDispatcher(opts: { home: string; notifier: Notifier; now?:
         const since = now().getTime() - RATE_WINDOW_MS;
         if (items.some((r) => r.job === job && r.kind === event.type && Date.parse(r.ts) > since)) return { delivery: 'rate_limited', text };
         try {
-          await opts.notifier.send(text);
+          await opts.notifier.send(text, { ...('job' in event && event.job !== undefined ? { job: event.job } : {}), kind: event.type });
         } catch (e) {
           return { delivery: 'failed', text, error: e instanceof Error ? e.message : String(e) };
         }
