@@ -4,7 +4,7 @@ import { approvalId, openApprovals, requestFromDecision } from './approvals.js';
 import { openAudit } from './audit.js';
 import { decide, type DecideInput } from './decide.js';
 import { loadPolicy } from './policy-file.js';
-import { isEvasive } from './tool-rules.js';
+import { isEvasive, isLiteral } from './tool-rules.js';
 
 export interface AuthorizeInput {
   input: DecideInput;
@@ -71,7 +71,7 @@ export function openPolicy(home: string, opts: { now?: () => Date } = {}) {
       if (ceiling === undefined) return { decision: decide(policy, input), grants: [], refused: 'not-askable' };
       const askable: Policy = { ...policy, roles: { ...policy.roles, [input.role]: { ...ceiling, maxLevel: Math.max(ceiling.maxLevel, MAX_APPROVABLE_LEVEL) as Level, onAsk: 'ask' } } };
       const decision = decide(askable, input);
-      if (decision.effect !== 'ask' || decision.level > MAX_APPROVABLE_LEVEL || input.command === undefined || isEvasive(input.command)) return { decision, grants: [], refused: 'not-askable' };
+      if (decision.effect !== 'ask' || decision.level > MAX_APPROVABLE_LEVEL || input.command === undefined || isEvasive(input.command) || !isLiteral(input.command)) return { decision, grants: [], refused: 'not-askable' };
       const who = { actor: input.actor, role: input.role, ...(jobId === undefined ? {} : { jobId }), ...(project === undefined ? {} : { project }) };
       const approvals = approvalsFor(policy);
       const prior = await approvals.get(approvalId({ ...who, action }));

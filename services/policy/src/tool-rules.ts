@@ -33,8 +33,12 @@ export const editRule = (absolutePath: string): string => `Edit(/${absolutePath}
 /** `Bash(git commit *)`: the words before the `*` are matched as written, and a trailing ` *` also matches the bare command. */
 export const bashRule = (words: readonly string[]): string => `Bash(${words.join(' ')} *)`;
 
-/** A literal command as a rule: `*`, `(`, `)` and `\\` would otherwise mean something to Claude Code. */
-export const exactBashRule = (command: string): string => `Bash(${command.replace(/[\\*()]/g, (c) => `\\${c}`)})`;
+/**
+ * A command as an exact rule. Claude Code 2.1.326 has no escape for `*` (`\*` matches nothing), so a command that
+ * carries one, or a parenthesis or backslash, cannot be stated exactly: `isLiteral` says, and `escalate` does not offer it.
+ */
+export const exactBashRule = (command: string): string => `Bash(${command})`;
+export const isLiteral = (command: string): boolean => !/[*()\\]/.test(command);
 
 /** Never offered to a job agent as a way around a rule. Claude Code does not match these forms against deny rules by path. */
 const EVASIONS = [['git', '-c'], ['git', '-C'], ['git', '--git-dir'], ['git', '--work-tree'], ['sh'], ['bash'], ['zsh'], ['eval']];

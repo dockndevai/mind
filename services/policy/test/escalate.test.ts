@@ -30,7 +30,7 @@ describe('escalate: a refused tool call, judged again as if the agent could ask'
 
   it('does not offer what policy denies, what is level 3, or what a read-only role may never do', async () => {
     const svc = openPolicy(await tempHome());
-    for (const [role, command] of [['builder', 'sudo ls'], ['builder', 'git push --force origin main'], ['builder', 'terraform apply'], ['builder', 'git push origin feat'], ['planner', 'pnpm add left-pad'], ['builder', 'sh -c "pnpm add x"'], ['nobody', 'ls']] as const) {
+    for (const [role, command] of [['builder', 'sudo ls'], ['builder', 'git push --force origin main'], ['builder', 'terraform apply'], ['builder', 'git push origin feat'], ['planner', 'pnpm add left-pad'], ['builder', 'sh -c "pnpm add x"'], ['builder', 'pnpm add left-*'], ['nobody', 'ls']] as const) {
       const e = await svc.escalate({ input: as(role, command), jobId: 'j1', project: 'p' });
       expect(e.approval, `${role}: ${command}`).toBeUndefined();
       expect(e.refused, `${role}: ${command}`).toBe('not-askable');

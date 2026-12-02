@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { claudeToolRules, defaultPolicy, editRule, exactBashRule, isEvasive, mergePolicy } from '../src/index.js';
+import { claudeToolRules, defaultPolicy, editRule, exactBashRule, isEvasive, isLiteral, mergePolicy } from '../src/index.js';
 
 const policy = defaultPolicy();
 const WT = '/real/work/wt';
@@ -103,9 +103,10 @@ describe('commands the user approved for one job', () => {
     expect(r.allow).toEqual(expect.arrayContaining(['Bash(pnpm add left-pad && pnpm test)', 'Bash(pnpm add left-pad)', 'Bash(pnpm test)']));
   });
 
-  it('writes a literal command: a star or a parenthesis in it is escaped', () => {
-    expect(exactBashRule('rm *.log')).toBe('Bash(rm \\*.log)');
-    expect(exactBashRule('echo (hi)')).toBe('Bash(echo \\(hi\\))');
+  it('states the command as typed, and says when it cannot be stated exactly', () => {
+    expect(exactBashRule("perl -e 'print 42'")).toBe("Bash(perl -e 'print 42')");
+    expect(isLiteral('pnpm add left-pad')).toBe(true);
+    for (const c of ['rm *.log', 'echo (hi)', 'echo a\\b']) expect(isLiteral(c), c).toBe(false);
   });
 
   it('never lifts a deny that is a deny, whatever the user approved', () => {
