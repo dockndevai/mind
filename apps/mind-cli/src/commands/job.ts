@@ -26,7 +26,7 @@ export interface JobOptions {
 }
 
 const USAGE = `Usage:
-  mind job new --repo <path> --title "..." [--type feature|review|cleanup] [--project p] [--tags a,b] [--plan-first] [--runner stub|claude] [--issue n] [--base <ref>] [--orchestrator <id>]
+  mind job new (--repo <path> | --project <p>) --title "..." [--type feature|review|cleanup] [--project p] [--tags a,b] [--plan-first] [--runner stub|claude] [--issue n] [--base <ref>] [--orchestrator <id>]
   mind job advance <id>        run the job's current phase once
   mind job run <id>            advance until the job ends, parks or waits in the queue
   mind job status [id]
@@ -69,7 +69,7 @@ function describePark(job: Job, print: Print): void {
 
 function printDetail(job: Job, home: string, print: Print): void {
   print(`${job.id}  ${job.phase.toUpperCase()}  ${job.title}`);
-  print(`  ${job.type} job, project ${job.project}, runner ${job.runner}${job.orchestrator === undefined ? '' : `, started by ${job.orchestrator}`}${job.planFirst ? ', plan-first' : ''}${job.tags.length > 0 ? `, tags ${job.tags.join(',')}` : ''}`);
+  print(`  ${job.type} job, project ${job.project}, runner ${job.runner}${job.worker === undefined ? '' : `, on worker ${job.worker}`}${job.orchestrator === undefined ? '' : `, started by ${job.orchestrator}`}${job.planFirst ? ', plan-first' : ''}${job.tags.length > 0 ? `, tags ${job.tags.join(',')}` : ''}`);
   print(`  repo ${job.repo} @ ${job.baseRef.slice(0, 10)}, plan reviews ${job.planRounds}`);
   describePark(job, print);
   if (job.phase === 'queued') print(`  Queued behind another ${job.project} job.${job.resumeAt === undefined ? '' : ` Resumes in ${job.resumeAt}.`}`);
@@ -83,7 +83,7 @@ function printDetail(job: Job, home: string, print: Print): void {
   if (total.costUsd > 0 || totalTokens !== '') print(`  cost $${total.costUsd.toFixed(2)} so far${totalTokens === '' ? '' : ` (${totalTokens})`}`);
   print('  timeline:');
   for (const h of job.history.slice(-8)) print(`    ${h.at.slice(11, 19)} ${h.from} -> ${h.to} (${h.event})${h.note === undefined ? '' : `: ${h.note}`}`);
-  print(`  files: ${join(home, 'state', 'jobs', job.id)}`);
+  print(`  files: ${join(home, 'state', 'jobs', job.id)}${job.worker === undefined ? '' : ` (a read-only copy; the job, its worktrees and its logs are on ${job.worker})`}`);
 }
 
 /** `mind job ...`. `makeHarness` lets a test swap in its own runners. */
@@ -96,12 +96,12 @@ export async function runJob(opts: JobOptions, print: Print, makeHarness: (home:
   };
   switch (opts.action) {
     case 'new': {
-      if (opts.repo === undefined || opts.title === undefined) {
+      if ((opts.repo === undefined && opts.project === undefined) || opts.title === undefined) {
         print(USAGE);
         return 2;
       }
       const job = await h.create({
-        repo: opts.repo,
+        repo: opts.repo ?? '',
         title: opts.title,
         ...(opts.type === undefined ? {} : { type: oneOf<JobType>(opts.type, JOB_TYPES, '--type') as JobType }),
         ...(opts.project === undefined ? {} : { project: opts.project }),
@@ -113,6 +113,10 @@ export async function runJob(opts: JobOptions, print: Print, makeHarness: (home:
         ...(opts.base === undefined ? {} : { baseRef: opts.base }),
       });
       print(`Created job ${job.id} (${job.type}, project ${job.project}, runner ${job.runner}).`);
+      if (job.worker !== undefined) {
+        print(`It runs on worker ${job.worker}, which started it. Follow it with: mind job status ${job.id}`);
+        return 0;
+      }
       print(job.phase === 'queued' ? `Queued behind another ${job.project} job. It starts when that one ends or parks.` : `Starting in ${job.phase}. Run it with: mind job run ${job.id}`);
       return 0;
     }
@@ -139,11 +143,11 @@ export async function runJob(opts: JobOptions, print: Print, makeHarness: (home:
         return 0;
       }
       const { jobs, unreadable } = await h.jobs.list();
-      if (jobs.length === 0) print('No jobs yet. Create one with: mind job new --repo <path> --title "..."');
+      if (jobs.length === 0) print('No jobs yet. Create one with: mind job new (--repo <path> | --project <p>) --title "..."');
       const nowMs = Date.now();
       for (const j of jobs) {
         const spent = jobCost(j).costUsd;
-        print(`${j.id}  ${j.phase.padEnd(11)} ${j.project.padEnd(12)} ${j.type.padEnd(8)} ${j.title}  (${ago(isActive(j.phase) ? new Date(phaseSince(j)).toISOString() : j.updatedAt, nowMs)})${spent > 0 ? `  $${spent.toFixed(2)}` : ''}`);
+        print(`${j.id}  ${j.phase.padEnd(11)} ${(j.worker === undefined ? j.project : `${j.project}@${j.worker}`).padEnd(12)} ${j.type.padEnd(8)} ${j.title}  (${ago(isActive(j.phase) ? new Date(phaseSince(j)).toISOString() : j.updatedAt, nowMs)})${spent > 0 ? `  $${spent.toFixed(2)}` : ''}`);
         if (j.park !== undefined) print(`    needs you: ${j.park.reason}`);
       }
       if (unreadable.length > 0) print(`(could not read job.json in: ${unreadable.join(', ')})`);

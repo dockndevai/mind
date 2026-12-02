@@ -1,5 +1,5 @@
 import { JOB_TYPES } from '@openclaw-mind/contracts';
-import { defaultRunners, openHarness } from '@openclaw-mind/harness';
+import { defaultRunners, openHarness, withWorkers } from '@openclaw-mind/harness';
 import { defineToolPlugin } from 'openclaw/plugin-sdk/tool-plugin';
 import { jsonResult } from 'openclaw/plugin-sdk/tool-results';
 import { Type } from 'typebox';
@@ -8,12 +8,13 @@ import { approvalAnswer, jobAnswer, jobCancel, jobNew, jobStatus, type Execution
 
 const open = (config: { mindHome: string; mindCli: string }): Execution => ({
   home: config.mindHome,
-  harness: openHarness({ home: config.mindHome, runners: defaultRunners() }),
+  harness: withWorkers(openHarness({ home: config.mindHome, runners: defaultRunners() }), { home: config.mindHome }),
   runner: detachedRunner({ mindCli: config.mindCli, home: config.mindHome }),
 });
 
 const newJobParameters = Type.Object({
-  repo: Type.String({ minLength: 1, maxLength: 1024, description: 'Absolute path of a local git repository.' }),
+  repo: Type.Optional(Type.String({ minLength: 1, maxLength: 1024, description: 'Absolute path of a local git repository. Omit it when you give project for a project that runs on a remote worker.' })),
+  project: Type.Optional(Type.String({ minLength: 1, maxLength: 64, description: 'Name of a registered project (see mind_projects). Give it for a project that runs on a remote worker, whose repository is not on this machine.' })),
   title: Type.String({ minLength: 1, maxLength: 200, description: 'What the job should achieve, in one sentence.' }),
   type: Type.Optional(Type.Union(JOB_TYPES.map((t) => Type.Literal(t)), { description: 'feature (default), review or cleanup.' })),
   tags: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 32 }), { maxItems: 10, description: 'Tags such as ui or e2e, which add phases.' })),
@@ -21,7 +22,7 @@ const newJobParameters = Type.Object({
 });
 
 const NEW_JOB_DESCRIPTION =
-  "Start a MIND job: agents plan, build, test and review a change in a local git repository, in the background. Use it when the user asks you to build or fix something in a repo. The repo must be the absolute path of an existing local git repository. Returns the job id at once, and the job is recorded as yours, so MIND tells you when it needs the user, stalls or ends. With planFirst the job holds after planning for the user's approval.";
+  "Start a MIND job: agents plan, build, test and review a change in a local git repository, in the background. Use it when the user asks you to build or fix something in a repo. The repo must be the absolute path of an existing local git repository, or give project for a project that runs on a remote worker. Returns the job id at once, and the job is recorded as yours, so MIND tells you when it needs the user, stalls or ends. With planFirst the job holds after planning for the user's approval.";
 
 const jobIdParam = (description: string) => Type.String({ minLength: 1, maxLength: 128, description });
 

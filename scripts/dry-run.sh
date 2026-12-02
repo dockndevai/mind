@@ -159,14 +159,21 @@ mind notify test; expect_rc 0 "notify test"
 expect_eq "$(sent_count)" 9 "notify test sends one test message"
 expect_eq "$(sent_at 8)" "This is a test message from MIND. If you can read it, job updates will reach you here. There is nothing to answer." "the test message"
 
-# ---- the watcher as a launchd agent: written, not loaded --------------------------------------------------------------
+# ---- the watcher as a user service: written, not started ---------------------------------------------------------------
 FAKE_HOME="$TMP/fake-home"
-HOME="$FAKE_HOME" "${MIND[@]}" watch --install-service --home "$HOME_DIR" > "$TMP/service.out" 2>&1 || fail "watch --install-service failed: $(cat "$TMP/service.out")"
-PLIST="$FAKE_HOME/Library/LaunchAgents/ai.mind.watcher.plist"
-[[ -s "$PLIST" ]] || fail "the plist was not written to $PLIST"
-grep -q "<string>$HOME_DIR</string>" "$PLIST" && grep -q '<string>watch</string>' "$PLIST" && grep -q 'ai.mind.watcher' "$PLIST" || fail "the plist should run mind watch against this MIND home"
-grep -q "launchctl bootstrap gui/$(id -u) $PLIST" "$TMP/service.out" || fail "the output should say how to load it"
-pass "mind watch --install-service wrote $PLIST and loaded nothing"
+HOME="$FAKE_HOME" XDG_CONFIG_HOME="" "${MIND[@]}" watch --install-service --home "$HOME_DIR" > "$TMP/service.out" 2>&1 || fail "watch --install-service failed: $(cat "$TMP/service.out")"
+if [[ "$(uname -s)" == "Darwin" ]]; then
+  UNIT="$FAKE_HOME/Library/LaunchAgents/ai.mind.watcher.plist"
+  [[ -s "$UNIT" ]] || fail "the plist was not written to $UNIT"
+  grep -q "<string>$HOME_DIR</string>" "$UNIT" && grep -q '<string>watch</string>' "$UNIT" && grep -q 'ai.mind.watcher' "$UNIT" || fail "the plist should run mind watch against this MIND home"
+  grep -q "launchctl bootstrap gui/$(id -u) $UNIT" "$TMP/service.out" || fail "the output should say how to load it"
+else
+  UNIT="$FAKE_HOME/.config/systemd/user/mind-watcher.service"
+  [[ -s "$UNIT" ]] || fail "the unit was not written to $UNIT"
+  grep -q "^ExecStart=.* watch --home $HOME_DIR\$" "$UNIT" || fail "the unit should run mind watch against this MIND home"
+  grep -q "systemctl --user enable --now mind-watcher.service" "$TMP/service.out" || fail "the output should say how to start it"
+fi
+pass "mind watch --install-service wrote $UNIT and started nothing"
 
 # ---- ledger, branches, worktrees, watcher -----------------------------------------------------------------------------
 mind ledger; LEDGER_LINES="$(grep -c 'job=' <<<"$LAST" || true)"

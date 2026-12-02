@@ -78,7 +78,7 @@ describe('the launchd agent', () => {
     const { root, home } = await fixture();
     const agents = join(root, 'fake-home', 'Library', 'LaunchAgents');
     const out: string[] = [];
-    const file = await installService({ home, mindCli: '/repo/dist/main.js', node: '/opt/node/bin/node', env: { PATH: '/usr/bin' }, launchAgentsDir: agents, uid: 501 }, (l) => out.push(l));
+    const file = await installService({ home, mindCli: '/repo/dist/main.js', node: '/opt/node/bin/node', env: { PATH: '/usr/bin' }, launchAgentsDir: agents, uid: 501, platform: 'darwin' }, (l) => out.push(l));
     expect(file).toBe(join(agents, `${WATCHER_LABEL}.plist`));
     expect(await readFile(file, 'utf8')).toContain(`<string>${home}</string>`);
     expect(out).toEqual([
@@ -93,7 +93,7 @@ describe('the launchd agent', () => {
 
   it('can be run again: the same file comes out', async () => {
     const { root, home } = await fixture();
-    const o = { home, mindCli: '/repo/dist/main.js', node: '/n/node', env: { PATH: '/usr/bin' }, launchAgentsDir: join(root, 'agents'), uid: 501 };
+    const o = { home, mindCli: '/repo/dist/main.js', node: '/n/node', env: { PATH: '/usr/bin' }, launchAgentsDir: join(root, 'agents'), uid: 501, platform: 'darwin' as const };
     const first = await readFile(await installService(o, () => undefined), 'utf8');
     expect(await readFile(await installService(o, () => undefined), 'utf8')).toBe(first);
   });

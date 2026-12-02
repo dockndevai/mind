@@ -190,12 +190,18 @@ node -e 'const c=require(process.argv[1]);process.exit(c.orchestrators.map((o)=>
 [[ -s "$HOME_DIR/agents/bruce/SOUL.md" ]] || fail "remove lost bruce's workspace"
 pass "a second orchestrator was added with its own agent and workspace, and removed without touching ada"
 
-# 2f. The watcher as a launchd agent is written under a temp HOME and never loaded.
-HOME="$TMP/fake-home" "${MIND[@]}" watch --install-service --home "$HOME_DIR" >"$TMP/service.out" 2>&1 || { cat "$TMP/service.out"; fail "watch --install-service failed"; }
-PLIST="$TMP/fake-home/Library/LaunchAgents/ai.mind.watcher.plist"
-[[ -s "$PLIST" ]] && grep -q "<string>$HOME_DIR</string>" "$PLIST" && grep -q "<string>$HOME_DIR/runtime/main.js</string>" "$PLIST" || fail "the plist does not run the runtime in MIND home against $HOME_DIR"
-grep -q "launchctl bootstrap gui/$(id -u) $PLIST" "$TMP/service.out" || fail "no launchctl bootstrap instruction"
-pass "the watcher's launchd agent runs the runtime in MIND home; it was written to $PLIST and not loaded"
+# 2f. The watcher as a user service (launchd on macOS, systemd on Linux) is written under a temp HOME and never started.
+HOME="$TMP/fake-home" XDG_CONFIG_HOME="" "${MIND[@]}" watch --install-service --home "$HOME_DIR" >"$TMP/service.out" 2>&1 || { cat "$TMP/service.out"; fail "watch --install-service failed"; }
+if [[ "$(uname -s)" == "Darwin" ]]; then
+  UNIT="$TMP/fake-home/Library/LaunchAgents/ai.mind.watcher.plist"
+  [[ -s "$UNIT" ]] && grep -q "<string>$HOME_DIR</string>" "$UNIT" && grep -q "<string>$HOME_DIR/runtime/main.js</string>" "$UNIT" || fail "the plist does not run the runtime in MIND home against $HOME_DIR"
+  grep -q "launchctl bootstrap gui/$(id -u) $UNIT" "$TMP/service.out" || fail "no launchctl bootstrap instruction"
+else
+  UNIT="$TMP/fake-home/.config/systemd/user/mind-watcher.service"
+  [[ -s "$UNIT" ]] && grep -q "^ExecStart=.*$HOME_DIR/runtime/main.js watch --home $HOME_DIR\$" "$UNIT" || fail "the unit does not run the runtime in MIND home against $HOME_DIR"
+  grep -q "systemctl --user enable --now mind-watcher.service" "$TMP/service.out" || fail "no systemctl enable instruction"
+fi
+pass "the watcher's user service runs the runtime in MIND home; it was written to $UNIT and not started"
 
 # 2c. With a Claude Code login the persona can run a real turn, so the tools are exercised end to end. In one turn it
 # calls mind_status (the answer carries the MIND version setup wrote), then mind_learn and mind_lessons (the lesson must

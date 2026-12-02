@@ -193,6 +193,11 @@ export const jobSchema = z.object({
   issue: nonEmpty.optional(),
   /** The orchestrator that started the job. Its notices are delivered through it. Unset for a job started from the command line. */
   orchestrator: nonEmpty.optional(),
+  /**
+   * Set only on the coordinator's read-only copy of a job that runs on a remote worker (ADR-0019). The worker's own
+   * `job.json` never has it, and the coordinator's harness refuses every event for a job that does.
+   */
+  worker: jobId.optional(),
   tags: z.array(nonEmpty),
   phase: z.enum(PHASES),
   /** Plan reviews completed so far. */

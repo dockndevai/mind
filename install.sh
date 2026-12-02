@@ -10,7 +10,12 @@ die() {
   exit 1
 }
 
-[[ "$(uname -s)" == "Darwin" ]] || die "MIND supports macOS only for now."
+case "$(uname -s)" in
+  Darwin | Linux) ;;
+  *) die "MIND runs on macOS and Linux. $(uname -s) is not supported." ;;
+esac
+
+command -v git >/dev/null 2>&1 || die "git is not installed. Install it (macOS: xcode-select --install, Debian or Ubuntu: sudo apt-get install git), then run ./install.sh again."
 
 command -v node >/dev/null 2>&1 || die "Node.js is not installed. Install Node >=24.16 <25 or >=26.1, then run ./install.sh again."
 # Keep in step with isSupportedNode in packages/contracts/src/versions.ts.

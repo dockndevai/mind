@@ -1,9 +1,11 @@
 import { answersOf } from '@openclaw-mind/contracts';
-import { openProjects } from '@openclaw-mind/harness';
+import { openProjects, openWorkers, readHarnessConfig } from '@openclaw-mind/harness';
 import { readConfig } from '../config-io.js';
 import { buildContext } from '../context.js';
 import type { Deps } from '../deps.js';
 import { machineBlockers } from '../plan.js';
+import { platformOf } from '../platform.js';
+import { probeSandbox, sandboxFindings } from '../sandbox.js';
 import { minimumOpenClaw, probeMachine } from '../probe.js';
 import { checkSteps } from '../step.js';
 import { stepsFor } from '../steps/index.js';
@@ -40,7 +42,17 @@ export async function runDoctor(opts: DoctorOptions, deps: Deps): Promise<number
   });
   const blockers = machineBlockers(machine);
   for (const b of blockers) fail('Prerequisites', b.message, b.fix);
-  if (blockers.length === 0) deps.print('ok    Prerequisites');
+  const platform = platformOf(deps.platform ?? process.platform);
+  if (platform === undefined) fail('Platform', `MIND runs on macOS and Linux, not ${deps.platform ?? process.platform}.`, 'use a Mac or a Linux machine.');
+  if (blockers.length === 0 && platform !== undefined) deps.print('ok    Prerequisites');
+  if (platform === 'linux') {
+    if (!(await readHarnessConfig(opts.home)).sandbox.enabled) deps.print('warn  Sandbox is switched off in harness.json: job agents run their shell commands unconfined.');
+    else {
+      const found = sandboxFindings(await (deps.sandbox ?? probeSandbox)(), true);
+      for (const f of found) fail(f.title, f.reason, f.fix);
+      if (found.length === 0) deps.print('ok    Sandbox');
+    }
+  }
 
   const ctx = buildContext({ deps, openclaw, claudeCode: machine.claudeCode, answers, config: read.config });
   if (machine.openclaw.kind !== 'ok') {
@@ -52,7 +64,10 @@ export async function runDoctor(opts: DoctorOptions, deps: Deps): Promise<number
     const start = profile === undefined ? 'openclaw gateway start' : `openclaw --profile ${profile} gateway start`;
     fail('Gateway', 'The OpenClaw Gateway is not running, so the persona cannot receive messages.', `run \`${start}\`.`);
   }
-  for (const line of protectedFolderWarning(await projectRepos(opts.home), deps.homeDir)) deps.print(line);
+  if (platform === 'darwin') for (const line of protectedFolderWarning(await projectRepos(opts.home), deps.homeDir)) deps.print(line);
+  const workers = await workerLines(opts.home);
+  for (const line of workers) deps.print(line);
+  failures += workers.filter((l) => l.startsWith('FAIL')).length;
   for (const r of await checkSteps(stepsFor(answers), ctx)) {
     if (r.state.kind === 'satisfied') deps.print(`ok    ${r.title}`);
     else if (r.state.kind === 'needed') fail(r.title, r.state.reason, r.state.fix ?? 'run `mind setup`');
@@ -86,4 +101,30 @@ export function protectedFolderWarning(repos: readonly string[], homeDir: string
     '      Jobs on those repositories wait forever without that permission.',
     `      Fix: System Settings > Privacy & Security > Full Disk Access, add ${process.execPath}, then run \`openclaw gateway restart\`.`,
   ];
+}
+
+/**
+ * The coordinator's workers: whether each is connected, and projects bound to one that is not registered. A worker
+ * that is away is a warning, not a failure: the jobs of its projects wait for it, and nothing else is affected.
+ */
+export async function workerLines(home: string, now: () => Date = () => new Date()): Promise<string[]> {
+  const workers = openWorkers(home, now);
+  const known = await workers.list();
+  const bound = (await openProjects(home).list()).filter((p) => p.worker !== undefined);
+  const lines: string[] = [];
+  for (const w of known) {
+    const seen = w.lastSeenAt === undefined ? undefined : Math.max(0, Math.round((now().getTime() - Date.parse(w.lastSeenAt)) / 1000));
+    if (workers.online(w)) lines.push(`ok    Worker ${w.id} is connected${w.info === undefined ? '' : ` (${w.info.platform}, MIND ${w.info.mindVersion})`}`);
+    else {
+      lines.push(`warn  Worker ${w.id} is not connected${seen === undefined ? ': it has never connected' : `: last seen ${seen < 120 ? `${seen}s` : `${Math.round(seen / 60)} min`} ago`}.`);
+      lines.push(`      Jobs for its projects cannot start. Fix: run \`mind worker serve\` here and \`mind worker connect\` on ${w.id}.`);
+    }
+  }
+  for (const p of bound) {
+    if (!known.some((w) => w.id === p.worker)) {
+      lines.push(`FAIL  Project ${p.name} is bound to worker ${p.worker}, which is not registered here.`);
+      lines.push(`      Fix: mind worker add ${p.worker}, or bind the project to another worker.`);
+    }
+  }
+  return lines;
 }

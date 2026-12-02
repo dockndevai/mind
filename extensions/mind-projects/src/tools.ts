@@ -39,6 +39,7 @@ export function boardOf(project: ProjectEntry, jobs: readonly Job[]) {
   return {
     project: project.name,
     repos: project.repos,
+    ...(project.worker === undefined ? {} : { worker: project.worker }),
     limit: project.maxActiveJobs,
     slotsInUse: running.length,
     running: running.map(line),
@@ -54,7 +55,7 @@ export async function projects(home: string, input: unknown) {
   const [entries, { jobs }] = await Promise.all([openProjects(home).list(), openJobs(home).list()]);
   const rows = entries.map((p) => {
     const b = boardOf(p, jobs);
-    return { name: p.name, repos: p.repos, limit: p.maxActiveJobs, running: b.running.length, queued: b.queued.length, waitingForUser: b.waitingForUser.length };
+    return { name: p.name, repos: p.repos, ...(p.worker === undefined ? {} : { worker: p.worker }), limit: p.maxActiveJobs, running: b.running.length, queued: b.queued.length, waitingForUser: b.waitingForUser.length };
   });
   return { projects: rows, message: rows.length === 0 ? 'No projects are registered yet. Add one with mind_project_add.' : `${plural(rows.length, 'project')}.` };
 }

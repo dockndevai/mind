@@ -56,6 +56,7 @@ export async function makeHarness(
     mcpPolicyFile,
     buildRuntime: async () => fakeRuntime,
     homeDir: '/Users/someone',
+    platform: 'darwin',
     claudeConfigFile: join(home, '..', 'claude.json'),
     makeOpenClaw: () => fake,
     claudeCode: async () => ({ kind: 'logged-in' }),

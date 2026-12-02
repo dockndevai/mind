@@ -79,6 +79,8 @@ export function openJobs(home: string, now: () => Date = () => new Date()) {
       const full = { ...event, at } as JobEvent;
       const { before, after } = await withLock(file(id), async () => {
         const before = await read(id);
+        // The coordinator's copy of a remote job is a mirror. Only the worker that runs the job moves it (ADR-0019).
+        if (before.worker !== undefined) throw new TransitionError(`job ${id} runs on worker ${before.worker}, which is the only place that can change it`);
         const after = next(before, full);
         if ('error' in after) throw new TransitionError(after.error);
         await writeJsonAtomic(file(id), after);

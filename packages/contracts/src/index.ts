@@ -10,3 +10,4 @@ export * from './policy.js';
 export * from './probe.js';
 export * from './steps.js';
 export * from './versions.js';
+export * from './workers.js';

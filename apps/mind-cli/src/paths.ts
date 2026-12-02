@@ -14,8 +14,12 @@ const bundled = existsSync(join(here, RUNTIME_MARKER));
 /** The runtime keeps the files the CLI reads at `templates/` and `data/` beside `main.js`; a checkout keeps them in the repository. */
 const asset = (inRuntime: string, inRepo: string): string => (bundled ? join(here, inRuntime) : join(repoRoot, inRepo));
 
-/** The built `mind` entry point in the checkout. Setup bundles it into MIND home and points the extensions at that copy. */
-export const mindCliFile = join(repoRoot, 'apps', 'mind-cli', 'dist', 'main.js');
+/**
+ * The `mind` entry point this process is running: the built one in the checkout, or the bundle itself when it runs from
+ * MIND home. Setup bundles the CLI into MIND home and points the extensions at that copy, and what the watcher and
+ * a worker start for a job must be the same copy, not a path into a checkout the bundle cannot see.
+ */
+export const mindCliFile = bundled ? join(here, 'main.js') : join(repoRoot, 'apps', 'mind-cli', 'dist', 'main.js');
 export const extensionsDir = join(repoRoot, 'extensions');
 /** The role templates the job harness gives its agents. */
 export const rolesDir = asset('templates/roles', 'templates/roles');
