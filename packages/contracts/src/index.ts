@@ -5,6 +5,7 @@ export * from './harness.js';
 export * from './jobs.js';
 export * from './memory.js';
 export * from './office.js';
+export * from './policy.js';
 export * from './probe.js';
 export * from './steps.js';
 export * from './versions.js';
