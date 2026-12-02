@@ -12,7 +12,6 @@ export * from './runners/claude.js';
 export * from './runners/stub.js';
 export * from './store.js';
 export * from './tiers.js';
-export * from './tools.js';
 export * from './watcher.js';
 export * from './worktrees.js';
 

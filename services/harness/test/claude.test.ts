@@ -3,32 +3,11 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { agentEnv, claudeArgs, pushBlockEnv, readResultLine } from '../src/runners/claude.js';
-import { toolScope } from '../src/tools.js';
+import { claudeToolRules, defaultPolicy } from '@openclaw-mind/policy';
 import type { AgentRun } from '../src/runner.js';
 import { fixture, git } from './helpers.js';
 
-const scope = (role: string, team = false) => toolScope({ role, worktree: '/w/wt', jobDir: '/h/jobs/j1', deliverables: ['/h/jobs/j1/plan.md'], team });
-
-describe('tool scope', () => {
-  it('lets a builder edit its worktree and run tests, but not push, merge or touch job state', () => {
-    const s = scope('builder', true);
-    expect(s.tools).toEqual(['Read', 'Glob', 'Grep', 'Write', 'Edit', 'Bash']);
-    expect(s.allow).toEqual(expect.arrayContaining(['Edit(//w/wt/**)', 'Edit(//h/jobs/j1/a2a/**)', 'Bash(git commit)', 'Bash(git commit *)', 'Bash(npm test *)'.replace('npm test', 'npm'), 'Bash(pnpm *)']));
-    expect(s.deny).toEqual(expect.arrayContaining(['Edit(//h/jobs/j1/job.json)', 'Edit(//h/jobs/j1/notes.md)', 'Bash(git push *)', 'Bash(git merge *)', 'Bash(gh *)', 'Bash(rm *)', 'Bash(git branch -D *)']));
-    expect(s.allow.some((r) => r.startsWith('Bash(git push'))).toBe(false);
-  });
-  it('lets a planner write only its own deliverable', () => {
-    const s = scope('planner');
-    expect(s.tools).not.toContain('Edit');
-    expect(s.allow.filter((r) => r.startsWith('Edit('))).toEqual(['Edit(//h/jobs/j1/plan.md)']);
-    expect(s.allow).not.toContain('Bash(npm)');
-  });
-  it('lets a reviewer run tests but not change the code', () => {
-    const s = scope('reviewer');
-    expect(s.allow).toContain('Bash(npm)');
-    expect(s.allow.filter((r) => r.startsWith('Edit(')).every((r) => r.includes('plan.md'))).toBe(true);
-  });
-});
+const scope = (role: string, team = false) => claudeToolRules(defaultPolicy(), role, '/w/wt', { jobDir: '/h/jobs/j1', deliverables: ['/h/jobs/j1/plan.md'], team });
 
 describe('claude arguments', () => {
   const run: AgentRun = {
@@ -58,6 +37,22 @@ describe('claude arguments', () => {
     expect(readResultLine('{"type":"result","is_error":true}\n')).toEqual({ isError: true });
     expect(readResultLine('{"duration_ms":5,"total_cost_usd":0.1,"is_error":false,"type":"result"}\n')).toEqual({ costUsd: 0.1, isError: false });
     expect(readResultLine('nothing')).toBeUndefined();
+  });
+  it('reads token usage, summing fresh input, cache writes and cache reads', () => {
+    const line = JSON.stringify({ type: 'result', is_error: false, total_cost_usd: 0.3, usage: { input_tokens: 10, cache_creation_input_tokens: 200, cache_read_input_tokens: 3000, output_tokens: 45 } });
+    expect(readResultLine(line)).toEqual({ costUsd: 0.3, isError: false, inputTokens: 3210, outputTokens: 45 });
+  });
+  it('reads the tool calls Claude Code refused, naming the command or the file', () => {
+    const denials = [
+      { tool_name: 'Bash', tool_use_id: 'a', tool_input: { command: 'pnpm add left-pad' } },
+      { tool_name: 'Write', tool_use_id: 'b', tool_input: { file_path: '/etc/hosts', content: 'x' } },
+      { tool_name: 'WebFetch', tool_use_id: 'c', tool_input: {} },
+    ];
+    expect(readResultLine(JSON.stringify({ type: 'result', is_error: false, permission_denials: denials }))?.denials).toEqual([
+      { tool: 'Bash', target: 'pnpm add left-pad' },
+      { tool: 'Write', target: '/etc/hosts' },
+      { tool: 'WebFetch', target: '' },
+    ]);
   });
 });
 

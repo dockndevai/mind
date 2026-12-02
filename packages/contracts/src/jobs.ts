@@ -122,6 +122,9 @@ export const agentRecordSchema = z.object({
   exitCode: z.number().int().nullable().optional(),
   outputLines: z.number().int().nonnegative().optional(),
   costUsd: z.number().nonnegative().optional(),
+  /** Input tokens summed over every attempt: fresh input, cache writes and cache reads. */
+  inputTokens: z.number().int().nonnegative().optional(),
+  outputTokens: z.number().int().nonnegative().optional(),
 });
 export type AgentRecord = z.infer<typeof agentRecordSchema>;
 
@@ -174,11 +177,25 @@ export const jobSchema = z.object({
 });
 export type Job = z.infer<typeof jobSchema>;
 
+export interface JobCost {
+  costUsd: number;
+  inputTokens: number;
+  outputTokens: number;
+}
+
+/** What a job has spent so far: the sum over its agents. Agents that reported nothing count as zero. */
+export function jobCost(job: Pick<Job, 'agents'>): JobCost {
+  return job.agents.reduce<JobCost>(
+    (sum, a) => ({ costUsd: sum.costUsd + (a.costUsd ?? 0), inputTokens: sum.inputTokens + (a.inputTokens ?? 0), outputTokens: sum.outputTokens + (a.outputTokens ?? 0) }),
+    { costUsd: 0, inputTokens: 0, outputTokens: 0 },
+  );
+}
+
 /** Everything that can happen to a job. `next` is the only place that reacts to them. Each carries its time. */
 export type JobEvent = { at: string } & (
   | { type: 'slot'; granted: boolean }
   | { type: 'agent_started'; agent: AgentRecord }
-  | { type: 'agent_exited'; agentId: string; code: number | null; outputLines?: number; costUsd?: number }
+  | { type: 'agent_exited'; agentId: string; code: number | null; outputLines?: number; costUsd?: number; inputTokens?: number; outputTokens?: number }
   | { type: 'agent_lost'; agentId: string }
   | { type: 'outputs_ok' }
   /** `blame` names the agents whose output is missing. It defaults to the phase's own agent. */

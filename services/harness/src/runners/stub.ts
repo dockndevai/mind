@@ -15,6 +15,8 @@ const behaviorSchema = z.object({
   omit: z.array(z.string()).optional(),
   /** Ask the user this through the bus on the first attempt, then carry on. */
   ask: z.string().optional(),
+  /** Shell commands this agent tries and the runner refuses, so the harness has denials to audit. */
+  denied: z.array(z.string()).optional(),
 });
 
 /** `stub.json` in a job directory scripts the stub for that job. Every key is optional. */
@@ -28,6 +30,8 @@ export const stubConfigSchema = z.object({
   reviewVerdict: z.enum(PLAN_REVIEW_VERDICTS).default('pass'),
   /** How long each run takes, so something else can watch it come and go. */
   delayMs: z.number().int().nonnegative().default(0),
+  /** What every run reports having spent. Unset reports nothing, as a runner with no usage line would. */
+  usage: z.object({ costUsd: z.number().nonnegative(), inputTokens: z.number().int().nonnegative(), outputTokens: z.number().int().nonnegative() }).optional(),
 });
 export type StubConfig = z.infer<typeof stubConfigSchema>;
 
@@ -137,7 +141,13 @@ export function createStubRunner(): AgentRunner {
         }
         await produce(run, config);
         await appendFile(run.logFile, 'stub done\n');
-        return { code: 0, timedOut: false, costUsd: 0 };
+        return {
+          code: 0,
+          timedOut: false,
+          costUsd: config.usage?.costUsd ?? 0,
+          ...(config.usage === undefined ? {} : { inputTokens: config.usage.inputTokens, outputTokens: config.usage.outputTokens }),
+          ...(behavior.denied === undefined ? {} : { denials: behavior.denied.map((target) => ({ tool: 'Bash', target })) }),
+        };
       };
       const done = work().finally(() => clearTimeout(timer));
       return {

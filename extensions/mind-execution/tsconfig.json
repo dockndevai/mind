@@ -7,7 +7,8 @@
       "@openclaw-mind/agents": ["../../services/agents/src/index.ts"],
       "@openclaw-mind/contracts": ["../../packages/contracts/src/index.ts"],
       "@openclaw-mind/harness": ["../../services/harness/src/index.ts"],
-      "@openclaw-mind/memory": ["../../services/memory/src/index.ts"]
+      "@openclaw-mind/memory": ["../../services/memory/src/index.ts"],
+      "@openclaw-mind/policy": ["../../services/policy/src/index.ts"]
     }
   },
   "include": ["src", "test"]

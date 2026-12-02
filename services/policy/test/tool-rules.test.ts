@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { toolScope } from '../../harness/src/tools.js';
-import { claudeToolRules, defaultPolicy, editRule, JOB_ROLES, mergePolicy, type ToolRules } from '../src/index.js';
+import { claudeToolRules, defaultPolicy, editRule, mergePolicy } from '../src/index.js';
 
 const policy = defaultPolicy();
 const WT = '/real/work/wt';
@@ -39,11 +38,24 @@ describe('claudeToolRules', () => {
     const r = claudeToolRules(policy, 'builder', WT);
     expect(r.deny).toContain('Bash(git push *)');
     expect(r.allow.some((x) => x.startsWith('Bash(git push'))).toBe(false);
-    for (const c of ['git merge', 'git rebase', 'git reset', 'git checkout', 'git switch', 'gh', 'curl', 'rm', 'sudo', 'docker', 'pnpm install', 'pnpm publish']) expect(r.deny).toContain(`Bash(${c} *)`);
+    for (const c of ['git merge', 'git rebase', 'git reset', 'git checkout', 'git switch', 'gh', 'curl', 'rm', 'sudo', 'docker', 'pnpm add', 'pnpm publish', 'npm install', 'yarn add']) expect(r.deny).toContain(`Bash(${c} *)`);
     expect(r.deny).toContain('Bash(git branch -D *)');
     expect(r.deny).toContain('Bash(find * -delete)');
     expect(r.deny).toContain('Bash(git -c *)');
     expect(r.deny).toContain('Bash(git * --output=*)');
+  });
+
+  it('lets a builder install what the lockfile pins and nothing else, and a planner install nothing', () => {
+    const b = claudeToolRules(policy, 'builder', WT);
+    for (const c of ['npm ci', 'pnpm install --frozen-lockfile', 'yarn install --immutable']) expect(bash(b.allow)).toContain(`${c} *`);
+    // The general install asks, so it is no longer denied by name: the allow for the locked form would lose to it.
+    expect(b.deny).not.toContain('Bash(pnpm install *)');
+    expect(b.allow).not.toContain('Bash(pnpm install *)');
+    expect(b.deny).toContain('Bash(pnpm add *)');
+    const planner = claudeToolRules(policy, 'planner', WT);
+    expect(planner.allow.some((x) => x.includes('install') || x.startsWith('Bash(npm ci'))).toBe(false);
+    expect(planner.deny).toContain('Bash(pnpm install *)');
+    expect(bash(claudeToolRules(policy, 'reviewer', WT).allow)).toContain('npm ci *');
   });
 
   it('confines a builder\'s edits to its worktree and its bus', () => {
@@ -72,25 +84,5 @@ describe('claudeToolRules', () => {
     expect(r.deny).not.toContain('Bash(kubectl apply *)');
     expect(r.allow).not.toContain('Bash(kubectl apply *)');
     expect(claudeToolRules(policy, 'executor', WT).deny).toContain('Bash(kubectl apply *)');
-  });
-});
-
-describe('claudeToolRules against what the harness gives today', () => {
-  const scope = (role: string) => toolScope({ role, worktree: WT, jobDir: JOB, deliverables: [`${JOB}/review.md`], team: true });
-
-  it.each(JOB_ROLES.filter((r) => r !== 'watcher'))('%s: allows nothing the harness does not, and denies everything it denies', (role) => {
-    const harness = scope(role);
-    const mine: ToolRules = claudeToolRules(policy, role, WT, extras);
-    const harnessAllow = bash(harness.allow).map((p) => words(p));
-    for (const p of bash(mine.allow)) {
-      expect(harnessAllow.some((h) => startsWith(words(p), h)), `${role}: Bash(${p}) is wider than the harness allows`).toBe(true);
-    }
-    const mineDeny = bash(mine.deny).map((p) => words(p));
-    for (const d of bash(harness.deny)) {
-      expect(mineDeny.some((m) => startsWith(words(d), m)), `${role}: the harness denies Bash(${d}) and the policy does not`).toBe(true);
-    }
-    expect(mine.allow.filter((x) => x.startsWith('Edit(') && !harness.allow.includes(x)), `${role}: Edit allow beyond the harness`).toEqual([]);
-    for (const d of harness.deny.filter((x) => x.startsWith('Edit('))) expect(mine.deny).toContain(d);
-    expect(mine.tools.every((t) => harness.tools.includes(t))).toBe(true);
   });
 });

@@ -128,6 +128,8 @@ const HANDLERS: { [T in JobEventType]: Handler<T> } = {
         exitCode: event.code,
         ...(event.outputLines === undefined ? {} : { outputLines: event.outputLines }),
         costUsd: (a.costUsd ?? 0) + (event.costUsd ?? 0),
+        ...(a.inputTokens === undefined && event.inputTokens === undefined ? {} : { inputTokens: (a.inputTokens ?? 0) + (event.inputTokens ?? 0) }),
+        ...(a.outputTokens === undefined && event.outputTokens === undefined ? {} : { outputTokens: (a.outputTokens ?? 0) + (event.outputTokens ?? 0) }),
       };
     });
     if (agents === undefined) return refuse(job, event, `no agent ${event.agentId} on this job`);

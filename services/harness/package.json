@@ -21,6 +21,7 @@
     "@openclaw-mind/agents": "workspace:*",
     "@openclaw-mind/contracts": "workspace:*",
     "@openclaw-mind/memory": "workspace:*",
+    "@openclaw-mind/policy": "workspace:*",
     "zod": "^4.6.7"
   }
 }

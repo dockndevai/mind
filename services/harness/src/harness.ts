@@ -1,4 +1,5 @@
 import { fillSeats, openAgents, parseAgentsNeeded, renderHireInstructions, buildManifest, renderTeamProtocol, withLock, AgentsNeededError } from '@openclaw-mind/agents';
+import { claudeToolRules, loadPolicy, openPolicy } from '@openclaw-mind/policy';
 import { hiringHistory, openMemory, priorExperience, renderHiringHistory, renderLessons, renderPriorExperience } from '@openclaw-mind/memory';
 import {
   PHASE_SPECS,
@@ -25,9 +26,8 @@ import { changedLines, commitLeftovers } from './git.js';
 import { assemblePrompt, readRoleTemplate, renderHelperOutputs, renderJobContext, SAFETY_RULES } from './instructions.js';
 import { ledgerEntries } from './ledger.js';
 import { phasesOf } from './machine.js';
-import type { AgentRun, RunHandle, RunnerRegistry } from './runner.js';
+import type { AgentRun, Denial, RunHandle, RunnerRegistry } from './runner.js';
 import { openJobs, TransitionError, type NewEvent } from './store.js';
-import { toolScope } from './tools.js';
 import { ensureWorktree, removeWorktree, repoRoot, resolveCommit } from './worktrees.js';
 
 export interface HarnessDeps {
@@ -75,6 +75,7 @@ export function openHarness(deps: HarnessDeps) {
   const memory = openMemory(home, now);
   const community = openAgents(home, now);
   const alerts = openAlerts(home, now);
+  const policy = openPolicy(home, { now });
 
   /** Applies an event, then does what follows from the new state. Returns undefined when the machine refused it, such as after a cancel. */
   async function commit(id: string, event: NewEvent): Promise<Job | undefined> {
@@ -283,7 +284,11 @@ export function openHarness(deps: HarnessDeps) {
       model: spec.model,
       timeoutMs: ctx.cfg.phaseTimeoutMinutes * 60_000,
       maxBudgetUsd: ctx.cfg.maxBudgetUsdPerAgent,
-      scope: toolScope({ role: spec.role, worktree: spec.worktree, jobDir, deliverables: spec.deliverables, team: (await community.bus(job.id).team().catch(() => undefined)) !== undefined }),
+      scope: claudeToolRules(await loadPolicy(home, job.project), spec.role, spec.worktree, {
+        jobDir,
+        deliverables: spec.deliverables,
+        team: (await community.bus(job.id).team().catch(() => undefined)) !== undefined,
+      }),
       deliverables: spec.deliverables,
     };
     const handle = await runners[job.runner].start(run);
@@ -320,6 +325,28 @@ export function openHarness(deps: HarnessDeps) {
     return { spec, handle };
   }
 
+  /**
+   * Every tool call the runner refused goes in the audit trail, so the user can see what an agent tried that
+   * policy kept from it. What the runner allowed was decided up front from the policy and is not an event.
+   */
+  async function auditDenials(job: Job, spec: AgentSpec, denials: readonly Denial[]): Promise<void> {
+    for (const d of denials) {
+      const action = d.target === '' ? d.tool : `${d.tool}: ${d.target}`;
+      await policy.audit.append({
+        actor: spec.id,
+        role: spec.role,
+        jobId: job.id,
+        project: job.project,
+        action,
+        level: 2,
+        effect: 'deny',
+        rule: 'runner:denied',
+        reason: `The runner refused ${d.tool} because the policy for a ${spec.role} does not allow it, and a job agent cannot ask the user.`,
+      });
+    }
+    if (denials.length > 0) await jobs.note(job.id, `${spec.id}: ${denials.length} tool call(s) were refused by policy (see "mind audit --job ${job.id}")`);
+  }
+
   const CHANGES_CODE = new Set(['builder', 'test-author', 'executor', 'helper']);
 
   /** Runs these agents side by side and records how each ended. Returns whether the phase timed out or the job was cancelled. */
@@ -341,7 +368,15 @@ export function openHarness(deps: HarnessDeps) {
         const file = spec.deliverables[0];
         const text = file === undefined ? undefined : await readText(file);
         const outputLines = text !== undefined ? lineCount(text) : spec.role === 'builder' ? await changedLines(spec.worktree, job.baseRef) : 0;
-        const after = await commit(job.id, { type: 'agent_exited', agentId: spec.id, code: result.code, outputLines, ...(result.costUsd === undefined ? {} : { costUsd: result.costUsd }) });
+        await auditDenials(job, spec, result.denials ?? []);
+        const after = await commit(job.id, {
+          type: 'agent_exited',
+          agentId: spec.id,
+          code: result.code,
+          outputLines,
+          ...(result.costUsd === undefined ? {} : { costUsd: result.costUsd }),
+          ...(result.inputTokens === undefined ? {} : { inputTokens: result.inputTokens, outputTokens: result.outputTokens ?? 0 }),
+        });
         if (after === undefined) cancelled = true;
       }),
     );

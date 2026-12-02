@@ -47,7 +47,17 @@ const rows: Row[] = [
   ['env NODE_ENV=test pnpm test', 'builder', 'allow', 'pnpm-test'],
   // System
   ['pnpm install', 'persona', 'ask', 'pnpm-install'],
-  ['npm ci', 'persona', 'ask', 'npm-ci'],
+  // A fresh worktree needs its locked dependencies; anything that changes them is still level 2.
+  ['npm ci', 'persona', 'allow', 'npm-ci'],
+  ['npm ci', 'builder', 'allow', 'npm-ci'],
+  ['npm ci', 'reviewer', 'allow', 'npm-ci'],
+  ['npm ci', 'planner', 'deny', 'ceiling:level'],
+  ['npm ci', 'persona', 'ask', 'npm-ci', outside],
+  ['pnpm install --frozen-lockfile', 'builder', 'allow', 'pnpm-install-frozen'],
+  ['pnpm install --frozen-lockfile', 'test-author', 'allow', 'pnpm-install-frozen'],
+  ['yarn install --immutable', 'builder', 'allow', 'yarn-install-immutable'],
+  ['pnpm install left-pad', 'builder', 'deny', 'ceiling:level'],
+  ['pnpm install --ignore-scripts', 'builder', 'deny', 'ceiling:level'],
   ['pnpm add left-pad', 'builder', 'deny', 'ceiling:level'],
   ['curl https://example.com', 'persona', 'ask', 'system-curl'],
   ['curl https://example.com', 'builder', 'deny', 'ceiling:level'],
