@@ -100,6 +100,7 @@ export function openHarness(deps: HarnessDeps) {
   }
 
   async function settle(before: Job, after: Job): Promise<void> {
+    await community.endHires(before, after);
     if (isTerminal(after.phase)) await finish(after);
     else if (after.phase === 'need_human') await promote(after.project);
     else if (before.phase !== after.phase) await tell(after, { type: 'PhaseChange', payload: { phase: after.phase } }, (a) => a.status === 'standing');

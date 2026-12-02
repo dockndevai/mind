@@ -1,15 +1,18 @@
 import { failingSkills, hiringHistory, openMemory } from '@openclaw-mind/memory';
 import { openBus } from './bus.js';
+import { openHireArchive } from './hires.js';
 import { fillSeats, parseAgentsNeeded, type SeatDecision } from './hiring.js';
 import { openLibrary } from './library.js';
 import { openRoster } from './roster.js';
 import { openSkills } from './skills.js';
 import type { Failing } from '@openclaw-mind/memory';
-import type { LedgerEntry, LibrarySkill, Resident } from '@openclaw-mind/contracts';
+import type { EndedHire, Job, LedgerEntry, LibrarySkill, Resident } from '@openclaw-mind/contracts';
 
 export * from './bus.js';
+export * from './hires.js';
 export * from './hiring.js';
 export * from './library.js';
+export * from './presets.js';
 export * from './protocol.js';
 export * from './roster.js';
 export * from './skills.js';
@@ -32,11 +35,18 @@ export function openAgents(home: string, now: () => Date = () => new Date()) {
   const library = openLibrary(home);
   const skills = openSkills(home, library, now);
   const ledger = openMemory(home, now).ledger;
+  const hireArchive = openHireArchive(home, now);
 
   return {
     roster,
     library,
     skills,
+    /** Temporary hires that have gone, newest last. */
+    endedHires: hireArchive.list,
+
+    /** Call after a job moves. Files the temporary hires whose scope just ended: phase-scoped at their phase end, all of them when the job ends. Safe to repeat. */
+    endHires: (before: Pick<Job, 'phase'>, after: Pick<Job, 'id' | 'phase' | 'agents'>): Promise<EndedHire[]> => hireArchive.end(before, after),
+
     /** The message bus of one job. */
     bus: (job: string) => openBus(home, job, now),
 

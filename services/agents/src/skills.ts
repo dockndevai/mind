@@ -1,4 +1,4 @@
-import { AGENT_FILES, skillProposalSchema, type LibrarySkill, type SkillProposal } from '@openclaw-mind/contracts';
+import { AGENT_FILES, skillProposalSchema, type LibrarySkill, type SkillProposal, type Tier } from '@openclaw-mind/contracts';
 import { readJsonFile } from '@openclaw-mind/memory';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
@@ -7,6 +7,12 @@ import type { Library } from './library.js';
 import { layout, parse, updateJson } from './store.js';
 
 const fileSchema = z.array(skillProposalSchema);
+
+/** What the reviewer ran on. `tier` is the tier of `model` in this home's `tiers.json`; the caller resolves it. */
+export interface ReviewVia {
+  tier: Tier;
+  model: string;
+}
 
 export interface ProposeInput {
   name: string;
@@ -21,6 +27,7 @@ export interface ProposeInput {
 export function acceptBlocker(p: SkillProposal): string | undefined {
   if (p.status !== 'proposed') return `proposal ${p.id} is already ${p.status}`;
   if (p.review?.verdict !== 'approve') return `proposal ${p.id} has no approving review yet`;
+  if (p.review.tier !== 'high') return `proposal ${p.id} was reviewed on ${p.review.tier === undefined ? 'no recorded tier' : `the ${p.review.tier} tier`}. A skill is accepted only after a review on the high tier (ADR-0013)`;
   if (p.needsNewTools.length > 0 && p.userApproval === undefined) return `proposal ${p.id} needs new tools (${p.needsNewTools.join(', ')}) and the user has not approved it`;
   return undefined;
 }
@@ -61,13 +68,13 @@ export function openSkills(home: string, library: Library, now: () => Date = () 
       return updateJson(file, fileSchema, [], (cur) => ({ next: [...cur, proposal], result: proposal }));
     },
 
-    /** Records a reviewer's verdict. The reviewer is never the proposer. A rejection closes the proposal. */
-    review(id: string, verdict: 'approve' | 'reject', by: string, notes = ''): Promise<SkillProposal> {
+    /** Records a reviewer's verdict and the tier it ran on. The reviewer is never the proposer. A rejection closes the proposal. */
+    review(id: string, verdict: 'approve' | 'reject', by: string, via: ReviewVia, notes = ''): Promise<SkillProposal> {
       return mutate(id, (p) => {
         if (p.status !== 'proposed') throw new Error(`proposal ${id} is already ${p.status}`);
         if (p.review !== undefined) throw new Error(`proposal ${id} was already reviewed by ${p.review.by}`);
         if (by === p.proposedBy) throw new Error(`${by} proposed ${p.name} and cannot review it`);
-        const proposal = { ...p, status: verdict === 'reject' ? ('rejected' as const) : p.status, review: { by, verdict, notes, at: now().toISOString() } };
+        const proposal = { ...p, status: verdict === 'reject' ? ('rejected' as const) : p.status, review: { by, verdict, notes, at: now().toISOString(), tier: via.tier, model: via.model } };
         return { proposal, result: proposal };
       });
     },

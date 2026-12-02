@@ -15,6 +15,8 @@ async function homeWithPersona(id = 'ada'): Promise<string> {
 
 const plan = (seats: string): string => `# Plan\n\n## Goal\nx\n\n## Agents needed\n${seats}\n`;
 
+const HIGH = { tier: 'high', model: 'opus' } as const;
+
 describe('residents', () => {
   it('says so when nobody lives here, then lists whoever moved in', async () => {
     const home = await homeWithPersona();
@@ -46,7 +48,7 @@ describe('skill proposals', () => {
     const agents = openAgents(home);
     const [p] = await agents.skills.list('proposed');
     expect(p).toMatchObject({ id: r.proposal, proposedBy: 'ada', evidenceJob: '20261202-x-ab12', needsNewTools: [] });
-    await expect(agents.skills.review(r.proposal, 'approve', 'ada', '')).rejects.toThrow(/cannot review/);
+    await expect(agents.skills.review(r.proposal, 'approve', 'ada', HIGH)).rejects.toThrow(/cannot review/);
     expect((await skills(home, {})).proposals).toEqual([
       { id: r.proposal, name: 'release-notes', proposedBy: 'ada', evidenceJob: '20261202-x-ab12', review: 'awaiting review', needsNewTools: [], userApproved: false },
     ]);
