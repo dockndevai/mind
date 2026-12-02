@@ -26,7 +26,7 @@ export interface WatchOptions {
  */
 export async function speak(opts: { home: string; report: SweepReport; notifier: Notifier; now?: () => Date }): Promise<string[]> {
   const dispatcher = createDispatcher({ home: opts.home, notifier: opts.notifier, ...(opts.now === undefined ? {} : { now: opts.now }) });
-  const pending = (await (await openPolicy(opts.home).approvals()).pending()).map(approvalEvent);
+  const pending = (await (await openPolicy(opts.home, opts.now === undefined ? {} : { now: opts.now }).approvals()).pending()).map(approvalEvent);
   const lines: string[] = [];
   for (const event of [...opts.report.events, ...pending]) {
     const r = await dispatcher.notify(event);
