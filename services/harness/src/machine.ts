@@ -113,7 +113,13 @@ const HANDLERS: { [T in JobEventType]: Handler<T> } = {
     const bad = needsAgentPhase(job, event);
     if (bad) return bad;
     const at = job.agents.findIndex((a) => a.id === event.agent.id);
-    const agents = at < 0 ? [...job.agents, event.agent] : job.agents.map((a, i) => (i === at ? event.agent : a));
+    // A retry replaces the record of the attempt before it, but what the earlier attempts cost has been spent.
+    const spent = (old: AgentRecord | undefined): Partial<AgentRecord> => ({
+      ...(old?.costUsd === undefined ? {} : { costUsd: old.costUsd }),
+      ...(old?.inputTokens === undefined ? {} : { inputTokens: old.inputTokens }),
+      ...(old?.outputTokens === undefined ? {} : { outputTokens: old.outputTokens }),
+    });
+    const agents = at < 0 ? [...job.agents, event.agent] : job.agents.map((a, i) => (i === at ? { ...event.agent, ...spent(a) } : a));
     return touched(job, event, agents);
   },
 

@@ -70,6 +70,13 @@ describe('agent events', () => {
     expect(jobCost(other)).toMatchObject({ inputTokens: 3040, outputTokens: 160 });
     expect(jobCost(job())).toEqual({ costUsd: 0, inputTokens: 0, outputTokens: 0 });
   });
+  it('keeps what earlier attempts cost when a retry starts and replaces the agent\'s record', () => {
+    const j = job({ phase: 'plan', agents: [agent({ costUsd: 0.2, inputTokens: 2000, outputTokens: 200, status: 'done' })] });
+    const retried = ok(j, { type: 'agent_started', agent: agent({ attempts: 2 }) });
+    expect(retried.agents[0]).toMatchObject({ attempts: 2, status: 'running', costUsd: 0.2, inputTokens: 2000, outputTokens: 200 });
+    const finished = ok(retried, { type: 'agent_exited', agentId: 'planner', code: 0, costUsd: 0.2, inputTokens: 2000, outputTokens: 200 });
+    expect(finished.agents[0]).toMatchObject({ costUsd: 0.4, inputTokens: 4000, outputTokens: 400 });
+  });
   it('parks the job when a phase agent fails, but not when a helper does', () => {
     const j = job({ phase: 'build', agents: [agent({ id: 'b', role: 'builder', phase: 'build' }), agent({ id: 'h', role: 'helper', kind: 'helper', phase: 'build' })] });
     const builder = ok(j, { type: 'agent_exited', agentId: 'b', code: 1 });
