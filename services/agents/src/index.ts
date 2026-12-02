@@ -1,10 +1,11 @@
-import { failingSkills, openMemory } from '@openclaw-mind/memory';
+import { failingSkills, hiringHistory, openMemory } from '@openclaw-mind/memory';
 import { openBus } from './bus.js';
+import { fillSeats, parseAgentsNeeded, type SeatDecision } from './hiring.js';
 import { openLibrary } from './library.js';
 import { openRoster } from './roster.js';
 import { openSkills } from './skills.js';
 import type { Failing } from '@openclaw-mind/memory';
-import type { LibrarySkill, Resident } from '@openclaw-mind/contracts';
+import type { LedgerEntry, LibrarySkill, Resident } from '@openclaw-mind/contracts';
 
 export * from './bus.js';
 export * from './hiring.js';
@@ -17,6 +18,12 @@ export { parse, updateJson, withLock } from './store.js';
 /** A library skill that keeps appearing in failed jobs, with the residents who have it equipped. */
 export interface FlaggedSkill extends Failing {
   equippedBy: string[];
+}
+
+/** A dry run of hiring: who would fill each seat of a plan, and the recent hires the planner would see. */
+export interface HirePreview {
+  decisions: SeatDecision[];
+  history: LedgerEntry[];
 }
 
 /** The agent community of one MIND home. */
@@ -38,6 +45,14 @@ export function openAgents(home: string, now: () => Date = () => new Date()) {
       const skill: LibrarySkill | undefined = await library.get(skillName);
       if (skill === undefined) throw new Error(`"${skillName}" is not in the skill library. Only accepted skills can be equipped.`);
       return roster.equip(residentId, skill);
+    },
+
+    /** Reads the `Agents needed` section of a plan and shows who would fill each seat. Writes nothing. Throws `AgentsNeededError` for a bad section. */
+    async previewHire(planMarkdown: string, job = 'dry-run'): Promise<HirePreview> {
+      const seats = parseAgentsNeeded(planMarkdown);
+      if (seats.length === 0) return { decisions: [], history: [] };
+      const [residents, { entries }] = await Promise.all([roster.list(), ledger.read()]);
+      return { decisions: fillSeats(job, seats, residents, entries), history: hiringHistory(entries) };
     },
 
     /** Library skills whose recent jobs mostly failed (ADR-0013). Skills that never entered the library are not listed. */

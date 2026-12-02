@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { runDoctor } from '../src/commands/doctor.js';
 import { runSetup } from '../src/commands/setup.js';
 import { runUninstall } from '../src/commands/uninstall.js';
+import { MIND_EXTENSIONS } from '../src/extensions.js';
 import { answersFor, makeHarness, type Harness } from './harness.js';
 
 async function writeAnswers(home: string, extra: Record<string, unknown>): Promise<string> {
@@ -28,7 +29,7 @@ describe('whatsapp channel', () => {
     const h = await linkedWithNova();
     expect(await runSetup(setup(await writeAnswers(h.home, { channel: 'whatsapp' })), h.deps)).toBe(0);
     expect(h.fake.bound).toEqual([{ agentId: 'jarvis', channel: 'whatsapp', accountId: 'default' }]);
-    expect((await readConfig(h)).restore).toEqual({ 'whatsapp-channel': 'main', 'mind-extensions': '["mind-core"]' });
+    expect((await readConfig(h)).restore).toEqual({ 'whatsapp-channel': 'main', 'mind-extensions': JSON.stringify(MIND_EXTENSIONS.map((e) => e.name).sort()) });
 
     h.fake.mutations.length = 0;
     expect(await runSetup(setup(await writeAnswers(h.home, { channel: 'whatsapp' })), h.deps)).toBe(0);

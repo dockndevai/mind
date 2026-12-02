@@ -1,4 +1,5 @@
 import { defaultRunners, openHarness, openWatcher, readHarnessConfig, type Harness } from '@openclaw-mind/harness';
+import { rolesDir } from '../paths.js';
 
 type Print = (line: string) => void;
 
@@ -9,7 +10,7 @@ type Print = (line: string) => void;
 export async function runWatch(
   opts: { home: string; once: boolean; signal?: AbortSignal },
   print: Print,
-  makeHarness: (home: string) => Harness = (home) => openHarness({ home, runners: defaultRunners() }),
+  makeHarness: (home: string) => Harness = (home) => openHarness({ home, runners: defaultRunners(), rolesDir }),
 ): Promise<number> {
   const watcher = openWatcher({ home: opts.home, harness: makeHarness(opts.home) });
   const report = await watcher.sweep();

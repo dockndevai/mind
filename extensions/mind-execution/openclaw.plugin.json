@@ -1,0 +1,36 @@
+{
+  "id": "mind-execution",
+  "name": "MIND execution",
+  "description": "Lets the persona start, follow, answer and cancel MIND jobs.",
+  "version": "0.1.0",
+  "configSchema": {
+    "type": "object",
+    "required": [
+      "mindHome",
+      "mindCli"
+    ],
+    "properties": {
+      "mindHome": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Absolute path of the MIND home directory."
+      },
+      "mindCli": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Absolute path of the built mind CLI (apps/mind-cli/dist/main.js), which runs jobs in the background."
+      }
+    }
+  },
+  "activation": {
+    "onStartup": true
+  },
+  "contracts": {
+    "tools": [
+      "mind_job_new",
+      "mind_job_status",
+      "mind_job_answer",
+      "mind_job_cancel"
+    ]
+  }
+}

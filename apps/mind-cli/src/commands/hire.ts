@@ -1,5 +1,5 @@
-import { fillSeats, openAgents, parseAgentsNeeded, renderSeatDecisions } from '@openclaw-mind/agents';
-import { hiringHistory, openMemory, renderHiringHistory } from '@openclaw-mind/memory';
+import { openAgents, renderSeatDecisions } from '@openclaw-mind/agents';
+import { renderHiringHistory } from '@openclaw-mind/memory';
 import { readFile } from 'node:fs/promises';
 
 type Print = (line: string) => void;
@@ -10,14 +10,13 @@ export async function runHire(opts: { home: string; plan: string | undefined; jo
     print('Usage: mind hire --plan <plan.md> [--job <id>]   (dry run)');
     return 2;
   }
-  const seats = parseAgentsNeeded(await readFile(opts.plan, 'utf8'));
-  if (seats.length === 0) {
+  const { decisions, history } = await openAgents(opts.home).previewHire(await readFile(opts.plan, 'utf8'), opts.job);
+  if (decisions.length === 0) {
     print('The plan needs no helpers.');
     return 0;
   }
-  const [roster, { entries }] = await Promise.all([openAgents(opts.home).roster.list(), openMemory(opts.home).ledger.read()]);
-  print(renderSeatDecisions(fillSeats(opts.job ?? 'dry-run', seats, roster, entries)));
-  const history = renderHiringHistory(hiringHistory(entries));
-  if (history !== '') print(`\nRecent hires the planner will see:\n${history}`);
+  print(renderSeatDecisions(decisions));
+  const recent = renderHiringHistory(history);
+  if (recent !== '') print(`\nRecent hires the planner will see:\n${recent}`);
   return 0;
 }

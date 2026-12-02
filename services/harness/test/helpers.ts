@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import type { AgentRecord, Job } from '@openclaw-mind/contracts';
 import { createStubRunner, openHarness, type StubConfig } from '../src/index.js';
 
@@ -26,8 +27,10 @@ export function clock(start = Date.UTC(2026, 11, 2, 9, 0)) {
   return { now: (): Date => new Date(t), advance: (minutes: number): void => void (t += minutes * 60_000) };
 }
 
+export const rolesDir = fileURLToPath(new URL('../../../templates/roles/', import.meta.url));
+
 export const harnessFor = (home: string, now?: () => Date) =>
-  openHarness({ home, runners: { stub: createStubRunner(), claude: createStubRunner() }, ...(now === undefined ? {} : { now }) });
+  openHarness({ home, rolesDir, runners: { stub: createStubRunner(), claude: createStubRunner() }, ...(now === undefined ? {} : { now }) });
 
 export async function writeStub(home: string, jobId: string, config: Partial<StubConfig> | Record<string, unknown>): Promise<void> {
   await writeFile(join(home, 'state', 'jobs', jobId, 'stub.json'), JSON.stringify(config));

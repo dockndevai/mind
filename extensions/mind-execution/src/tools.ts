@@ -1,0 +1,132 @@
+import { stat } from 'node:fs/promises';
+import { isAbsolute, join } from 'node:path';
+import { JOB_TYPES, isActive, jobId, type Job } from '@openclaw-mind/contracts';
+import type { Harness } from '@openclaw-mind/harness';
+import { z } from 'zod';
+import type { JobRunner } from './runner.js';
+
+/** Parses a tool's input at the boundary. The message names every bad field so the model can fix its call. */
+export function parseInput<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
+  const parsed = schema.safeParse(input);
+  if (parsed.success) return parsed.data;
+  throw new Error(`Invalid input: ${parsed.error.issues.map((i) => `${i.path.join('.') || '(input)'}: ${i.message}`).join('; ')}`);
+}
+
+const text = (max: number) => z.string().trim().min(1).max(max);
+const id = jobId.max(128);
+
+export const newInput = z
+  .object({
+    repo: text(1024).refine(isAbsolute, 'must be the absolute path of a local git repository'),
+    title: text(200),
+    type: z.enum(JOB_TYPES).optional(),
+    tags: z.array(text(32)).max(10).optional(),
+    planFirst: z.boolean().optional(),
+  })
+  .strict();
+export const statusInput = z.object({ id: id.optional() }).strict();
+export const answerInput = z.object({ id, text: text(5000) }).strict();
+export const cancelInput = z.object({ id }).strict();
+
+/** What the tools need: the harness of one MIND home and a way to run a job in the background. */
+export interface Execution {
+  home: string;
+  harness: Harness;
+  runner: JobRunner;
+}
+
+const LIST_LIMIT = 10;
+const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+/** A phase an agent works in. `intake` is a job nobody has admitted yet. */
+const working = (job: Job): boolean => isActive(job.phase) && job.phase !== 'intake';
+
+function describe(job: Job): string {
+  switch (job.phase) {
+    case 'need_human':
+      return `needs you: ${job.park?.reason ?? 'it is waiting for an answer'}`;
+    case 'queued':
+      return `queued behind another ${job.project} job`;
+    case 'done':
+      return 'done';
+    case 'cancelled':
+      return 'cancelled';
+    default:
+      return `working, in the ${job.phase.replace('_', ' ')} phase`;
+  }
+}
+
+const summary = (job: Job) => ({
+  id: job.id,
+  title: job.title,
+  project: job.project,
+  type: job.type,
+  phase: job.phase,
+  needsYou: job.phase === 'need_human',
+  ...(job.park === undefined ? {} : { park: { kind: job.park.kind, reason: job.park.reason, missing: job.park.missing } }),
+});
+
+/** Runs the job in the background when it is in a phase an agent works in. A parked, queued or finished job is left alone. */
+async function runInBackground(ex: Execution, job: Job): Promise<boolean> {
+  if (!working(job)) return false;
+  await ex.runner.start(job.id, join(ex.harness.jobs.dir(job.id), 'run.log'));
+  return true;
+}
+
+export async function jobNew(ex: Execution, input: unknown) {
+  const { repo, title, type, tags, planFirst } = parseInput(newInput, input);
+  const info = await stat(repo).catch(() => undefined);
+  if (info === undefined || !info.isDirectory()) throw new Error(`${repo} is not a directory on this machine. A job needs the path of a local git repository.`);
+  await ex.runner.ensureAvailable();
+  const job = await ex.harness
+    .create({ repo, title, runner: 'claude', ...(type === undefined ? {} : { type }), ...(tags === undefined ? {} : { tags }), ...(planFirst === undefined ? {} : { planFirst }) })
+    .catch((e: unknown) => {
+      throw new Error(`Cannot start a job in ${repo}: ${e instanceof Error ? e.message : String(e)}. A job needs a local git repository with at least one commit.`);
+    });
+  const started = await runInBackground(ex, job);
+  const where = `${job.type} job ${job.id} for project ${job.project}`;
+  return {
+    ...summary(job),
+    message: started
+      ? `Started ${where}. It runs in the background${job.planFirst ? ' and holds after the plan for your approval' : ''}. Ask for its status any time.`
+      : `Created ${where}. It is ${describe(job)} and starts when the project has a free slot.`,
+  };
+}
+
+export async function jobStatus(ex: Execution, input: unknown) {
+  const { id: jobIdArg } = parseInput(statusInput, input);
+  if (jobIdArg !== undefined) {
+    const job = await ex.harness.jobs.read(jobIdArg);
+    return {
+      ...summary(job),
+      agents: job.agents.map((a) => ({ role: a.id, status: a.status, model: a.model })),
+      timeline: job.history.slice(-5).map((h) => ({ at: h.at, from: h.from, to: h.to, ...(h.note === undefined ? {} : { note: h.note }) })),
+      message: `Job ${job.id} (${job.title}) is ${describe(job)}.`,
+    };
+  }
+  const { jobs } = await ex.harness.jobs.list();
+  if (jobs.length === 0) return { jobs: [], message: 'No jobs yet.' };
+  const shown = jobs.slice(0, LIST_LIMIT);
+  const needYou = jobs.filter((j) => j.phase === 'need_human').length;
+  const active = jobs.filter(working).length;
+  return {
+    jobs: shown.map(summary),
+    message: `${plural(jobs.length, 'job')}: ${active} working, ${needYou} waiting for you.${jobs.length > shown.length ? ` Showing the newest ${shown.length}.` : ''}`,
+  };
+}
+
+export async function jobAnswer(ex: Execution, input: unknown) {
+  const { id: jobIdArg, text } = parseInput(answerInput, input);
+  await ex.runner.ensureAvailable();
+  const job = await ex.harness.answer(jobIdArg, text);
+  const resumed = await runInBackground(ex, job);
+  return {
+    ...summary(job),
+    message: resumed ? `Answer recorded. Job ${job.id} is running again in the ${job.phase.replace('_', ' ')} phase.` : `Answer recorded. Job ${job.id} is ${describe(job)}.`,
+  };
+}
+
+export async function jobCancel(ex: Execution, input: unknown) {
+  const { id: jobIdArg } = parseInput(cancelInput, input);
+  const job = await ex.harness.cancel(jobIdArg);
+  return { ...summary(job), message: `Job ${job.id} is ${describe(job)}.` };
+}

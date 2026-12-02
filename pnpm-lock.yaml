@@ -48,6 +48,31 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
 
+  extensions/mind-agents:
+    dependencies:
+      typebox:
+        specifier: 1.4.3
+        version: 1.4.3
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@openclaw-mind/agents':
+        specifier: workspace:*
+        version: link:../../services/agents
+      '@openclaw-mind/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@openclaw-mind/memory':
+        specifier: workspace:*
+        version: link:../../services/memory
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      openclaw:
+        specifier: 2026.11.13
+        version: 2026.11.13(@opentelemetry/api@1.10.0)(google-auth-library@10.9.1)
+
   extensions/mind-core:
     dependencies:
       typebox:
@@ -60,6 +85,50 @@ importers:
       '@openclaw-mind/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      openclaw:
+        specifier: 2026.11.13
+        version: 2026.11.13(@opentelemetry/api@1.10.0)(google-auth-library@10.9.1)
+
+  extensions/mind-execution:
+    dependencies:
+      typebox:
+        specifier: 1.4.3
+        version: 1.4.3
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@openclaw-mind/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@openclaw-mind/harness':
+        specifier: workspace:*
+        version: link:../../services/harness
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      openclaw:
+        specifier: 2026.11.13
+        version: 2026.11.13(@opentelemetry/api@1.10.0)(google-auth-library@10.9.1)
+
+  extensions/mind-memory:
+    dependencies:
+      typebox:
+        specifier: 1.4.3
+        version: 1.4.3
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@openclaw-mind/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@openclaw-mind/memory':
+        specifier: workspace:*
+        version: link:../../services/memory
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -2863,7 +2932,7 @@ snapshots:
 
   '@babel/generator@8.0.10':
     dependencies:
-      '@babel/parser': 8.0.10
+      '@babel/parser': 8.1.3
       '@babel/types': 8.1.3
       '@jridgewell/gen-mapping': 0.4.0-beta.0
       '@jridgewell/trace-mapping': 0.3.31
@@ -2897,7 +2966,7 @@ snapshots:
       '@babel/code-frame': 8.0.6
       '@babel/generator': 8.0.10
       '@babel/helper-globals': 8.0.6
-      '@babel/parser': 8.0.10
+      '@babel/parser': 8.1.3
       '@babel/template': 8.1.2
       '@babel/types': 8.1.3
       obug: 3.0.0

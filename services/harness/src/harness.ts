@@ -17,7 +17,6 @@ import {
 import { randomBytes } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { helperSpec, helperSpecFromRecord, phaseSpec, type AgentSpec } from './agent-specs.js';
 import { openAlerts } from './alerts.js';
 import { check } from './checks.js';
@@ -35,7 +34,10 @@ export interface HarnessDeps {
   home: string;
   runners: RunnerRegistry;
   now?: () => Date;
-  /** Where the role templates are. Defaults to `templates/roles` in this repository. */
+  /**
+   * Where the role templates are. Only running a phase reads them, so a caller that creates, reads, answers or cancels jobs may omit it.
+   * There is no default: a module-relative path would break once the harness is bundled into an OpenClaw plugin.
+   */
   rolesDir?: string;
 }
 
@@ -52,10 +54,12 @@ export interface NewJob {
   baseRef?: string;
 }
 
-const defaultRolesDir = fileURLToPath(new URL('../../../templates/roles/', import.meta.url));
 /** Longest `run` will loop before it gives up, as a guard against a job that never settles. */
 const MAX_STEPS = 40;
 
+const noRolesDir = (role: string): never => {
+  throw new Error(`cannot run the ${role} phase: this harness was opened without rolesDir`);
+};
 const isAgentPhase = (p: Phase): p is AgentPhase => p in PHASE_SPECS;
 const lineCount = (text: string): number => text.split('\n').filter((l) => l.trim() !== '').length;
 const readText = (file: string): Promise<string | undefined> => readFile(file, 'utf8').catch(() => undefined);
@@ -65,7 +69,7 @@ const slugify = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, '-
 export function openHarness(deps: HarnessDeps) {
   const { home, runners } = deps;
   const now = deps.now ?? ((): Date => new Date());
-  const rolesDir = deps.rolesDir ?? defaultRolesDir;
+  const { rolesDir } = deps;
   const p = paths(home);
   const jobs = openJobs(home, now);
   const memory = openMemory(home, now);
@@ -209,7 +213,7 @@ export function openHarness(deps: HarnessDeps) {
     const hire: TemporaryHire = { id: spec.id, jobId: job.id, skills: spec.skills, tier: spec.tier, model: spec.model, scope: spec.scope, kind: 'hire' };
     const role =
       spec.kind === 'phase'
-        ? await readRoleTemplate(rolesDir, spec.role)
+        ? await readRoleTemplate(rolesDir ?? noRolesDir(spec.role), spec.role)
         : spec.resident === undefined
           ? renderHireInstructions(hire)
           : `You are ${spec.resident.name}, a resident ${spec.resident.role}, helping on job ${job.id}. Your skills: ${spec.skills.join(', ')}.\n- Follow the lead's assignments.\n- Stay inside your skills.\n- Escalate design forks to the lead instead of choosing alone.`;

@@ -4,7 +4,7 @@ A MIND extension is an OpenClaw plugin under `extensions/<name>/`. It is a thin 
 
 Before you write one, classify the capability with the table in [ARCHITECTURE.md](../../ARCHITECTURE.md#choosing-a-delivery-mechanism). Configuration, a skill or an MCP server is lighter than a plugin and is preferred when it fits.
 
-`extensions/mind-core` is the template. It is a real extension (the `mind_status` tool) kept small enough to copy.
+The extensions are `mind-core` (status), `mind-memory` (lessons, decisions, ledger), `mind-agents` (residents, skill proposals, hiring preview) and `mind-execution` (jobs). `extensions/mind-core` is the template. It is a real extension (the `mind_status` tool) kept small enough to copy.
 
 ## Copy the template
 
@@ -36,6 +36,8 @@ Then change these, in this order.
 
    `name` must equal the plugin `id`. `configFor` must satisfy the `configSchema` in `src/index.ts`.
 7. **Check it.** `pnpm check`, then `pnpm e2e`. The install test finds every directory under `extensions/`, so a new extension is installed, loaded and uninstalled on a throwaway OpenClaw profile without editing the script.
+
+An extension that calls a service lists it under `devDependencies` as `workspace:*`, like `@openclaw-mind/contracts`. `plugins pack` bundles it into the archive. Config beyond `mindHome` is allowed when the plugin cannot find it itself: `mind-execution` also takes `mindCli`, the built CLI that runs jobs in the background.
 
 ## What setup does with an extension
 
@@ -82,4 +84,4 @@ Verified against OpenClaw 2026.11.13. Re-check them when you raise the pin.
 | A local plugin install needs `--force` to run non-interactively and `--accept-capabilities` for capability consent. A plugin whose config is required installs disabled until configured | https://docs.openclaw.ai/cli/plugins/install |
 | `plugins uninstall --force` removes settings, record and files and leaves `plugins.entries.<id>.enabled: false`; installing again does not re-enable it | https://docs.openclaw.ai/cli/plugins/uninstall-and-update |
 | `plugins inspect <id> --runtime --json` loads the plugin and lists registered tools; `plugins doctor --json` lists `pluginErrors` and exits 1 on a load failure | https://docs.openclaw.ai/cli/plugins/inspect-and-diagnose |
-| `plugins pack` bundles dependencies into one archive | https://docs.openclaw.ai/cli/plugins/authoring |
+| `plugins pack` bundles dependencies into one archive. It refuses code that reads module-relative files (`new URL(..., import.meta.url)`, `require.resolve`), so a bundled service takes such paths from its caller (found while packing `mind-execution`; observed on 2026.11.13, not in the docs) | https://docs.openclaw.ai/cli/plugins/authoring |

@@ -1,0 +1,31 @@
+{
+  "id": "mind-agents",
+  "name": "MIND agents",
+  "description": "Lets the persona see and grow the agent community: residents, skill proposals and hiring previews.",
+  "version": "0.1.0",
+  "configSchema": {
+    "type": "object",
+    "required": [
+      "mindHome"
+    ],
+    "properties": {
+      "mindHome": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Absolute path of the MIND home directory."
+      }
+    }
+  },
+  "activation": {
+    "onStartup": true
+  },
+  "contracts": {
+    "tools": [
+      "mind_residents",
+      "mind_move_in",
+      "mind_skill_propose",
+      "mind_skills",
+      "mind_hire_preview"
+    ]
+  }
+}

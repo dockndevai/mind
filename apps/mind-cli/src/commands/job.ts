@@ -1,6 +1,7 @@
 import { JOB_TYPES, RUNNERS, isActive, type Job, type JobType, type RunnerId } from '@openclaw-mind/contracts';
 import { defaultRunners, exitCodeFor, openHarness, phaseSince, type Harness } from '@openclaw-mind/harness';
 import { join } from 'node:path';
+import { rolesDir } from '../paths.js';
 
 type Print = (line: string) => void;
 
@@ -68,7 +69,7 @@ function printDetail(job: Job, home: string, print: Print): void {
 }
 
 /** `mind job ...`. `makeHarness` lets a test swap in its own runners. */
-export async function runJob(opts: JobOptions, print: Print, makeHarness: (home: string) => Harness = (home) => openHarness({ home, runners: defaultRunners() })): Promise<number> {
+export async function runJob(opts: JobOptions, print: Print, makeHarness: (home: string) => Harness = (home) => openHarness({ home, runners: defaultRunners(), rolesDir })): Promise<number> {
   const h = makeHarness(opts.home);
   const [id, ...rest] = opts.args;
   const needId = (): string => {
