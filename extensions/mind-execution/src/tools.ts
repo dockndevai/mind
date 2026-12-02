@@ -2,6 +2,7 @@ import { stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { JOB_TYPES, isActive, jobId, type Job } from '@openclaw-mind/contracts';
 import type { Harness } from '@openclaw-mind/harness';
+import { openPolicy } from '@openclaw-mind/policy';
 import { z } from 'zod';
 import type { JobRunner } from './runner.js';
 
@@ -27,6 +28,8 @@ export const newInput = z
 export const statusInput = z.object({ id: id.optional() }).strict();
 export const answerInput = z.object({ id, text: text(5000) }).strict();
 export const cancelInput = z.object({ id }).strict();
+/** Policy request ids look like `ap_1a2b3c4d`. Only the two answers that mean something are accepted. */
+export const approvalAnswerInput = z.object({ id: z.string().regex(/^ap_[0-9a-f]{8}$/, 'must look like ap_1a2b3c4d'), answer: z.enum(['approve', 'deny']) }).strict();
 
 /** What the tools need: the harness of one MIND home and a way to run a job in the background. */
 export interface Execution {
@@ -129,4 +132,19 @@ export async function jobCancel(ex: Execution, input: unknown) {
   const { id: jobIdArg } = parseInput(cancelInput, input);
   const job = await ex.harness.cancel(jobIdArg);
   return { ...summary(job), message: `Job ${job.id} is ${describe(job)}.` };
+}
+
+/**
+ * Relays the user's yes or no to a request policy filed for them. The request must exist and still be waiting: an
+ * unknown id is an error, and one already answered or expired is reported and left as it is. The answer is recorded
+ * in the audit trail as the user's, relayed by the persona.
+ */
+export async function approvalAnswer(ex: Execution, input: unknown) {
+  const { id: approvalId, answer } = parseInput(approvalAnswerInput, input);
+  const approvals = await openPolicy(ex.home).approvals();
+  const found = await approvals.get(approvalId);
+  if (found === undefined) throw new Error(`There is no approval request ${approvalId}. Ask the user which request they mean, or list the waiting ones with \`mind approvals\`.`);
+  if (found.status !== 'pending') return { id: found.id, status: found.status, message: `Request ${found.id} was already ${found.status}, so nothing changed.` };
+  const done = await approvals.resolve(approvalId, answer, 'user via persona');
+  return { id: done.id, status: done.status, message: `Recorded: request ${done.id} is ${done.status}. ${done.context}` };
 }

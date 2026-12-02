@@ -155,6 +155,7 @@ function renderPanel(): void {
       ['Type', KIND_LABEL[chosen.kind]],
       ['Doing', chosen.activity ?? 'Nothing in particular'],
       ['Job', job ? `${job.title} (${job.phase})` : (chosen.jobId ?? 'None')],
+      ...(job?.costUsd === undefined ? [] : [['Job cost', `$${job.costUsd.toFixed(2)} so far`] as [string, string]]),
       ['In this state', since(chosen.since)],
     ];
     const dl = el('dl');

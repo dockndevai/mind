@@ -5,7 +5,8 @@ import { join } from 'node:path';
 import { createStubRunner, openHarness } from '@openclaw-mind/harness';
 import { describe, expect, it } from 'vitest';
 import type { JobRunner } from '../src/runner.js';
-import { jobAnswer, jobCancel, jobNew, jobStatus, type Execution } from '../src/tools.js';
+import { openPolicy } from '@openclaw-mind/policy';
+import { approvalAnswer, jobAnswer, jobCancel, jobNew, jobStatus, type Execution } from '../src/tools.js';
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf8' }).trim();
@@ -133,6 +134,53 @@ describe('mind_job_cancel', () => {
     expect(r).toMatchObject({ phase: 'cancelled', message: `Job ${a.id} is cancelled.` });
     expect(started).toEqual([]);
     await expect(jobCancel(ex, { id: a.id })).rejects.toThrow();
+  });
+});
+
+describe('mind_approval_answer', () => {
+  /** A request policy filed for the user, as `mind policy authorize` would. */
+  async function request(home: string, repo: string) {
+    const { approval } = await openPolicy(home).authorize({ input: { actor: 'builder', role: 'persona', cwd: repo, worktree: repo, command: 'curl https://example.com' }, jobId: 'j1' });
+    return approval as NonNullable<typeof approval>;
+  }
+
+  it('records the user\'s approval of a request that is waiting, and audits it as the user\'s', async () => {
+    const { ex, home, repo } = await fixture();
+    const ap = await request(home, repo);
+    const r = await approvalAnswer(ex, { id: ap.id, answer: 'approve' });
+    expect(r).toMatchObject({ id: ap.id, status: 'approved' });
+    expect(r.message).toContain(`request ${ap.id} is approved`);
+    expect((await (await openPolicy(home).approvals()).get(ap.id))?.status).toBe('approved');
+    const audit = await openPolicy(home).audit.query();
+    expect(audit.at(-1)).toMatchObject({ actor: 'user via persona', effect: 'allow', rule: 'approval:answered' });
+  });
+
+  it('records a no', async () => {
+    const { ex, home, repo } = await fixture();
+    const ap = await request(home, repo);
+    expect(await approvalAnswer(ex, { id: ap.id, answer: 'deny' })).toMatchObject({ status: 'denied' });
+  });
+
+  it('refuses an id that does not exist, and creates nothing', async () => {
+    const { ex, home } = await fixture();
+    await expect(approvalAnswer(ex, { id: 'ap_00000000', answer: 'approve' })).rejects.toThrow(/no approval request ap_00000000/);
+    expect(await (await openPolicy(home).approvals()).list()).toEqual([]);
+  });
+
+  it('leaves a request that was already answered as it is, so a second call cannot flip it', async () => {
+    const { ex, home, repo } = await fixture();
+    const ap = await request(home, repo);
+    await approvalAnswer(ex, { id: ap.id, answer: 'deny' });
+    const again = await approvalAnswer(ex, { id: ap.id, answer: 'approve' });
+    expect(again).toMatchObject({ status: 'denied', message: `Request ${ap.id} was already denied, so nothing changed.` });
+    expect((await (await openPolicy(home).approvals()).get(ap.id))?.status).toBe('denied');
+  });
+
+  it('accepts only an approval id shape, and only approve or deny, in no other field', async () => {
+    const { ex } = await fixture();
+    for (const bad of [{ id: '../x', answer: 'approve' }, { id: 'ap_1', answer: 'approve' }, { id: 'ap_00000000', answer: 'yes' }, { id: 'ap_00000000', answer: 'approve', by: 'user' }, { id: 'ap_00000000' }]) {
+      await expect(approvalAnswer(ex, bad)).rejects.toThrow(/Invalid input/);
+    }
   });
 });
 

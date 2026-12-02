@@ -34,7 +34,7 @@ export interface View {
   palette: Palette;
   /** Desk index or 'watcher' to occupant, for monitor state. */
   occupants: ReadonlyMap<number | 'watcher', ActorView>;
-  jobs: ReadonlyArray<{ id: string; title: string; phase: string }>;
+  jobs: ReadonlyArray<{ id: string; title: string; phase: string; costUsd?: number | undefined }>;
   jobsAvailable: boolean;
   compact: boolean;
 }
@@ -141,6 +141,12 @@ function drawBoard(ctx: CanvasRenderingContext2D, v: View): void {
   ctx.textBaseline = 'alphabetic';
   ctx.font = `700 ${11}px ${MONO}`;
   ctx.fillText('JOBS', b.x + 10, b.y + 15);
+  const spent = v.jobs.reduce((sum, j) => sum + (j.costUsd ?? 0), 0);
+  if (spent > 0) {
+    ctx.textAlign = 'right';
+    ctx.fillText(`$${spent.toFixed(2)} spent`, b.x + b.w - 10, b.y + 15);
+    ctx.textAlign = 'left';
+  }
   ctx.font = `500 ${11}px ${MONO}`;
   const rows = v.jobs.length > 0 ? v.jobs.slice(0, 3).map((j) => `${j.id}  ${j.phase}`) : [v.jobsAvailable ? 'No open jobs' : 'Jobs arrive with MIND M4'];
   rows.forEach((row, i) => ctx.fillText(row, b.x + 10, b.y + 32 + i * 14));

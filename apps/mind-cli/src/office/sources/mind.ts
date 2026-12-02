@@ -1,5 +1,5 @@
 import type { AgentRecord, Job, OfficeAgent, OfficeSnapshot } from '@openclaw-mind/contracts';
-import { isActive } from '@openclaw-mind/contracts';
+import { isActive, jobCost } from '@openclaw-mind/contracts';
 import { openJobs } from '@openclaw-mind/harness';
 import { OfficeSourceUnavailable, type OfficeSource } from '../source.js';
 
@@ -51,7 +51,10 @@ export function mapJobs(jobs: readonly Job[], nowMs: number): OfficeSnapshot {
   }
   const shown = jobs
     .filter((j) => isActive(j.phase) || j.phase === 'need_human' || j.phase === 'queued')
-    .map((j) => ({ id: j.id, title: j.title, phase: j.phase === 'need_human' ? 'needs you' : words(j.phase) }));
+    .map((j) => {
+      const costUsd = jobCost(j).costUsd;
+      return { id: j.id, title: j.title, phase: j.phase === 'need_human' ? 'needs you' : words(j.phase), ...(costUsd > 0 ? { costUsd } : {}) };
+    });
   return { at: new Date(nowMs).toISOString(), agents, jobs: shown, source: 'mind' };
 }
 

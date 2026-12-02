@@ -3,7 +3,7 @@ import { defaultRunners, openHarness } from '@openclaw-mind/harness';
 import { defineToolPlugin } from 'openclaw/plugin-sdk/tool-plugin';
 import { Type } from 'typebox';
 import { detachedRunner } from './runner.js';
-import { jobAnswer, jobCancel, jobNew, jobStatus, type Execution } from './tools.js';
+import { approvalAnswer, jobAnswer, jobCancel, jobNew, jobStatus, type Execution } from './tools.js';
 
 const open = (config: { mindHome: string; mindCli: string }): Execution => ({
   home: config.mindHome,
@@ -21,7 +21,7 @@ const jobIdParam = (description: string) => Type.String({ minLength: 1, maxLengt
 export default defineToolPlugin({
   id: 'mind-execution',
   name: 'MIND execution',
-  description: 'Lets the persona start, follow, answer and cancel MIND jobs.',
+  description: 'Lets the persona start, follow, answer and cancel MIND jobs, and answer the approval requests policy files for the user.',
   configSchema: Type.Object({
     mindHome: Type.String({ minLength: 1, description: 'Absolute path of the MIND home directory.' }),
     mindCli: Type.String({ minLength: 1, description: 'Absolute path of the built mind CLI (apps/mind-cli/dist/main.js), which runs jobs in the background.' }),
@@ -69,6 +69,18 @@ export default defineToolPlugin({
       parameters: Type.Object({ id: jobIdParam('The job id.') }),
       workspaceAccess: false,
       execute: (params, config) => jobCancel(open(config), params),
+    }),
+    tool({
+      name: 'mind_approval_answer',
+      label: 'Answer an approval request',
+      description:
+        'Record the user\'s yes or no to a request that MIND\'s policy filed for them: something an agent wanted to do that needs their approval. Use it only when the user has just answered a request they were told about, with approve or deny and the request id from the message. It only works on a request that exists and is still waiting. Never approve a request on your own, never approve one you or an agent you manage made unless the user said so, and never guess an id.',
+      parameters: Type.Object({
+        id: Type.String({ pattern: '^ap_[0-9a-f]{8}$', description: 'The request id from the message the user was sent, such as ap_1a2b3c4d.' }),
+        answer: Type.Union([Type.Literal('approve'), Type.Literal('deny')], { description: 'What the user answered.' }),
+      }),
+      workspaceAccess: false,
+      execute: (params, config) => approvalAnswer(open(config), params),
     }),
   ],
 });

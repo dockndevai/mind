@@ -23,7 +23,8 @@ export const officeAgentSchema = z.object({
 export const officeSnapshotSchema = z.object({
   at: isoTime,
   agents: z.array(officeAgentSchema),
-  jobs: z.array(z.object({ id: z.string(), title: z.string(), phase: z.string() })),
+  /** `costUsd` is what the job has spent so far, shown on the whiteboard. Absent until something is spent. */
+  jobs: z.array(z.object({ id: z.string(), title: z.string(), phase: z.string(), costUsd: z.number().nonnegative().optional() })),
   source: z.enum(OFFICE_SOURCES),
 });
 

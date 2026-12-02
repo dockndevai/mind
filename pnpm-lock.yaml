@@ -110,6 +110,9 @@ importers:
       '@openclaw-mind/harness':
         specifier: workspace:*
         version: link:../../services/harness
+      '@openclaw-mind/policy':
+        specifier: workspace:*
+        version: link:../../services/policy
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
