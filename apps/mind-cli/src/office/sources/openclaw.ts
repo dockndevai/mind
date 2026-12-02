@@ -1,14 +1,24 @@
 import type { OfficeAgent, OfficeSnapshot } from '@openclaw-mind/contracts';
 import type { AgentInfo, OpenClaw, SessionInfo } from '../../openclaw/port.js';
 import { OfficeSourceUnavailable, type OfficeSource } from '../source.js';
+import type { SessionReader } from './openclaw-store.js';
 
 /** Sessions older than this are not asked for at all. */
 const ACTIVE_WINDOW_MINUTES = 10;
 /** A session still marked running after this long without an update is a crashed run, not live work. */
 const STALE_RUN_MS = ACTIVE_WINDOW_MINUTES * 60_000;
 /** An agent that just finished stays seated this long before it walks out. */
-const LINGER_MS = 20_000;
+const LINGER_MS = 8_000;
+/**
+ * A turn shorter than one poll is never seen as `running`, only as a session that just updated. Such a session
+ * counts as working for this long, so a quick reply still shows an agent arriving, working and leaving.
+ */
+const WORK_FLOOR_MS = 2_500;
 const AGENT_LIST_TTL_MS = 60_000;
+/** The Gateway check is an `openclaw` call of about two seconds, so it is not repeated on every poll. */
+const GATEWAY_TTL_MS = 10_000;
+/** After the session store failed to read, the command is used for this long before the store is tried again. */
+const STORE_RETRY_MS = 60_000;
 
 const CHANNEL_ACTIVITY: Record<string, string> = {
   whatsapp: 'Replying on WhatsApp',
@@ -33,8 +43,8 @@ export interface OpenClawReading {
 }
 
 /**
- * "Working right now" means a session whose status is `running` and that was updated recently.
- * An agent with no such session is not in the office, except for a short linger after its last update.
+ * "Working right now" means a session whose status is `running` and that was updated recently, or that updated
+ * within `WORK_FLOOR_MS`. An agent with no such session is not in the office, except for a short linger after its last update.
  */
 export function mapOpenClaw({ agents, sessions, nowMs }: OpenClawReading): OfficeSnapshot {
   const names = new Map(agents.map((a) => [a.id, a.name ?? a.id]));
@@ -43,7 +53,7 @@ export function mapOpenClaw({ agents, sessions, nowMs }: OpenClawReading): Offic
   const present: OfficeAgent[] = [];
   for (const [id, own] of byAgent) {
     const base = { id, name: names.get(id) ?? id, kind: 'resident' as const };
-    const running = own.filter((s) => s.status === 'running' && nowMs - s.updatedAt < STALE_RUN_MS).sort((a, b) => b.updatedAt - a.updatedAt);
+    const running = own.filter((s) => (s.status === 'running' && nowMs - s.updatedAt < STALE_RUN_MS) || nowMs - s.updatedAt < WORK_FLOOR_MS).sort((a, b) => b.updatedAt - a.updatedAt);
     const newest = running[0];
     if (newest) {
       const extra = running.length > 1 ? ` (+${running.length - 1} more)` : '';
@@ -57,19 +67,41 @@ export function mapOpenClaw({ agents, sessions, nowMs }: OpenClawReading): Offic
   return { at: new Date(nowMs).toISOString(), agents: present, jobs: [], source: 'openclaw' };
 }
 
-export function createOpenClawSource(openclaw: OpenClaw, now: () => number = Date.now): OfficeSource {
+/**
+ * With a `sessions` reader the source asks the session store instead of the `openclaw` command, which is what lets
+ * it poll every second. The command stays the fallback.
+ */
+export function createOpenClawSource(openclaw: OpenClaw, now: () => number = Date.now, sessionReader?: SessionReader): OfficeSource {
   let agents: { at: number; list: AgentInfo[] } | undefined;
+  let gateway: { at: number; running: boolean } | undefined;
+  let storeFailedAt: number | undefined;
   const roster = async (nowMs: number): Promise<AgentInfo[]> => {
     if (!agents || nowMs - agents.at > AGENT_LIST_TTL_MS) agents = { at: nowMs, list: await openclaw.listAgents() };
     return agents.list;
   };
+  const gatewayUp = async (nowMs: number): Promise<boolean> => {
+    if (!gateway || nowMs - gateway.at > GATEWAY_TTL_MS) gateway = { at: nowMs, running: await openclaw.gatewayRunning() };
+    return gateway.running;
+  };
+  const sessionsOf = async (nowMs: number): Promise<SessionInfo[]> => {
+    if (sessionReader && (storeFailedAt === undefined || nowMs - storeFailedAt > STORE_RETRY_MS)) {
+      try {
+        const found = await sessionReader.read(ACTIVE_WINDOW_MINUTES * 60_000, nowMs);
+        storeFailedAt = undefined;
+        return found;
+      } catch {
+        storeFailedAt = nowMs;
+      }
+    }
+    return openclaw.listSessions(ACTIVE_WINDOW_MINUTES);
+  };
   return {
     id: 'openclaw',
-    intervalMs: 3000,
+    intervalMs: sessionReader ? 1000 : 3000,
     async read() {
       const nowMs = now();
       try {
-        const [running, list, sessions] = await Promise.all([openclaw.gatewayRunning(), roster(nowMs), openclaw.listSessions(ACTIVE_WINDOW_MINUTES)]);
+        const [running, list, sessions] = await Promise.all([gatewayUp(nowMs), roster(nowMs), sessionsOf(nowMs)]);
         if (!running) throw new OfficeSourceUnavailable('The OpenClaw Gateway is not running, so no agent can be working. Start it, and the office will fill again.');
         return mapOpenClaw({ agents: list, sessions, nowMs });
       } catch (e) {

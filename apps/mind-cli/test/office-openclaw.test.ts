@@ -89,3 +89,62 @@ describe('createOpenClawSource', () => {
     await expect(createOpenClawSource(fake).read()).rejects.toThrow(/Cannot read OpenClaw: openclaw sessions failed \(1\): boom$/);
   });
 });
+
+describe('the fast session path', () => {
+  const makeFake = (): FakeOpenClaw => {
+    const fake = new FakeOpenClaw();
+    fake.running = true;
+    fake.agents.set('main', { id: 'main', name: 'Banner', workspace: '/fake' });
+    return fake;
+  };
+
+  it('shows a turn that finished between two polls as working, then idle, then gone', () => {
+    const done: SessionInfo = { key: 'agent:main:whatsapp:direct:1', agentId: 'main', status: 'done', updatedAt: 100_000 };
+    const at = (ms: number) => mapOpenClaw({ agents, sessions: [done], nowMs: 100_000 + ms }).agents[0];
+    expect(at(500)).toMatchObject({ status: 'working', activity: 'Replying on WhatsApp' });
+    expect(at(4_000)).toMatchObject({ status: 'idle', activity: 'Wrapping up' });
+    expect(at(30_000)).toBeUndefined();
+  });
+
+  it('polls every second and does not run the openclaw sessions command while the store reads', async () => {
+    const fake = makeFake();
+    let listed = 0;
+    fake.listSessions = async () => (listed++, []);
+    const reader = { read: async () => [{ key: 'agent:main:main', agentId: 'main', status: 'running', updatedAt: 9_500 }] };
+    const source = createOpenClawSource(fake, () => 10_000, reader);
+    expect(source.intervalMs).toBe(1000);
+    expect(await source.read()).toMatchObject({ agents: [{ id: 'main', status: 'working' }] });
+    expect(listed).toBe(0);
+  });
+
+  it('falls back to the command when the store cannot be read, and tries the store again a minute later', async () => {
+    const fake = makeFake();
+    fake.sessions = [{ key: 'agent:main:main', agentId: 'main', status: 'running', updatedAt: 9_000 }];
+    let reads = 0;
+    const reader = { read: async () => (reads++, Promise.reject(new Error('no such table'))) };
+    let nowMs = 10_000;
+    const source = createOpenClawSource(fake, () => nowMs, reader);
+    expect(await source.read()).toMatchObject({ agents: [{ id: 'main', status: 'working' }] });
+    nowMs += 5_000;
+    await source.read();
+    expect(reads).toBe(1);
+    nowMs += 61_000;
+    await source.read();
+    expect(reads).toBe(2);
+  });
+
+  it('asks the Gateway at most every ten seconds', async () => {
+    const fake = makeFake();
+    let asked = 0;
+    fake.gatewayRunning = async () => (asked++, true);
+    let nowMs = 10_000;
+    const source = createOpenClawSource(fake, () => nowMs, { read: async () => [] });
+    await source.read();
+    nowMs += 1_000;
+    await source.read();
+    expect(asked).toBe(1);
+    nowMs += 10_000;
+    await source.read();
+    expect(asked).toBe(2);
+  });
+});
