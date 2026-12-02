@@ -59,9 +59,9 @@ const touched = (job: Job, event: JobEvent, agents: AgentRecord[], patch: Partia
 const withAgent = (agents: readonly AgentRecord[], id: string, change: (a: AgentRecord) => AgentRecord): AgentRecord[] | undefined =>
   agents.some((a) => a.id === id) ? agents.map((a) => (a.id === id ? change(a) : a)) : undefined;
 
-function park(job: Job, event: JobEvent, kind: ParkKind, reason: string, extra: { missing?: string[]; asker?: string; messageId?: string } = {}, agents: AgentRecord[] = [...job.agents], patch: Partial<Job> = {}): Job {
+function park(job: Job, event: JobEvent, kind: ParkKind, reason: string, extra: { missing?: string[]; asker?: string; messageId?: string; lost?: boolean } = {}, agents: AgentRecord[] = [...job.agents], patch: Partial<Job> = {}): Job {
   const from = job.phase as AgentPhase;
-  const parked = { from, kind, reason, missing: extra.missing ?? [], ...(extra.asker === undefined ? {} : { asker: extra.asker }), ...(extra.messageId === undefined ? {} : { messageId: extra.messageId }) };
+  const parked = { from, kind, reason, missing: extra.missing ?? [], ...(extra.asker === undefined ? {} : { asker: extra.asker }), ...(extra.messageId === undefined ? {} : { messageId: extra.messageId }), ...(extra.lost === true ? { lost: true } : {}) };
   return moved({ ...job, agents }, event, 'need_human', { park: parked, ...patch }, `${kind}: ${reason}`);
 }
 
@@ -146,7 +146,7 @@ const HANDLERS: { [T in JobEventType]: Handler<T> } = {
     });
     if (agents === undefined) return refuse(job, event, `no agent ${event.agentId} on this job`);
     const who = agents.find((a) => a.id === event.agentId);
-    if (who?.kind === 'phase' && isActive(job.phase) && who.phase === job.phase) return park(job, event, 'agent_failed', `${who.role}'s process disappeared`, {}, agents);
+    if (who?.kind === 'phase' && isActive(job.phase) && who.phase === job.phase) return park(job, event, 'agent_failed', `${who.role}'s process disappeared`, { lost: true }, agents);
     return touched(job, event, agents);
   },
 

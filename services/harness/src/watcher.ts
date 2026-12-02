@@ -1,7 +1,8 @@
-import { isActive, type Job, type WatcherConfig } from '@openclaw-mind/contracts';
+import { isActive, type Job, type UserEvent, type WatcherConfig } from '@openclaw-mind/contracts';
 import { failingRoles, openMemory, type Failing } from '@openclaw-mind/memory';
 import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { currentEvents } from './events.js';
 import { paths, readHarnessConfig } from './files.js';
 import type { Harness } from './harness.js';
 
@@ -73,6 +74,12 @@ export interface SweepReport {
   promoted: string[];
   /** Agents the sweep marked lost. */
   lost: string[];
+  /**
+   * What the user should hear about after this sweep: jobs parked for them, jobs that just ended, and the stall
+   * and dead-agent alerts that are open. It is everything current, not only what is new, so the caller sends each
+   * through the dispatcher, which sends an event once.
+   */
+  events: UserEvent[];
   text: string;
 }
 
@@ -124,10 +131,11 @@ export function openWatcher(opts: { home: string; harness: Harness; now?: () => 
     for (const project of new Set(all.filter((j) => j.phase === 'queued' || j.phase === 'intake').map((j) => j.project))) promoted.push(...(await harness.promote(project)));
 
     const after = (await harness.jobs.list()).jobs;
-    const text = renderReport({ at, jobs: after, raised, promoted, lost, open: await harness.alerts.active() });
+    const stillOpen = await harness.alerts.active();
+    const text = renderReport({ at, jobs: after, raised, promoted, lost, open: stillOpen });
     await mkdir(dirname(p.report), { recursive: true });
     await writeFile(p.report, text);
-    return { at: at.toISOString(), raised, promoted, lost, text };
+    return { at: at.toISOString(), raised, promoted, lost, events: await currentEvents(home, after, stillOpen, at), text };
   }
 
   return { sweep };

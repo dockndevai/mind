@@ -21,11 +21,13 @@ import { basename, join } from 'node:path';
 import { helperSpec, helperSpecFromRecord, phaseSpec, type AgentSpec } from './agent-specs.js';
 import { openAlerts } from './alerts.js';
 import { check } from './checks.js';
+import { transitionEvents, type EventSink } from './events.js';
 import { paths, readHarnessConfig, readProjectConfig, readTiers } from './files.js';
 import { changedLines, commitLeftovers } from './git.js';
 import { assemblePrompt, readRoleTemplate, renderHelperOutputs, renderJobContext, SAFETY_RULES } from './instructions.js';
 import { ledgerEntries } from './ledger.js';
 import { phasesOf } from './machine.js';
+import { openProjects } from './projects.js';
 import type { AgentRun, Denial, RunHandle, RunnerRegistry } from './runner.js';
 import { openJobs, TransitionError, type NewEvent } from './store.js';
 import { ensureWorktree, removeWorktree, repoRoot, resolveCommit } from './worktrees.js';
@@ -39,6 +41,11 @@ export interface HarnessDeps {
    * There is no default: a module-relative path would break once the harness is bundled into an OpenClaw plugin.
    */
   rolesDir?: string;
+  /**
+   * Told when a job parks for the user or ends, the moment it happens. A sink that throws never breaks the job:
+   * the failure goes in the job's notes, and the watcher's sweep announces the event again.
+   */
+  onEvent?: EventSink;
 }
 
 export interface NewJob {
@@ -93,9 +100,20 @@ export function openHarness(deps: HarnessDeps) {
   }
 
   async function settle(before: Job, after: Job): Promise<void> {
-    if (isTerminal(after.phase)) return finish(after);
-    if (after.phase === 'need_human') await promote(after.project);
+    if (isTerminal(after.phase)) await finish(after);
+    else if (after.phase === 'need_human') await promote(after.project);
     else if (before.phase !== after.phase) await tell(after, { type: 'PhaseChange', payload: { phase: after.phase } }, (a) => a.status === 'standing');
+    await announce(before, after);
+  }
+
+  /** Tells the sink what the move is news for. After `finish`, so the cost it reports is the job's final one. */
+  async function announce(before: Job, after: Job): Promise<void> {
+    if (deps.onEvent === undefined) return;
+    try {
+      for (const e of await transitionEvents(home, before, after)) await deps.onEvent(e);
+    } catch (e) {
+      await jobs.note(after.id, `could not tell the user: ${e instanceof Error ? e.message : String(e)}`);
+    }
   }
 
   /** Messages to agents still on the team. A job with no team yet, or an agent not on it, is skipped. */
@@ -146,7 +164,7 @@ export function openHarness(deps: HarnessDeps) {
   async function create(input: NewJob): Promise<Job> {
     const repo = await repoRoot(input.repo);
     const baseRef = await resolveCommit(repo, input.baseRef ?? 'HEAD');
-    const project = input.project ?? basename(repo);
+    const project = input.project ?? (await openProjects(home).forRepo(repo)) ?? basename(repo);
     const parsedProject = jobIdSchema.safeParse(project);
     if (!parsedProject.success) throw new Error(`"${project}" cannot be a project name: use letters, digits and . _ -. Pass --project.`);
     if (input.title.trim() === '') throw new Error('A job needs a title.');

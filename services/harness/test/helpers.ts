@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AgentRecord, Job } from '@openclaw-mind/contracts';
-import { createStubRunner, openHarness, type StubConfig } from '../src/index.js';
+import { createStubRunner, openHarness, type EventSink, type StubConfig } from '../src/index.js';
 
 const IDENTITY = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com'];
 export const git = (cwd: string, ...args: string[]): string => execFileSync('git', [...IDENTITY, ...args], { cwd, encoding: 'utf8' }).trim();
@@ -29,8 +29,8 @@ export function clock(start = Date.UTC(2026, 11, 2, 9, 0)) {
 
 export const rolesDir = fileURLToPath(new URL('../../../templates/roles/', import.meta.url));
 
-export const harnessFor = (home: string, now?: () => Date) =>
-  openHarness({ home, rolesDir, runners: { stub: createStubRunner(), claude: createStubRunner() }, ...(now === undefined ? {} : { now }) });
+export const harnessFor = (home: string, now?: () => Date, onEvent?: EventSink) =>
+  openHarness({ home, rolesDir, runners: { stub: createStubRunner(), claude: createStubRunner() }, ...(now === undefined ? {} : { now }), ...(onEvent === undefined ? {} : { onEvent }) });
 
 export async function writeStub(home: string, jobId: string, config: Partial<StubConfig> | Record<string, unknown>): Promise<void> {
   await writeFile(join(home, 'state', 'jobs', jobId, 'stub.json'), JSON.stringify(config));

@@ -40,7 +40,9 @@ export type UserEvent =
   /** The sweep found an agent whose process is gone. */
   | ({ type: 'dead_agent'; agent: string } & AboutJob)
   | ({ type: 'done'; outcome: string; branch: string; costUsd: number } & AboutJob)
-  | ({ type: 'cancelled' } & AboutJob);
+  | ({ type: 'cancelled' } & AboutJob)
+  /** `mind notify test`: proves a message reaches the user. Nothing is waiting on it. */
+  | ({ type: 'test' } & About);
 
 export type UserEventType = UserEvent['type'];
 
@@ -52,6 +54,8 @@ export function eventKey(e: UserEvent): string {
   switch (e.type) {
     case 'approval':
       return `approval:${e.id}:${e.at}`;
+    case 'test':
+      return `test:${e.at}`;
     case 'dead_agent':
       return `dead_agent:${e.job}:${e.agent}:${e.at}`;
     case 'done':

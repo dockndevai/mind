@@ -138,6 +138,8 @@ export const parkSchema = z.object({
   /** For `agent_question`: who asked and which message. */
   asker: nonEmpty.optional(),
   messageId: nonEmpty.optional(),
+  /** The job parked because the watcher found the agent's process gone. The watcher says so itself. */
+  lost: z.boolean().optional(),
 });
 export type Park = z.infer<typeof parkSchema>;
 
