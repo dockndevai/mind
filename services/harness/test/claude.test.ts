@@ -27,6 +27,10 @@ describe('claude arguments', () => {
     expect(args).not.toContain('--no-session-persistence');
     expect(at('--session-id')).toBe('11111111-1111-4111-8111-111111111111');
   });
+  it('names the session after the job and agent so it reads well in OpenClaw\'s Claude Code session list', () => {
+    const args = claudeArgs({ ...run, title: 'Fix login' }, { worktree: '/real/wt', jobDir: '/real/jobs/j1' });
+    expect(args[args.indexOf('--name') + 1]).toBe('MIND: Fix login (builder)');
+  });
   it('resolves the worktree and job paths inside permission rules to their real locations', () => {
     const args = claudeArgs(run, { worktree: '/real/wt', jobDir: '/real/jobs/j1' });
     expect(args).toContain('Edit(//real/wt/**)');

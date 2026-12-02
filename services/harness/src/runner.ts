@@ -71,7 +71,7 @@ export interface RunHandle {
   stop(): void;
 }
 
-/** How agents are run. ADR-0006 prefers an ACP bridge; a runner for it can be added beside these two. */
+/** How agents are run. ADR-0017 records why there is no ACP runner: OpenClaw's ACP path cannot carry the guarantees a runner here must keep. */
 export interface AgentRunner {
   readonly id: RunnerId;
   start(run: AgentRun): Promise<RunHandle>;
