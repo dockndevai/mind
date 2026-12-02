@@ -1,4 +1,4 @@
-# ADR-0017: No ACP runner. Direct runs stay visible through a session name
+# ADR-0018: No ACP runner. Direct runs stay visible through a session name
 
 Status: accepted (2026-12-02)
 

@@ -1,6 +1,6 @@
 {
   "name": "@openclaw-mind/mind-agents",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "MIND agents extension for OpenClaw: the agent community (residents, skill proposals, hiring preview) as agent tools",
   "type": "module",
   "license": "UNLICENSED",
