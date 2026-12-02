@@ -2,12 +2,13 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createStubRunner, openHarness, openJobs, openProjects, openWorkers, readLink, serveHub } from '@openclaw-mind/harness';
+import { createStubRunner, openHarness, openJobs, openProjects, openWorkers, readLink, saveLink, serveHub } from '@openclaw-mind/harness';
 import { afterEach, describe, expect, it } from 'vitest';
 import { workerLines } from '../src/commands/doctor.js';
 import { runJob, type JobOptions } from '../src/commands/job.js';
 import { runProject, runProjects } from '../src/commands/project.js';
 import { runWorkerCommand, transportWarning, WORKER_TOKEN_ENV, workerStatus, type WorkerOptions } from '../src/commands/worker.js';
+import { resolveNotifier } from '../src/notify/resolve.js';
 import { rolesDir } from '../src/paths.js';
 import { makeHarness } from './harness.js';
 
@@ -89,6 +90,16 @@ describe('mind worker serve', () => {
     expect(out.join('\n')).toContain('Not messaging you');
     stop.abort();
     expect(await done).toBe(0);
+  });
+});
+
+describe('who speaks for a worker\'s jobs', () => {
+  it('is the coordinator: a home that is a worker sends no notice of its own, even with a notifier configured', async () => {
+    const { deps, home } = await makeHarness();
+    const env = { MIND_NOTIFY_FILE: join(await tmp(), 'notices.jsonl') };
+    expect(await resolveNotifier(home, { ...deps, env })).toBeDefined();
+    await saveLink(home, { url: 'http://127.0.0.1:1', token: 'vm1:0123456789abcdef' });
+    expect(await resolveNotifier(home, { ...deps, env })).toBeUndefined();
   });
 });
 
