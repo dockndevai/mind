@@ -16,6 +16,9 @@ ROOT="$PWD"
 TMP="$(mktemp -d)"
 VM="${MIND_VM:-mind-worker}"
 MP="${MULTIPASS:-/usr/local/bin/multipass}"
+# `multipass` (1.x on macOS) never returns when its stdout or stderr is /dev/null, so it always writes into pipes;
+# a caller's `>/dev/null` or `2>/dev/null` then applies to `cat`, not to multipass.
+mp() { "$MP" "$@" </dev/null > >(cat) 2> >(cat >&2); }
 COORD="$TMP/coordinator-home"
 NOTICES="$TMP/notices.jsonl"
 PORT="${MIND_HUB_PORT:-0}"
@@ -25,7 +28,7 @@ fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 pass() { printf 'ok   %s\n' "$*"; }
 cleanup() {
   for p in "${PIDS[@]:-}"; do [[ -z "$p" ]] || kill "$p" 2>/dev/null || true; done
-  if [[ "$MODE" == "vm" ]]; then "$MP" exec "$VM" -- pkill -f 'worker connect' 2>/dev/null || true
+  if [[ "$MODE" == "vm" ]]; then mp exec "$VM" -- pkill -f 'worker connect' 2>/dev/null || true
   elif [[ -s "${WORKER_HOME:-/nonexistent}/connect.pid" ]]; then kill "$(cat "$WORKER_HOME/connect.pid")" 2>/dev/null || true; fi
   sleep 0.3
   rm -rf "$TMP"
@@ -38,11 +41,12 @@ case "$MODE" in local | vm) ;; *) fail "usage: scripts/worker-e2e.sh [local|vm]"
 # on_worker <command...>: run a command on the worker. wmind <args>: the worker's mind, from the bundled runtime.
 if [[ "$MODE" == "vm" ]]; then
   FREE_KB="$(df -k "$TMP" | awk 'NR==2 {print $4}')"
-  [[ "$FREE_KB" -gt $((8 * 1024 * 1024)) ]] || fail "only $((FREE_KB / 1024 / 1024)) GB free on this Mac. The VM and its image need about 8 GB; free some space and run again."
+  # Only a new VM needs the room for its image and disk; an existing one already has it.
+  mp info "$VM" >/dev/null 2>&1 || [[ "$FREE_KB" -gt $((8 * 1024 * 1024)) ]] || fail "only $((FREE_KB / 1024 / 1024)) GB free on this Mac. The VM and its image need about 8 GB; free some space and run again."
   [[ -x "$MP" ]] || fail "multipass is not at $MP"
   WORKER_HOME="/home/ubuntu/mind-home"
   WORKER_REPO="/home/ubuntu/demo-repo"
-  on_worker() { "$MP" exec "$VM" -- bash -lc "$*"; }
+  on_worker() { mp exec "$VM" -- bash -lc "$*"; }
   wmind() { on_worker "node $WORKER_HOME/runtime/main.js $* --home $WORKER_HOME"; }
 else
   WORKER_HOME="$TMP/worker-home"
@@ -55,10 +59,10 @@ cmind() { MIND_NOTIFY_FILE="$NOTICES" node "$ROOT/apps/mind-cli/dist/main.js" "$
 
 # ---- provision the VM ----------------------------------------------------------------------------------------------
 if [[ "$MODE" == "vm" ]]; then
-  if ! "$MP" info "$VM" >/dev/null 2>&1; then
-    "$MP" launch --name "$VM" --cpus 2 --memory 4G --disk 15G 24.04
+  if ! mp info "$VM" >/dev/null 2>&1; then
+    mp launch --name "$VM" --cpus 2 --memory 4G --disk 15G 24.04
   fi
-  "$MP" start "$VM" >/dev/null 2>&1 || true
+  mp start "$VM" >/dev/null 2>&1 || true
   # A VM that just booted can refuse multipass's ssh for a while ("No route to host"); wait until exec works.
   for _ in $(seq 1 60); do on_worker true >/dev/null 2>&1 && break; sleep 2; done
   on_worker true >/dev/null 2>&1 || fail "multipass cannot run commands in $VM after 2 minutes"
@@ -79,8 +83,8 @@ fi
 # ---- the worker's runtime: the bundled CLI, not a checkout ---------------------------------------------------------
 node "$ROOT/scripts/build-worker-runtime.mjs" "$TMP/runtime" >/dev/null
 if [[ "$MODE" == "vm" ]]; then
-  tar -C "$TMP/runtime" -czf "$TMP/runtime.tgz" .
-  "$MP" transfer "$TMP/runtime.tgz" "$VM:/tmp/runtime.tgz" >/dev/null
+  COPYFILE_DISABLE=1 tar --no-xattrs -C "$TMP/runtime" -czf "$TMP/runtime.tgz" .
+  mp transfer "$TMP/runtime.tgz" "$VM:/tmp/runtime.tgz" >/dev/null
   on_worker "rm -rf $WORKER_HOME/runtime && mkdir -p $WORKER_HOME/runtime && tar -xzf /tmp/runtime.tgz -C $WORKER_HOME/runtime"
 else
   mkdir -p "$WORKER_HOME" && cp -R "$TMP/runtime" "$WORKER_HOME/runtime"
@@ -114,14 +118,16 @@ pass "the hub listens on $BIND:$PORT only"
 
 # ---- the worker connects out -----------------------------------------------------------------------------------------
 if [[ "$MODE" == "vm" ]]; then
-  "$MP" transfer "$TMP/vm1.token" "$VM:/home/ubuntu/vm1.token" >/dev/null
+  mp transfer "$TMP/vm1.token" "$VM:/home/ubuntu/vm1.token" >/dev/null
   on_worker "chmod 600 /home/ubuntu/vm1.token; mkdir -p $WORKER_HOME"
   TOKEN_FILE="/home/ubuntu/vm1.token"
 else
   TOKEN_FILE="$TMP/vm1.token"
 fi
 wmind project add demo --repo "$WORKER_REPO" >/dev/null || fail "project add on the worker failed"
-on_worker "cd $WORKER_HOME && nohup node $WORKER_HOME/runtime/main.js worker connect --url http://$BIND:$PORT --token-file $TOKEN_FILE --home $WORKER_HOME > $WORKER_HOME/connect.log 2>&1 & echo \$! > $WORKER_HOME/connect.pid"
+# Detach fully (own session, no stdin) so the VM's ssh session can close; macOS has no setsid and needs none here.
+DETACH=""; if [[ "$MODE" == vm ]]; then DETACH=setsid; fi
+on_worker "cd $WORKER_HOME; $DETACH nohup node $WORKER_HOME/runtime/main.js worker connect --url http://$BIND:$PORT --token-file $TOKEN_FILE --home $WORKER_HOME > $WORKER_HOME/connect.log 2>&1 < /dev/null & echo \$! > $WORKER_HOME/connect.pid"
 for _ in $(seq 1 50); do cmind worker list | grep -q 'connected' && break; sleep 0.3; done
 cmind worker list | grep -q '^vm1  connected' || { cmind worker list; on_worker "cat $WORKER_HOME/connect.log"; fail "the worker did not connect"; }
 pass "the worker connected out: $(cmind worker list)"
