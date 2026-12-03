@@ -59,6 +59,9 @@ if [[ "$MODE" == "vm" ]]; then
     "$MP" launch --name "$VM" --cpus 2 --memory 4G --disk 15G 24.04
   fi
   "$MP" start "$VM" >/dev/null 2>&1 || true
+  # A VM that just booted can refuse multipass's ssh for a while ("No route to host"); wait until exec works.
+  for _ in $(seq 1 60); do on_worker true >/dev/null 2>&1 && break; sleep 2; done
+  on_worker true >/dev/null 2>&1 || fail "multipass cannot run commands in $VM after 2 minutes"
   on_worker 'uname -sm; . /etc/os-release; echo "$PRETTY_NAME"' | sed 's/^/     vm: /'
   [[ "$(on_worker uname -s)" == "Linux" ]] || fail "the VM is not Linux"
   on_worker 'command -v git bwrap socat xz >/dev/null' 2>/dev/null || on_worker 'sudo apt-get update -qq && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq git bubblewrap socat xz-utils ca-certificates curl' >/dev/null
