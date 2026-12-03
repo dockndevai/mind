@@ -1,7 +1,6 @@
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { defaultPolicy, openclawAllowlist } from '@openclaw-mind/policy';
 import { describe, expect, it } from 'vitest';
 import { runDoctor } from '../src/commands/doctor.js';
 import { runSetup } from '../src/commands/setup.js';
@@ -161,12 +160,5 @@ describe('doctor on each platform', () => {
     const { h } = await ready('win32', { kind: 'ok' });
     expect(await doctor(h)).toBe(1);
     expect(h.out.join('\n')).toContain('FAIL  Platform');
-  });
-});
-
-describe('the persona\'s exec allowlist', () => {
-  it('lists the Linux paths of the programs it allows as well as the macOS ones', () => {
-    const { patterns } = openclawAllowlist(defaultPolicy());
-    expect(patterns).toEqual(expect.arrayContaining(['/usr/bin/ls', '/usr/bin/git', '/usr/bin/node', '/usr/local/bin/pnpm', '/opt/homebrew/bin/pnpm', '/bin/ls']));
   });
 });

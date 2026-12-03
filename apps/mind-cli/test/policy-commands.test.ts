@@ -75,7 +75,7 @@ describe('mind policy show', () => {
     expect(text).toMatch(/builder\s+level 1\s+writes\s+ask -> deny/);
     expect(text).toMatch(/planner\s+level 0\s+read-only/);
     expect(text).toContain('(git-push-force)');
-    expect(text).toContain('/opt/homebrew/bin/pnpm');
+    expect(text).toMatch(/\bpnpm\b/);
     expect(text).toMatch(/git: A pattern for git allows every use of it/);
   });
 });

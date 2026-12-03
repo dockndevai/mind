@@ -1,4 +1,3 @@
-import { basename } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { defaultPolicy, openclawAllowlist } from '../src/index.js';
 
@@ -6,11 +5,14 @@ describe('openclawAllowlist', () => {
   const { patterns, broader } = openclawAllowlist(defaultPolicy());
 
   it('lists the programs that were on the old starter allowlist, now that policy is the only source', () => {
-    for (const p of ['/bin/ls', '/bin/cat', '/usr/bin/git', '/opt/homebrew/bin/git', '/opt/homebrew/bin/rg', '/opt/homebrew/bin/node', '/opt/homebrew/bin/npm', '/opt/homebrew/bin/pnpm']) expect(patterns).toContain(p);
+    for (const p of ['ls', 'cat', 'git', 'rg', 'node', 'npm', 'pnpm']) expect(patterns).toContain(p);
+  });
+  it('names programs, not paths, so a Homebrew or nvm install matches whatever its version', () => {
+    // OpenClaw matches a path pattern against the real path, which for Homebrew and nvm holds a version number.
+    for (const p of patterns) expect(p).not.toContain('/');
   });
   it('lists no program that policy denies or asks about as a whole', () => {
-    const programs = patterns.map((p) => basename(p));
-    for (const p of ['rm', 'sudo', 'curl', 'docker', 'gh', 'kubectl', 'terraform', 'ssh', 'find']) expect(programs).not.toContain(p);
+    for (const p of ['rm', 'sudo', 'curl', 'docker', 'gh', 'kubectl', 'terraform', 'ssh', 'find']) expect(patterns).not.toContain(p);
   });
 
   it('documents what a program-level pattern cannot express', () => {

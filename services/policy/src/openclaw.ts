@@ -1,33 +1,15 @@
 import type { Policy } from '@openclaw-mind/contracts';
 
 /**
- * Where each program lives on the machines MIND installs to, macOS and Linux together: OpenClaw matches the resolved
- * binary path, and on a merged-usr Linux `/bin/ls` resolves to `/usr/bin/ls`. A path a machine lacks matches nothing there.
+ * The programs the persona's allowlist may name. Each goes on the list as a bare command name, which OpenClaw matches
+ * only for a command found through the Gateway's PATH, never `./git` or `/tmp/git`. A path pattern would not do:
+ * OpenClaw matches a path pattern against the binary's real path, so `/opt/homebrew/bin/git` never matches Homebrew's
+ * `Cellar/git/<version>/bin/git`, nor `/usr/local/bin/npm` an nvm install's `lib/node_modules/npm/bin/npm-cli.js`.
  */
-const PROGRAM_PATHS: Readonly<Record<string, readonly string[]>> = {
-  ls: ['/bin/ls', '/usr/bin/ls'],
-  cat: ['/bin/cat', '/usr/bin/cat'],
-  pwd: ['/bin/pwd', '/usr/bin/pwd'],
-  echo: ['/bin/echo', '/usr/bin/echo'],
-  date: ['/bin/date', '/usr/bin/date'],
-  head: ['/usr/bin/head'],
-  tail: ['/usr/bin/tail'],
-  wc: ['/usr/bin/wc'],
-  grep: ['/usr/bin/grep'],
-  which: ['/usr/bin/which'],
-  diff: ['/usr/bin/diff'],
-  stat: ['/usr/bin/stat'],
-  du: ['/usr/bin/du'],
-  sort: ['/usr/bin/sort'],
-  uniq: ['/usr/bin/uniq'],
-  basename: ['/usr/bin/basename'],
-  dirname: ['/usr/bin/dirname'],
-  git: ['/usr/bin/git', '/opt/homebrew/bin/git', '/usr/local/bin/git'],
-  rg: ['/opt/homebrew/bin/rg', '/usr/bin/rg', '/usr/local/bin/rg'],
-  node: ['/opt/homebrew/bin/node', '/usr/bin/node', '/usr/local/bin/node'],
-  npm: ['/opt/homebrew/bin/npm', '/usr/bin/npm', '/usr/local/bin/npm'],
-  pnpm: ['/opt/homebrew/bin/pnpm', '/usr/bin/pnpm', '/usr/local/bin/pnpm'],
-};
+const PROGRAMS: ReadonlySet<string> = new Set([
+  'ls', 'cat', 'pwd', 'echo', 'date', 'head', 'tail', 'wc', 'grep', 'which', 'diff', 'stat', 'du', 'sort', 'uniq',
+  'basename', 'dirname', 'git', 'rg', 'node', 'npm', 'pnpm',
+]);
 
 /** A program on the list that policy limits more tightly than a program-level pattern can. */
 export interface Broader {
@@ -43,14 +25,14 @@ export interface OpenClawAllowlist {
 
 /**
  * The program-level patterns for the persona's OpenClaw exec allowlist: every program that has an allow rule for
- * the persona and a known path. OpenClaw matches the program, not its arguments, so a program whose rules say
+ * the persona and is in `PROGRAMS`. OpenClaw matches the program, not its arguments, so a program whose rules say
  * `ask` or `deny` for some arguments is listed in `broader`: the pattern allows those too, and the persona's
  * AGENTS.md rule covers them until the policy service sits in front of the persona's shell.
  */
 export function openclawAllowlist(policy: Policy): OpenClawAllowlist {
   const forPersona = policy.rules.filter((r) => r.roles === undefined || r.roles.includes('persona'));
-  const programs = [...new Set(forPersona.filter((r) => r.effect === 'allow').map((r) => r.match.program))].filter((p) => PROGRAM_PATHS[p] !== undefined).sort();
-  const patterns = programs.flatMap((p) => [...(PROGRAM_PATHS[p] as readonly string[])]);
+  const programs = [...new Set(forPersona.filter((r) => r.effect === 'allow').map((r) => r.match.program))].filter((p) => PROGRAMS.has(p)).sort();
+  const patterns = programs;
   const broader: Broader[] = [];
   for (const p of programs) {
     const rules = forPersona.filter((r) => r.match.program === p);

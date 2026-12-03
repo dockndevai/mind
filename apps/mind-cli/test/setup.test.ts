@@ -40,7 +40,7 @@ describe('setup', () => {
     expect(await exists(join(h.home, 'projects'))).toBe(true);
     expect(await exists(join(h.home, 'state'))).toBe(true);
     expect(h.fake.exec.get('jarvis')).toEqual({ security: 'allowlist', ask: 'on-miss' });
-    expect(h.fake.allow.get('jarvis')?.has('/usr/bin/git')).toBe(true);
+    expect(h.fake.allow.get('jarvis')?.has('git')).toBe(true);
     expect(h.fake.allow.has('main')).toBe(false);
     expect(h.fake.models.get('jarvis')).toEqual({ model: 'anthropic/claude-sonnet-5-5', runtime: 'claude-cli' });
     expect(h.fake.models.has('main')).toBe(false);
@@ -58,8 +58,8 @@ describe('setup', () => {
     const want = openclawAllowlist(defaultPolicy()).patterns.sort();
     expect([...(h.fake.allow.get('jarvis') ?? [])].sort()).toEqual(want);
     // Programs policy asks about or denies for the persona never reach the allowlist.
-    for (const p of ['/usr/bin/curl', '/usr/bin/ssh', '/bin/rm', '/usr/bin/sudo', '/usr/local/bin/docker']) expect(want).not.toContain(p);
-    expect(want).toEqual(expect.arrayContaining(['/usr/bin/git', '/opt/homebrew/bin/pnpm', '/bin/ls']));
+    for (const p of ['curl', 'ssh', 'rm', 'sudo', 'docker']) expect(want).not.toContain(p);
+    expect(want).toEqual(expect.arrayContaining(['git', 'pnpm', 'ls']));
     // A second run adds nothing.
     h.fake.mutations.length = 0;
     await runSetup(setup(await writeAnswers(h.home)), h.deps);
@@ -88,7 +88,7 @@ describe('setup', () => {
     const h = await makeHarness();
     const file = await writeAnswers(h.home);
     await runSetup(setup(file), h.deps);
-    h.fake.allow.get('jarvis')?.delete('/usr/bin/git');
+    h.fake.allow.get('jarvis')?.delete('git');
     h.fake.mutations.length = 0;
 
     expect(await runSetup(setup(file), h.deps)).toBe(0);
@@ -239,7 +239,7 @@ describe('doctor', () => {
     expect(await runDoctor({ home: h.home, profile: undefined }, h.deps)).toBe(0);
     expect(h.fake.mutations).toEqual([]);
 
-    h.fake.allow.get('jarvis')?.delete('/usr/bin/git');
+    h.fake.allow.get('jarvis')?.delete('git');
     h.out.length = 0;
     expect(await runDoctor({ home: h.home, profile: undefined }, h.deps)).toBe(1);
     const failures = h.out.filter((l) => l.startsWith('FAIL'));
