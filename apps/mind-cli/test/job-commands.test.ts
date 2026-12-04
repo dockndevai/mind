@@ -138,7 +138,9 @@ describe('mind job', () => {
   });
 
   it('prunes with a dry run first', async () => {
-    const { job, out, idOf } = await setup();
+    const { job, out, idOf, home } = await setup();
+    await mkdir(home, { recursive: true });
+    await writeFile(join(home, 'harness.json'), JSON.stringify({ workMode: 'worktree' }));
     await job({ action: 'new', title: 'Old news' });
     await job({ action: 'run', args: [idOf()] });
     out.length = 0;

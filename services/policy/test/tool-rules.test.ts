@@ -55,11 +55,17 @@ describe('claudeToolRules', () => {
     expect(bash(claudeToolRules(policy, 'reviewer', WT).allow)).toContain('npm ci *');
   });
 
-  it('confines a builder\'s edits to its worktree and its bus', () => {
+  it('confines a builder\'s edits to its worktree and its bus, minus the worktree\'s .git', () => {
     const r = claudeToolRules(policy, 'builder', WT, { jobDir: JOB, deliverables: [], team: true });
     expect(r.tools).toEqual(['Read', 'Glob', 'Grep', 'Write', 'Edit', 'Bash']);
     expect(r.allow.filter((x) => x.startsWith('Edit('))).toEqual(['Edit(//real/work/wt/**)', 'Edit(//real/home/state/jobs/j1/a2a/**)']);
-    expect(r.deny.filter((x) => x.startsWith('Edit('))).toEqual(['job.json', 'notes.md', 'agents/**', 'logs/**'].map((f) => `Edit(/${JOB}/${f})`));
+    expect(r.deny.filter((x) => x.startsWith('Edit('))).toEqual([...['job.json', 'notes.md', 'agents/**', 'logs/**'].map((f) => `Edit(/${JOB}/${f})`), 'Edit(//real/work/wt/.git)', 'Edit(//real/work/wt/.git/**)']);
+  });
+
+  it('leaves a read-only role no .git rule, since it may not edit the worktree at all', () => {
+    const r = claudeToolRules(policy, 'reviewer', WT, { jobDir: JOB, deliverables: [`${JOB}/review.md`] });
+    expect(r.allow).not.toContain('Edit(//real/work/wt/**)');
+    expect(r.deny.filter((x) => x.includes('.git'))).toEqual([]);
   });
 
   it('leaves out an allow it cannot state exactly, and never writes a wildcard allow', () => {

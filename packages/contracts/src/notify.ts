@@ -26,6 +26,14 @@ interface AboutJob extends About {
   title: string;
 }
 
+/** What a direct-mode job left in the project's own checkout: its commits on the branch, and where they were pushed, if anywhere. */
+export interface CheckoutWork {
+  path: string;
+  branch: string;
+  commits: number;
+  pushedTo?: string;
+}
+
 /**
  * Everything the user is told about. Phase changes and warnings are not here on purpose: the user hears when they
  * are needed, when something is wrong, and when a job ends.
@@ -43,8 +51,8 @@ export type UserEvent =
   | ({ type: 'stalled'; phase: string; minutes: number } & AboutJob)
   /** The sweep found an agent whose process is gone. */
   | ({ type: 'dead_agent'; agent: string } & AboutJob)
-  | ({ type: 'done'; outcome: string; branch: string; costUsd: number } & AboutJob)
-  | ({ type: 'cancelled' } & AboutJob)
+  | ({ type: 'done'; outcome: string; branch: string; costUsd: number; checkout?: CheckoutWork } & AboutJob)
+  | ({ type: 'cancelled'; checkout?: CheckoutWork } & AboutJob)
   /** `mind notify test`: proves a message reaches the user. Nothing is waiting on it. */
   | ({ type: 'test' } & About);
 

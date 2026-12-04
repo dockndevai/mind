@@ -91,6 +91,29 @@ describe('formatForUser: exact messages', () => {
   it('says a job was cancelled', () => {
     expect(formatForUser({ type: 'cancelled', ...base })).toBe(`Job ${J} (Add a thing) was cancelled. Its branches and files are kept.`);
   });
+
+  it('asks whether to push a finished direct-mode job, with both answers', () => {
+    const e: UserEvent = { type: 'parked', kind: 'push_approval', from: 'review', reason: '2 commits on main are ready to push to origin/main', missing: [], ...base };
+    expect(formatForUser(e)).toBe(
+      `Job ${J} (Add a thing) is finished and waiting for you: 2 commits on main are ready to push to origin/main.\nPush them? Reply: answer ${J} push to push to the remote, or answer ${J} done to finish without pushing.`,
+    );
+  });
+
+  it('names the checkout with uncommitted changes and both ways on', () => {
+    const e: UserEvent = { type: 'parked', kind: 'dirty_checkout', from: 'build', reason: '/src/app has uncommitted changes in 3 files', missing: [], ...base };
+    expect(formatForUser(e)).toBe(
+      `Job ${J} (Add a thing) is paused in build: /src/app has uncommitted changes in 3 files.\nBuild on top of those changes? Reply: answer ${J} go to build on top of them, commit or stash them first and then answer ${J} go, or cancel ${J}.`,
+    );
+  });
+
+  it('says where a direct-mode job\'s commits are: pushed, kept, or none made', () => {
+    const checkout = { path: '/src/app', branch: 'main', commits: 2 };
+    const done: UserEvent = { type: 'done', outcome: 'The reviewer passed it.', branch: 'main', costUsd: 0, checkout, ...base };
+    expect(formatForUser(done)).toBe(`Job ${J} (Add a thing) is done. The reviewer passed it. Its 2 commits are on branch main in /src/app, not pushed.`);
+    expect(formatForUser({ ...done, checkout: { ...checkout, pushedTo: 'origin/main' } })).toBe(`Job ${J} (Add a thing) is done. The reviewer passed it. Its 2 commits on branch main in /src/app were pushed to origin/main.`);
+    expect(formatForUser({ type: 'cancelled', checkout: { ...checkout, commits: 1 }, ...base })).toBe(`Job ${J} (Add a thing) was cancelled. Its 1 commit is on branch main in /src/app, not pushed. Nothing was reset or discarded.`);
+    expect(formatForUser({ type: 'cancelled', checkout: { ...checkout, commits: 0 }, ...base })).toBe(`Job ${J} (Add a thing) was cancelled. It made no commits on branch main in /src/app. Nothing was reset or discarded.`);
+  });
 });
 
 describe('formatForUser: the test message', () => {
@@ -108,6 +131,9 @@ describe('formatForUser: the contract', () => {
     { type: 'parked', kind: 'no_verdict', from: 'review', reason: 'missing: review.md', missing: ['review.md: verdict'], ...base },
     { type: 'parked', kind: 'verdict_need_human', from: 'plan_review', reason: 'the plan reviewer wants a person to decide', missing: [], ...base },
     { type: 'parked', kind: 'review_question', from: 'review', reason: 'which of the two APIs', missing: [], ...base },
+    { type: 'parked', kind: 'dirty_checkout', from: 'build', reason: '/src/app has uncommitted changes in 3 files', missing: [], ...base },
+    { type: 'parked', kind: 'checkout_blocked', from: 'build', reason: 'git pull --ff-only from origin/main failed in /src/app: diverged', missing: [], ...base },
+    { type: 'parked', kind: 'push_approval', from: 'review', reason: '1 commit on main is ready to push to origin/main', missing: [], ...base },
     { type: 'approval', id: 'ap_1', role: 'builder', context: 'The builder wants to run "x".', question: 'Should it go ahead?', at: base.at },
     { type: 'stalled', phase: 'plan', minutes: 91, ...base },
     { type: 'dead_agent', agent: 'hire-scout', ...base },

@@ -52,16 +52,16 @@ describe('the project registry', () => {
     await openProjects(home).add({ name: 'mind', repo });
     await mkdir(join(repo, 'src'));
     const h = harnessFor(home);
-    expect((await h.create({ repo, title: 'In the root', runner: 'stub' })).project).toBe('mind');
-    expect((await h.create({ repo: join(repo, 'src'), title: 'In a folder', runner: 'stub' })).project).toBe('mind');
+    expect((await h.create({ repo, title: 'In the root', runner: 'stub', workMode: 'worktree' })).project).toBe('mind');
+    expect((await h.create({ repo: join(repo, 'src'), title: 'In a folder', runner: 'stub', workMode: 'worktree' })).project).toBe('mind');
   });
 
   it('lets an explicit project win, and falls back to the folder name for a repository nobody registered', async () => {
     const { home, repo } = await fixture();
     const h = harnessFor(home);
-    expect((await h.create({ repo, title: 'Unregistered', runner: 'stub' })).project).toBe('repo');
+    expect((await h.create({ repo, title: 'Unregistered', runner: 'stub', workMode: 'worktree' })).project).toBe('repo');
     await openProjects(home).add({ name: 'mind', repo });
-    expect((await h.create({ repo, title: 'Named', runner: 'stub', project: 'elsewhere' })).project).toBe('elsewhere');
+    expect((await h.create({ repo, title: 'Named', runner: 'stub', workMode: 'worktree', project: 'elsewhere' })).project).toBe('elsewhere');
   });
 
   it('runs as many jobs at once as the registry says and queues the rest', async () => {
@@ -69,7 +69,7 @@ describe('the project registry', () => {
     await openProjects(home).add({ name: 'mind', repo, maxActiveJobs: 2 });
     const h = harnessFor(home);
     const phases = [];
-    for (const t of ['A', 'B', 'C']) phases.push((await h.create({ repo, title: t, runner: 'stub' })).phase);
+    for (const t of ['A', 'B', 'C']) phases.push((await h.create({ repo, title: t, runner: 'stub', workMode: 'worktree' })).phase);
     expect(phases).toEqual(['plan', 'plan', 'queued']);
   });
 

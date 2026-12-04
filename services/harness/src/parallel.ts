@@ -85,7 +85,10 @@ export async function neighbours(home: string, job: Job, all: readonly Job[]): P
   const out: Neighbour[] = [];
   for (const other of [...all].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
     if (other.id === job.id || isTerminal(other.phase)) continue;
-    if (other.project !== job.project && (await real(other.repo)) !== repo) continue;
+    const sameRepo = (await real(other.repo)) === repo;
+    if (other.project !== job.project && !sameRepo) continue;
+    // Direct-mode jobs on one checkout run one after another, so they never work at the same time.
+    if (job.checkout !== undefined && other.checkout !== undefined && sameRepo) continue;
     const plan = await readFile(join(paths(home).jobDir(other.id), 'plan.md'), 'utf8').catch(() => undefined);
     const filesText = (plan === undefined ? undefined : sectionBody(plan, SECTION)) || undefined;
     out.push({ job: other, filesText, files: filesText === undefined ? [] : filesTouched(filesText, other.repo) });

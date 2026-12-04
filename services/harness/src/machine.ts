@@ -18,6 +18,7 @@ import {
   type ParkApproval,
   type ParkKind,
   type Phase,
+  type PushTarget,
   type Verdict,
 } from '@openclaw-mind/contracts';
 
@@ -47,10 +48,12 @@ export function phaseAfter(job: Pick<Job, 'type' | 'tags'>, phase: Phase): Agent
   return full.slice(full.indexOf(phase as AgentPhase) + 1).find((p) => included.has(p)) ?? 'done';
 }
 
+/** An answer as one word: trimmed, lower case, without the full stop or exclamation mark it may end with. */
+export const answerWord = (answer: string): string => answer.trim().toLowerCase().replace(/[.!\s]+$/, '');
+
 /** An answer approves only when it is one of the approval words and nothing else. */
 export function approves(answer: string): boolean {
-  const word = answer.trim().toLowerCase().replace(/[.!\s]+$/, '');
-  return (APPROVAL_WORDS as readonly string[]).includes(word);
+  return (APPROVAL_WORDS as readonly string[]).includes(answerWord(answer));
 }
 
 function moved(job: Job, event: JobEvent, to: Phase, patch: Partial<Job> = {}, note?: string): Job {
@@ -67,7 +70,8 @@ const withAgent = (agents: readonly AgentRecord[], id: string, change: (a: Agent
 type ParkExtra = Partial<Pick<Park, 'missing' | 'asker' | 'messageId' | 'lost' | 'approvals' | 'budget' | 'session'>>;
 
 function park(job: Job, event: JobEvent, kind: ParkKind, reason: string, extra: ParkExtra = {}, agents: AgentRecord[] = [...job.agents], patch: Partial<Job> = {}): Job {
-  const from = job.phase as AgentPhase;
+  // A job parked again keeps the phase it first stopped in.
+  const from = (job.phase === 'need_human' ? job.park?.from : job.phase) as AgentPhase;
   const { missing, lost, ...rest } = extra;
   const parked: Park = { from, kind, reason, missing: missing ?? [], ...rest, ...(lost === true ? { lost: true } : {}) };
   return moved({ ...job, agents }, event, 'need_human', { park: parked, ...patch }, `${kind}: ${reason}`);
@@ -83,6 +87,12 @@ const needsAgentPhase = (job: Job, event: JobEvent): JobError | undefined =>
 const first = (job: Job): AgentPhase | 'done' => phaseAfter(job, 'intake');
 
 type Outcome = (job: Job, event: JobEvent & { type: 'verdict' }) => Job;
+
+const commitsOf = (n: number): string => `${n} commit${n === 1 ? '' : 's'}`;
+
+/** A direct-mode job whose work passed waits for the user to say whether the harness pushes it. */
+const offerPush = (job: Job, event: JobEvent, push: PushTarget): Job =>
+  park(job, event, 'push_approval', `${commitsOf(push.commits)} on ${job.checkout?.branch ?? 'the branch'} ${push.commits === 1 ? 'is' : 'are'} ready to push to ${push.upstream}`, {}, [...job.agents], { feedback: undefined });
 
 /** What each verdict does, per phase that takes one. */
 const VERDICTS: Partial<Record<AgentPhase, Record<Verdict, Outcome>>> = {
@@ -103,7 +113,7 @@ const VERDICTS: Partial<Record<AgentPhase, Record<Verdict, Outcome>>> = {
     'need-human': (job, event) => park(job, event, 'verdict_need_human', event.critique ?? 'the plan reviewer wants a person to decide', {}, [...job.agents], { planRounds: job.planRounds + 1 }),
   },
   review: {
-    pass: (job, event) => moved(job, event, 'done', { feedback: undefined }),
+    pass: (job, event) => (event.push === undefined ? moved(job, event, 'done', { feedback: undefined }) : offerPush(job, event, event.push)),
     fail: (job, event) => park(job, event, 'review_blocked', event.critique ?? 'the reviewer failed the change'),
     'need-human': (job, event) => park(job, event, 'review_question', event.critique ?? 'the reviewer wants a person to decide'),
   },
@@ -284,12 +294,43 @@ const HANDLERS: { [T in JobEventType]: Handler<T> } = {
       const resume = job.park.session === undefined ? {} : { resume: { ...job.park.session, note: BUDGET_APPROVED_NOTE } };
       return resumed(from, undefined, { budgetRaises: (job.budgetRaises ?? 0) + 1, ...resume });
     }
+    if (kind === 'dirty_checkout') {
+      // Building on top of the user's changes needs their yes. Any other answer checks the checkout again.
+      return resumed(from, undefined, approves(event.answer) && job.checkout !== undefined ? { checkout: { ...job.checkout, dirtyApproved: true } } : {});
+    }
+    if (kind === 'push_approval') {
+      // "push" is the harness's to carry out: it runs the push and reports it as push_result.
+      if (answerWord(event.answer) !== 'done') return refuse(job, event, 'reply push to push the commits, or done to finish without pushing');
+      return moved(job, event, 'done', { park: undefined, feedback: undefined }, 'push_approval: finished without pushing');
+    }
     if (rule.retry) return resumed(from, event.answer);
     if (approves(event.answer) && rule.approveTo !== undefined) {
       return rule.approveTo === 'done' ? moved(job, event, 'done', { park: undefined, feedback: undefined }, `${kind} approved`) : resumed(rule.approveTo, undefined);
     }
     const again = rule.otherwise ?? from;
     return resumed(again, event.answer, kind === 'rounds_exhausted' ? { planRounds: 0 } : {});
+  },
+
+  checkout_blocked(job, event) {
+    const bad = needsAgentPhase(job, event);
+    if (bad) return bad;
+    if (job.checkout === undefined || job.phase !== 'build') return refuse(job, event, 'only a direct-mode job about to build checks its checkout');
+    return park(job, event, event.kind, event.reason);
+  },
+
+  base_moved(job, event) {
+    const bad = needsAgentPhase(job, event);
+    if (bad) return bad;
+    if (job.checkout === undefined) return refuse(job, event, 'only a direct-mode job pulls into its checkout');
+    return touched(job, event, [...job.agents], { baseRef: event.baseRef });
+  },
+
+  push_result(job, event) {
+    if (job.phase !== 'need_human' || job.park?.kind !== 'push_approval' || job.checkout === undefined) return refuse(job, event, 'the job is not waiting to push');
+    const checkout = { ...job.checkout, push: { ...event.push, at: event.at } };
+    if (event.push.ok) return moved(job, event, 'done', { park: undefined, feedback: undefined, checkout }, `pushed ${commitsOf(event.push.commits)} to ${event.push.remote} ${event.push.target}`);
+    const reason = `the push to ${event.push.remote} failed: ${event.push.detail.trim() || 'git gave no reason'}. Fix it and reply push to try again, or done to finish without pushing`;
+    return park(job, event, 'push_approval', reason, {}, [...job.agents], { checkout });
   },
 
   cancel(job, event) {

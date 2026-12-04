@@ -16,6 +16,7 @@ import {
   type Resident,
   type RunnerId,
   type TemporaryHire,
+  type WorkMode,
 } from '@openclaw-mind/contracts';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { appendFile, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
@@ -26,10 +27,11 @@ import { budgetScale, jobBreach } from './budgets.js';
 import { check } from './checks.js';
 import { transitionEvents, type EventSink } from './events.js';
 import { paths, readHarnessConfig, readProjectConfig, readTiers } from './files.js';
-import { changedLines, commitLeftovers, git } from './git.js';
+import { changedFiles, currentBranch, head, pullFastForward, pushBranch, pushTarget, upstreamOf } from './checkout.js';
+import { changedLines, commitLeftovers, commitsAhead, git } from './git.js';
 import { assemblePrompt, readRoleTemplate, renderBrief, renderHelperOutputs, renderJobContext, SAFETY_RULES } from './instructions.js';
 import { ledgerEntries } from './ledger.js';
-import { lastPhaseFinish, phasesOf } from './machine.js';
+import { answerWord, lastPhaseFinish, phasesOf } from './machine.js';
 import { neighbours, planOverlap, renderOtherWork } from './parallel.js';
 import { openProjects } from './projects.js';
 import type { AgentRun, Denial, RunHandle, RunnerRegistry, SandboxPlan } from './runner.js';
@@ -67,6 +69,8 @@ export interface NewJob {
   baseRef?: string;
   /** The orchestrator's brief: what the user wants, in more words than the title. Kept as `brief.md` and read by every agent. */
   brief?: string;
+  /** Overrides the project's and `harness.json`'s `workMode`. A remote worker passes `worktree`. */
+  workMode?: WorkMode;
 }
 
 const briefTooLong = (n: number): Error => new Error(`A brief is at most ${MAX_BRIEF_CHARS} characters and this one has ${n}. Cut it down to what the agents need.`);
@@ -81,6 +85,14 @@ const isAgentPhase = (p: Phase): p is AgentPhase => p in PHASE_SPECS;
 const lineCount = (text: string): number => text.split('\n').filter((l) => l.trim() !== '').length;
 const readText = (file: string): Promise<string | undefined> => readFile(file, 'utf8').catch(() => undefined);
 const slugify = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'job';
+const commitsText = (n: number): string => `${n} commit${n === 1 ? '' : 's'}`;
+
+/**
+ * A direct-mode job holds the project's checkout from the moment it is admitted until it ends, parked or not, so jobs on
+ * one checkout run one after another. A job the queue has never admitted holds nothing.
+ */
+const holdsCheckout = (j: Job): boolean => j.checkout !== undefined && j.worker === undefined && !isTerminal(j.phase) && j.history.some((h) => h.event === 'slot' && h.to !== 'queued');
+const checkoutTaken = (j: Job, all: readonly Job[]): boolean => j.checkout !== undefined && all.some((o) => o.id !== j.id && o.repo === j.repo && holdsCheckout(o));
 
 /** The harness of one MIND home: it creates jobs, starts agents, checks what they produce and moves jobs on. */
 export function openHarness(deps: HarnessDeps) {
@@ -146,6 +158,10 @@ export function openHarness(deps: HarnessDeps) {
     const at = now().toISOString();
     for (const e of ledgerEntries(job, at).filter((x) => !filed.has(x.role))) await memory.ledger.append(e);
     await jobs.note(job.id, `ledger: ${job.agents.length} entr${job.agents.length === 1 ? 'y' : 'ies'} written`);
+    if (job.checkout !== undefined) {
+      const n = await commitsAhead(job.repo, job.baseRef, `refs/heads/${job.checkout.branch}`);
+      await jobs.note(job.id, `${commitsText(n)} on ${job.checkout.branch} in ${job.repo} stay where they are${job.checkout.push?.ok === true ? ', pushed' : ''}; nothing was reset or discarded`);
+    }
     await alerts.clear(job.id);
     await promote(job.project);
   }
@@ -157,15 +173,17 @@ export function openHarness(deps: HarnessDeps) {
   async function promote(project: string): Promise<string[]> {
     return withLock(p.lock(project), async () => {
       const { maxActiveJobs } = await readProjectConfig(home, project);
-      const mine = (await jobs.list()).jobs.filter((j) => j.project === project && j.worker === undefined);
+      let all = (await jobs.list()).jobs;
+      const mine = all.filter((j) => j.project === project && j.worker === undefined);
       let free = maxActiveJobs - mine.filter((j) => isActive(j.phase) && j.phase !== 'intake').length;
       const waiting = mine.filter((j) => j.phase === 'intake' || j.phase === 'queued').sort((a, b) => a.createdAt.localeCompare(b.createdAt));
       const started: string[] = [];
       for (const j of waiting) {
-        const granted = free > 0;
+        const granted = free > 0 && !checkoutTaken(j, all);
         if (granted) free--;
         if (!granted && j.phase === 'queued') continue;
-        await jobs.apply(j.id, { type: 'slot', granted });
+        const { after } = await jobs.apply(j.id, { type: 'slot', granted });
+        all = all.map((x) => (x.id === j.id ? after : x));
         if (granted) started.push(j.id);
       }
       return started;
@@ -178,6 +196,8 @@ export function openHarness(deps: HarnessDeps) {
     const project = input.project ?? (await openProjects(home).forRepo(repo)) ?? basename(repo);
     const parsedProject = jobIdSchema.safeParse(project);
     if (!parsedProject.success) throw new Error(`"${project}" cannot be a project name: use letters, digits and . _ -. Pass --project.`);
+    const mode = input.workMode ?? (await readProjectConfig(home, project)).workMode ?? (await readHarnessConfig(home)).workMode;
+    const checkout = mode === 'direct' ? await directCheckout(repo, project, input.baseRef, baseRef) : undefined;
     if (input.title.trim() === '') throw new Error('A job needs a title.');
     const written = input.brief?.trim() ?? '';
     if (written.length > MAX_BRIEF_CHARS) throw briefTooLong(written.length);
@@ -198,6 +218,7 @@ export function openHarness(deps: HarnessDeps) {
       runner: input.runner ?? 'claude',
       repo,
       baseRef,
+      ...(checkout === undefined ? {} : { checkout }),
       createdAt: at.toISOString(),
       updatedAt: at.toISOString(),
       agents: [],
@@ -206,6 +227,45 @@ export function openHarness(deps: HarnessDeps) {
     if (written !== '') await writeFile(join(p.jobDir(id), 'brief.md'), `${written}\n`);
     await promote(project);
     return jobs.read(id);
+  }
+
+  /** A direct-mode job works on the branch the checkout has now, from its HEAD. */
+  async function directCheckout(repo: string, project: string, asked: string | undefined, base: string): Promise<{ branch: string }> {
+    const branch = await currentBranch(repo);
+    const instead = `or set "workMode": "worktree" in ${p.projectConfig(project)}`;
+    if (branch === undefined) throw new Error(`${repo} has no branch checked out (a detached HEAD). A job works on the checked-out branch: check one out, ${instead}.`);
+    if (asked !== undefined && base !== (await head(repo))) throw new Error(`A job works on what ${repo} has checked out (${branch}), so it cannot start from ${asked}. Check that out first, ${instead}.`);
+    return { branch };
+  }
+
+  /**
+   * Direct mode, before a build: the checkout must be on the job's branch, clean the first time unless the user said to
+   * build on top of their changes, and up to date with its upstream through `git pull --ff-only`. Returns why it is not
+   * ready, for the job to park on. Before the first build the job's base moves to the HEAD the build starts from, so
+   * the job's commits are counted from there.
+   */
+  async function prepareCheckout(job: Job, checkout: NonNullable<Job['checkout']>): Promise<NewEvent | undefined> {
+    const { repo } = job;
+    const blocked = (kind: 'dirty_checkout' | 'checkout_blocked', reason: string): NewEvent => ({ type: 'checkout_blocked', kind, reason });
+    const branch = await currentBranch(repo);
+    if (branch !== checkout.branch) return blocked('checkout_blocked', `${repo} has ${branch ?? 'a detached HEAD'} checked out, but this job works on ${checkout.branch}. Check out ${checkout.branch} again`);
+    const first = !job.agents.some((a) => a.phase === 'build');
+    if (first && checkout.dirtyApproved !== true) {
+      const changed = await changedFiles(repo);
+      if (changed.length > 0) return blocked('dirty_checkout', `${repo} has uncommitted changes in ${changed.length} file${changed.length === 1 ? '' : 's'}`);
+    }
+    const upstream = await upstreamOf(repo, checkout.branch);
+    if (upstream !== undefined) {
+      try {
+        const { from, to } = await pullFastForward(repo);
+        await jobs.note(job.id, from === to ? `git pull --ff-only: ${checkout.branch} is up to date with ${upstream.name}` : `git pull --ff-only: ${checkout.branch} moved from ${from.slice(0, 10)} to ${to.slice(0, 10)}`);
+      } catch (e) {
+        return blocked('checkout_blocked', `git pull --ff-only from ${upstream.name} failed in ${repo}: ${e instanceof Error ? e.message : String(e)}`);
+      }
+    }
+    const now = await head(repo);
+    if (first && now !== job.baseRef) await commit(job.id, { type: 'base_moved', baseRef: now });
+    return undefined;
   }
 
   // ---- running a phase -------------------------------------------------------------------------------------------
@@ -290,7 +350,7 @@ export function openHarness(deps: HarnessDeps) {
   /** Starts one agent: worktree, saved prompt, the run itself, then the record of it. */
   async function launch(job: Job, spec: AgentSpec, ctx: Context): Promise<Live | undefined> {
     const jobDir = p.jobDir(job.id);
-    await ensureWorktree({ repo: job.repo, path: spec.worktree, branch: spec.branch, base: spec.baseFrom });
+    if (job.checkout === undefined) await ensureWorktree({ repo: job.repo, path: spec.worktree, branch: spec.branch, base: spec.baseFrom });
     const notes: string[] = [];
     const deliverable = spec.deliverables[0];
     // An agent picked up where it stopped keeps its files and its prompt: the session already holds both.
@@ -405,6 +465,9 @@ export function openHarness(deps: HarnessDeps) {
    * What confines an agent's shell (ADR-0006, without containers). Git needs to write outside the worktree to commit:
    * the shared object store, the worktree's own admin directory and the refs and reflogs of this job's branches.
    * Nothing else in the repository is writable, so a command cannot move another branch or edit the repository's config.
+   * In direct mode the working directory is the project's checkout and the branch is its own. Its `.git` is inside the
+   * working directory, which the sandbox lets the agent write, so the repository's config and hooks are denied by name:
+   * the harness runs `git pull` and `git push` there itself, outside the sandbox.
    */
   async function sandboxPlan(job: Job, spec: AgentSpec, ctx: Context, allowedDomains: readonly string[]): Promise<SandboxPlan | undefined> {
     if (!ctx.cfg.sandbox.enabled || job.runner !== 'claude') return undefined;
@@ -412,9 +475,11 @@ export function openHarness(deps: HarnessDeps) {
     const gitDir = (await git(worktree, ['rev-parse', '--absolute-git-dir'])).trim();
     const common = resolve(worktree, (await git(worktree, ['rev-parse', '--git-common-dir'])).trim());
     const jobDir = p.jobDir(job.id);
+    const refs = job.checkout === undefined ? ['mind', job.id] : [job.checkout.branch];
+    const ref = join(common, 'refs', 'heads', ...refs);
     return {
-      allowWrite: [join(common, 'objects'), gitDir, join(common, 'refs', 'heads', 'mind', job.id), join(common, 'logs', 'refs', 'heads', 'mind', job.id), ...ctx.cfg.sandbox.extraWritePaths],
-      denyWrite: HARNESS_FILES.map((f) => join(jobDir, f)),
+      allowWrite: [join(common, 'objects'), gitDir, ref, ...(job.checkout === undefined ? [] : [`${ref}.lock`]), join(common, 'logs', 'refs', 'heads', ...refs), ...ctx.cfg.sandbox.extraWritePaths],
+      denyWrite: [...HARNESS_FILES.map((f) => join(jobDir, f)), ...(job.checkout === undefined ? [] : [join(common, 'config'), join(common, 'hooks')])],
       allowedDomains: [...allowedDomains],
     };
   }
@@ -551,8 +616,15 @@ export function openHarness(deps: HarnessDeps) {
     const breach = jobBreach(job, ctx.cfg.budgets);
     if (breach !== undefined) return (await commit(id, { type: 'budget_exceeded', ...breach })) ?? (await jobs.read(id));
 
-    const stages: AgentSpec[][] | { missing: string[] } = phase === 'build' ? await buildStages(job, ctx, tiers) : laterStages(job, ctx, tiers, phase);
-    if (!Array.isArray(stages)) return (await commit(id, { type: 'outputs_missing', missing: stages.missing })) ?? (await jobs.read(id));
+    if (phase === 'build' && job.checkout !== undefined) {
+      const blocked = await prepareCheckout(job, job.checkout);
+      if (blocked !== undefined) return (await commit(id, blocked)) ?? (await jobs.read(id));
+    }
+
+    const planned: AgentSpec[][] | { missing: string[] } = phase === 'build' ? await buildStages(job, ctx, tiers) : laterStages(job, ctx, tiers, phase);
+    if (!Array.isArray(planned)) return (await commit(id, { type: 'outputs_missing', missing: planned.missing })) ?? (await jobs.read(id));
+    // Agents that share one checkout cannot work in it at once: in direct mode each runs alone, in the stages' order.
+    const stages = job.checkout === undefined ? planned : planned.flatMap((stage) => stage.map((s) => [s]));
 
     for (const [i, stage] of stages.entries()) {
       const { timedOut, cancelled } = await execute(await jobs.read(id), stage, ctx);
@@ -572,12 +644,13 @@ export function openHarness(deps: HarnessDeps) {
 
     const result = await check(jobDir, phase);
     const clash = phase === 'plan_review' && result.verdict === 'pass' ? await planClash(job) : undefined;
+    const push = phase === 'review' && result.verdict === 'pass' && job.checkout !== undefined ? await pushTarget(job.repo, job.checkout.branch) : undefined;
     const event: NewEvent = clash !== undefined
       ? { type: 'plan_overlap', other: clash.job.id, otherTitle: clash.job.title, files: clash.files }
       : !result.ok
       ? { type: 'outputs_missing', missing: result.missing, ...(result.noVerdict === true ? { noVerdict: true } : {}), ...(result.blame === undefined ? {} : { blame: result.blame }) }
       : result.verdict !== undefined
-        ? { type: 'verdict', verdict: result.verdict, ...(result.critique === undefined ? {} : { critique: result.critique }) }
+        ? { type: 'verdict', verdict: result.verdict, ...(result.critique === undefined ? {} : { critique: result.critique }), ...(push === undefined ? {} : { push }) }
         : { type: 'outputs_ok' };
     const after = await commit(id, event);
     if (after !== undefined && phase === 'plan_review' && after.phase === 'plan') {
@@ -680,6 +753,16 @@ export function openHarness(deps: HarnessDeps) {
     await resumeApproved();
   }
 
+  /** Direct mode: pushes the job's branch to its upstream, as the user asked, and records what happened. */
+  async function push(job: Job): Promise<Job> {
+    if (job.checkout === undefined) throw new Error(`job ${job.id} has no checkout of its own to push`);
+    const result = await pushBranch(job.repo, job.checkout.branch);
+    const where = `${result.remote} ${result.target}`;
+    await jobs.note(job.id, result.ok ? `git push: ${commitsText(result.commits)} of ${job.checkout.branch} pushed to ${where}` : `git push of ${job.checkout.branch} to ${where} failed: ${result.detail}`);
+    await commit(job.id, { type: 'push_result', push: result });
+    return jobs.read(job.id);
+  }
+
   async function answer(id: string, text: string): Promise<Job> {
     const before = await jobs.read(id);
     const park = before.park;
@@ -687,6 +770,7 @@ export function openHarness(deps: HarnessDeps) {
       await answerApprovals(before, text);
       return jobs.read(id);
     }
+    if (park?.kind === 'push_approval' && answerWord(text) === 'push') return push(before);
     const { after } = await jobs.apply(id, { type: 'human_answer', answer: text }).catch((e: unknown) => {
       throw e instanceof TransitionError ? new Error(e.message) : e;
     });
@@ -751,8 +835,9 @@ export function openHarness(deps: HarnessDeps) {
     const cutoff = now().getTime() - opts.olderThanDays * 86_400_000;
     const found: { job: string; worktrees: string[] }[] = [];
     for (const job of (await jobs.list()).jobs) {
-      // A copy of a remote job has no worktrees here: they are on its worker, which prunes its own.
-      if (job.worker !== undefined || !isTerminal(job.phase) || Date.parse(job.updatedAt) > cutoff) continue;
+      // A copy of a remote job has no worktrees here: they are on its worker, which prunes its own. A direct-mode job
+      // has none at all: its agents worked in the project's own checkout, which is never removed.
+      if (job.worker !== undefined || job.checkout !== undefined || !isTerminal(job.phase) || Date.parse(job.updatedAt) > cutoff) continue;
       const present = (
         await Promise.all(job.agents.map(async (a) => ((await readdir(a.worktree).then(() => true, () => false)) ? a.worktree : undefined)))
       ).filter((w): w is string => w !== undefined);

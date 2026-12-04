@@ -53,7 +53,7 @@ function describe(job: Job): string {
     case 'need_human':
       return `needs you: ${job.park?.reason ?? 'it is waiting for an answer'}`;
     case 'queued':
-      return `queued behind another ${job.project} job`;
+      return job.checkout === undefined ? `queued behind another ${job.project} job` : `queued behind another ${job.project} job, or another job in ${job.repo}`;
     case 'done':
       return 'done';
     case 'cancelled':

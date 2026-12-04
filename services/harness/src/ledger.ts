@@ -14,10 +14,13 @@ export function outcomeFor(agent: AgentRecord, job: Job): LedgerOutcome {
   return 'completed';
 }
 
-/** A park the agent's phase caused the user to be asked about, as opposed to a hold the user asked for or one another job caused. */
+/** Parks that are not the agent's doing: a hold the user asked for, one another job caused, or a question about the user's own checkout. */
+const NOT_ESCALATIONS = new Set(['plan_hold', 'parallel_overlap', 'dirty_checkout', 'checkout_blocked', 'push_approval']);
+
+/** A park the agent's phase caused the user to be asked about. */
 const escalates = (note: string | undefined): boolean => {
   const kind = note?.split(':')[0];
-  return kind !== undefined && kind in PARK_KINDS && kind !== 'plan_hold' && kind !== 'parallel_overlap';
+  return kind !== undefined && kind in PARK_KINDS && !NOT_ESCALATIONS.has(kind);
 };
 
 /** One ledger entry per agent. A helper is filed under the id of the agent that filled its seat, so hiring can find its record. */

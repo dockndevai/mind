@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { jobId } from './agents.js';
+import { WORK_MODES } from './jobs.js';
 
 /** Config and bookkeeping files of the harness. All live under `<MIND home>` (ADR-0010, ADR-0016). */
 const nonEmpty = z.string().min(1);
@@ -54,6 +55,8 @@ export const harnessConfigSchema = z.object({
   maxBudgetUsdPerAgent: z.number().positive().default(5),
   /** The watcher removes the worktrees of jobs that ended more than this many days ago. Branches and job directories stay. */
   pruneWorktreesAfterDays: z.number().positive().default(14),
+  /** Where agents of a new local job work: `direct` in the project's own checkout, `worktree` each in its own git worktree. A project's `project.json` can override it. */
+  workMode: z.enum(WORK_MODES).default('direct'),
   watcher: watcherConfigSchema.default(watcherConfigSchema.parse({})),
   budgets: budgetsConfigSchema.default(budgetsConfigSchema.parse({})),
   sandbox: sandboxConfigSchema.default(sandboxConfigSchema.parse({})),
@@ -70,6 +73,8 @@ export const projectConfigSchema = z.object({
   name: jobId.optional(),
   repos: z.array(z.string().min(1)).default([]),
   maxActiveJobs: z.number().int().positive().default(1),
+  /** Overrides `harness.json`'s `workMode` for this project's jobs. */
+  workMode: z.enum(WORK_MODES).optional(),
   policy: z.string().min(1).optional(),
   /**
    * The remote worker that runs this project's jobs, by id (ADR-0019). `repos` then name paths on that worker's

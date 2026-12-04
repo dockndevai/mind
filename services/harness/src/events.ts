@@ -1,8 +1,9 @@
-import { isActive, isTerminal, jobCost, type Alert, type Approval, type Job, type UserEvent } from '@openclaw-mind/contracts';
+import { isActive, isTerminal, jobCost, type Alert, type Approval, type CheckoutWork, type Job, type UserEvent } from '@openclaw-mind/contracts';
 import { openPolicy } from '@openclaw-mind/policy';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { paths } from './files.js';
+import { commitsAhead } from './git.js';
 
 /** Where a harness or a watcher reports what the user should hear about. */
 export type EventSink = (event: UserEvent) => void | Promise<void>;
@@ -46,10 +47,19 @@ function parkedEvent(job: Job): UserEvent | undefined {
   return { type: 'parked', kind: park.kind, from: park.from, reason: park.reason, missing: park.missing, ...base };
 }
 
+/** What a direct-mode job left in the project's checkout: its commits, kept whatever the ending, and where they were pushed. */
+async function checkoutWork(job: Job): Promise<{ checkout?: CheckoutWork }> {
+  const c = job.checkout;
+  if (c === undefined) return {};
+  const commits = await commitsAhead(job.repo, job.baseRef, `refs/heads/${c.branch}`);
+  const pushedTo = c.push?.ok === true ? `${c.push.remote}/${c.push.target.replace(/^refs\/heads\//, '')}` : undefined;
+  return { checkout: { path: job.repo, branch: c.branch, commits, ...(pushedTo === undefined ? {} : { pushedTo }) } };
+}
+
 async function endedEvent(home: string, job: Job): Promise<UserEvent | undefined> {
   const base = { job: job.id, title: job.title, at: job.updatedAt };
-  if (job.phase === 'cancelled') return { type: 'cancelled', ...base };
-  if (job.phase === 'done') return { type: 'done', outcome: await outcomeOf(home, job), branch: branchOf(job), costUsd: jobCost(job).costUsd, ...base };
+  if (job.phase === 'cancelled') return { type: 'cancelled', ...(await checkoutWork(job)), ...base };
+  if (job.phase === 'done') return { type: 'done', outcome: await outcomeOf(home, job), branch: branchOf(job), costUsd: jobCost(job).costUsd, ...(await checkoutWork(job)), ...base };
   return undefined;
 }
 
@@ -58,7 +68,9 @@ async function endedEvent(home: string, job: Job): Promise<UserEvent | undefined
  * news, and neither is a warning. The harness calls this on every transition, so the user hears at once.
  */
 export async function transitionEvents(home: string, before: Job, after: Job): Promise<UserEvent[]> {
-  if (before.phase === after.phase) return [];
+  // A job parked again for a new reason, such as a push that failed, is news too.
+  const reparked = after.phase === 'need_human' && after.history.length > before.history.length;
+  if (before.phase === after.phase && !reparked) return [];
   if (after.phase === 'need_human' && after.park?.kind === 'awaiting_approval') return waitingApprovals(home, after);
   const event = after.phase === 'need_human' ? parkedEvent(after) : isTerminal(after.phase) ? await endedEvent(home, after) : undefined;
   return event === undefined ? [] : [event];

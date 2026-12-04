@@ -107,7 +107,9 @@ export function renderJobContext(input: JobContextInput): string {
     `Type ${job.type}, project ${job.project}${job.issue === undefined ? '' : `, issue ${job.issue}`}${job.tags.length > 0 ? `, tags ${job.tags.join(',')}` : ''}.`,
     `You are ${agent.id} (${agent.role}) in phase ${agent.phase}, attempt ${agent.attempts}.`,
     `Repository: ${job.repo}, base commit ${job.baseRef}.`,
-    `Your working directory is your own git worktree: ${input.worktree}, on branch ${input.branch}. Work there.`,
+    job.checkout === undefined
+      ? `Your working directory is your own git worktree: ${input.worktree}, on branch ${input.branch}. Work there.`
+      : `Your working directory is the project's own checkout: ${input.worktree}, on branch ${input.branch}, which the user works in too. Work there, commit on ${input.branch}, and never switch or create branches. Where your role says worktree, it means this checkout. No other agent of the job works in it while you do.`,
     `The job directory is ${input.jobDir}. Deliverables and messages live there.`,
     'Run shell commands one at a time, each on its own. A command line that chains several with ; or && or adds echo or redirects is refused as a whole when any part of it is not allowed, and you will not see its output.',
     '',

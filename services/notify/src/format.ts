@@ -1,4 +1,4 @@
-import type { AgentPhase, ParkKind, UserEvent } from '@openclaw-mind/contracts';
+import type { AgentPhase, CheckoutWork, ParkKind, UserEvent } from '@openclaw-mind/contracts';
 
 /** A list longer than this is cut and ends with "and N more". */
 export const MAX_LIST_ITEMS = 5;
@@ -53,8 +53,24 @@ function parkedAsk(kind: ParkKind, job: string): string {
     case 'plan_hold':
     case 'agent_question':
       return `Reply: answer ${job} <your answer>, or cancel ${job}.`;
+    case 'dirty_checkout':
+      return `Build on top of those changes? Reply: answer ${job} go to build on top of them, commit or stash them first and then answer ${job} go, or cancel ${job}.`;
+    case 'checkout_blocked':
+      return `Try again once the checkout is fixed? Reply: answer ${job} go, or cancel ${job}.`;
+    case 'push_approval':
+      return `Push them? Reply: answer ${job} push to push to the remote, or answer ${job} done to finish without pushing.`;
   }
 }
+
+const commitCount = (n: number): string => `${n} commit${n === 1 ? '' : 's'}`;
+
+/** Where a direct-mode job's work is: on the user's own branch, in their checkout. */
+const kept = (c: CheckoutWork): string =>
+  c.commits === 0
+    ? `It made no commits on branch ${c.branch} in ${c.path}.`
+    : c.pushedTo !== undefined
+    ? `Its ${commitCount(c.commits)} on branch ${c.branch} in ${c.path} ${c.commits === 1 ? 'was' : 'were'} pushed to ${c.pushedTo}.`
+    : `Its ${commitCount(c.commits)} ${c.commits === 1 ? 'is' : 'are'} on branch ${c.branch} in ${c.path}, not pushed.`;
 
 const phaseName = (p: AgentPhase | string): string => words(p);
 
@@ -71,6 +87,7 @@ export function formatForUser(event: UserEvent): string {
     case 'plan_hold':
       return [`${about(event)} has a plan that passed review. It is paused before any code is written.`, `Build it as planned, or change the plan? Reply: approve ${event.job}, or say what to change.`].join('\n');
     case 'parked': {
+      if (event.kind === 'push_approval') return [`${about(event)} is finished and waiting for you: ${sentence(event.reason)}`, parkedAsk(event.kind, event.job)].join('\n');
       const missingOutput = event.kind === 'missing_outputs' || event.kind === 'no_verdict';
       const lead = missingOutput ? `${about(event)} is paused: the ${phaseName(event.from)} phase ended without what it must produce.` : `${about(event)} is paused in ${phaseName(event.from)}: ${sentence(event.reason)}`;
       return [lead, ...(missingOutput ? listLines(event.missing) : []), parkedAsk(event.kind, event.job)].join('\n');
@@ -81,10 +98,12 @@ export function formatForUser(event: UserEvent): string {
       return [`${about(event)} has been in ${phaseName(event.phase)} for ${event.minutes} minutes without finishing the phase.`, `Keep waiting, or stop it? Reply: cancel ${event.job} to stop it, or ignore this to keep waiting.`].join('\n');
     case 'dead_agent':
       return [`The ${words(event.agent)} on ${about(event).replace(/^Job/, 'job')} stopped running: its process is gone.`, 'The job is paused.', `Retry it? Reply: answer ${event.job} go, or cancel ${event.job}.`].join('\n');
-    case 'done':
-      return `${about(event)} is done. ${sentence(event.outcome)} The work is on branch ${event.branch}, which is not pushed.${event.costUsd > 0 ? ` It cost ${dollars(event.costUsd)}.` : ''}`;
+    case 'done': {
+      const where = event.checkout === undefined ? `The work is on branch ${event.branch}, which is not pushed.` : kept(event.checkout);
+      return `${about(event)} is done. ${sentence(event.outcome)} ${where}${event.costUsd > 0 ? ` It cost ${dollars(event.costUsd)}.` : ''}`;
+    }
     case 'cancelled':
-      return `${about(event)} was cancelled. Its branches and files are kept.`;
+      return `${about(event)} was cancelled. ${event.checkout === undefined ? 'Its branches and files are kept.' : `${kept(event.checkout)} Nothing was reset or discarded.`}`;
     case 'test':
       return 'This is a test message from MIND. If you can read it, job updates will reach you here. There is nothing to answer.';
   }

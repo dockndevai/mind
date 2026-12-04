@@ -16,9 +16,12 @@ async function setup(opts: { stub?: Record<string, unknown>; planFirst?: boolean
 
 describe('what the harness announces', () => {
   it('says one thing about a job that runs to the end: that it is done, with the outcome, branch and cost', async () => {
-    const { h, job, events } = await setup({ stub: { usage: { costUsd: 0.25, inputTokens: 1000, outputTokens: 100 } } });
+    const fx = await setup({ stub: { usage: { costUsd: 0.25, inputTokens: 1000, outputTokens: 100 } } });
+    const { h, job, events } = fx;
     await h.run(job.id);
-    expect(events).toEqual([{ type: 'done', job: job.id, title: 'Add a thing', at: expect.any(String), outcome: 'The reviewer passed it.', branch: `mind/${job.id}/builder`, costUsd: 1 }]);
+    expect(events).toEqual([
+      { type: 'done', job: job.id, title: 'Add a thing', at: expect.any(String), outcome: 'The reviewer passed it.', branch: 'main', costUsd: 1, checkout: { path: fx.repo, branch: 'main', commits: 1 } },
+    ]);
   });
 
   it('says nothing about phase changes, retries that succeed or warnings', async () => {
@@ -63,7 +66,7 @@ describe('what the harness announces', () => {
   it('reads the outcome of a cleanup job from what its executor wrote', async () => {
     const { h, job, events } = await setup({ type: 'cleanup' });
     await h.run(job.id);
-    expect(events).toEqual([expect.objectContaining({ type: 'done', outcome: 'Done.', branch: `mind/${job.id}/executor` })]);
+    expect(events).toEqual([expect.objectContaining({ type: 'done', outcome: 'Done.', branch: 'main' })]);
   });
 
   it('keeps the job going when the sink throws, and writes that down', async () => {

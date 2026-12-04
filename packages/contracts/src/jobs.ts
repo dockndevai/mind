@@ -8,6 +8,12 @@ export const WORK_PHASES = ['intake', 'plan', 'plan_review', 'build', 'test', 'r
 export const TERMINAL_PHASES = ['done', 'cancelled'] as const;
 export const PHASES = ['queued', ...WORK_PHASES, 'need_human', ...TERMINAL_PHASES] as const;
 export const RUNNERS = ['stub', 'claude'] as const;
+/**
+ * Where a job's agents work (ARCHITECTURE: Worktrees). `direct`: every agent in the project's own checkout, on the
+ * branch it has checked out, one after another. `worktree`: each agent in its own git worktree on its own branch.
+ */
+export const WORK_MODES = ['direct', 'worktree'] as const;
+export type WorkMode = (typeof WORK_MODES)[number];
 export const AGENT_STATUSES = ['pending', 'running', 'done', 'failed', 'lost', 'stopped', 'standing'] as const;
 
 const isoTime = z.iso.datetime({ offset: true });
@@ -100,6 +106,12 @@ export const PARK_KINDS = {
   awaiting_approval: { retry: false },
   /** A budget ran out. Approving raises it and carries on; the only other way out is cancelling. */
   budget_exceeded: { retry: false },
+  /** Direct mode: the checkout has uncommitted changes before the first build. Approving builds on top of them; any other answer checks again. */
+  dirty_checkout: { retry: false, approveTo: 'build', otherwise: 'build' },
+  /** Direct mode: the checkout cannot be made ready for the build, such as a `git pull --ff-only` that failed. Any answer tries again. */
+  checkout_blocked: { retry: true },
+  /** Direct mode: the work passed and its branch has commits its upstream lacks. `push` has the harness push them, `done` ends the job without. */
+  push_approval: { retry: false },
 } as const satisfies Record<string, ParkRule>;
 export type ParkKind = keyof typeof PARK_KINDS;
 export const PARK_KIND_NAMES = Object.keys(PARK_KINDS) as [ParkKind, ...ParkKind[]];
@@ -185,6 +197,37 @@ export const parkSchema = z.object({
 });
 export type Park = z.infer<typeof parkSchema>;
 
+/** A push the harness ran for a direct-mode job, after the user said push. */
+export const pushRecordSchema = z.object({
+  at: isoTime,
+  remote: nonEmpty,
+  /** The remote branch pushed to, such as `refs/heads/main`. */
+  target: nonEmpty,
+  commits: z.number().int().nonnegative(),
+  ok: z.boolean(),
+  /** What git said. */
+  detail: z.string(),
+});
+export type PushRecord = z.infer<typeof pushRecordSchema>;
+
+/** Commits a direct-mode job's branch has that its upstream lacks, and where they would go. */
+export const pushTargetSchema = z.object({ upstream: nonEmpty, commits: z.number().int().positive() });
+export type PushTarget = z.infer<typeof pushTargetSchema>;
+
+/** A direct-mode job's hold on the project's own checkout. Its presence is what makes a job direct. */
+export const checkoutSchema = z.object({
+  /** The branch checked out when the job was created. Every agent works and commits on it. */
+  branch: nonEmpty,
+  /** The user said to build on top of uncommitted changes. */
+  dirtyApproved: z.boolean().optional(),
+  /** The last push the harness ran for the job. */
+  push: pushRecordSchema.optional(),
+});
+export type Checkout = z.infer<typeof checkoutSchema>;
+
+/** Where a job's agents work. A job created before work modes existed has no `checkout` and is a worktree job. */
+export const workModeOf = (job: Pick<Job, 'checkout'>): WorkMode => (job.checkout === undefined ? 'worktree' : 'direct');
+
 export const historyEntrySchema = z.object({ at: isoTime, from: z.enum(PHASES), to: z.enum(PHASES), event: nonEmpty, note: z.string().optional() });
 export type HistoryEntry = z.infer<typeof historyEntrySchema>;
 
@@ -212,8 +255,10 @@ export const jobSchema = z.object({
   runner: z.enum(RUNNERS),
   /** Absolute path of the git repository the job works on. */
   repo: nonEmpty,
-  /** The commit agents' worktrees start from, resolved when the job was created. */
+  /** The commit agents' worktrees start from, resolved when the job was created. A direct-mode job moves it when a pull before the build brings commits. */
   baseRef: nonEmpty,
+  /** Set for a direct-mode job: its agents work in `repo` itself, on this branch. Unset: each agent has its own worktree. */
+  checkout: checkoutSchema.optional(),
   createdAt: isoTime,
   updatedAt: isoTime,
   park: parkSchema.optional(),
@@ -275,12 +320,19 @@ export type JobEvent = { at: string } & (
   | { type: 'outputs_ok' }
   /** `blame` names the agents whose output is missing. It defaults to the phase's own agent. */
   | { type: 'outputs_missing'; missing: string[]; noVerdict?: boolean; blame?: string[] }
-  | { type: 'verdict'; verdict: Verdict; critique?: string }
+  /** `push`: for a direct-mode job whose review passed, the commits its upstream lacks. The job then waits for the user to say push or done. */
+  | { type: 'verdict'; verdict: Verdict; critique?: string; push?: PushTarget }
   /** The plan passed review, but `files` are also in the plan of `other`, a job on the same repository that is past planning. */
   | { type: 'plan_overlap'; other: string; otherTitle: string; files: string[] }
   | { type: 'question'; asker: string; question: string; messageId: string }
   | { type: 'timeout' }
   | { type: 'human_answer'; answer: string }
+  /** Direct mode: the checkout is not ready for the build. The harness found it before any agent started. */
+  | { type: 'checkout_blocked'; kind: 'dirty_checkout' | 'checkout_blocked'; reason: string }
+  /** Direct mode: a pull before the build brought commits, so the job's base moves to the new HEAD. */
+  | { type: 'base_moved'; baseRef: string }
+  /** Direct mode: what the push the user asked for did. */
+  | { type: 'push_result'; push: Omit<PushRecord, 'at'> }
   | { type: 'cancel' }
 );
 export type JobEventType = JobEvent['type'];
