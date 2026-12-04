@@ -51,7 +51,7 @@ const USAGE = `Usage:
   mind skills [--home <dir>]
   mind skill propose|review|approve|accept|equip ...   (mind skill for details)
   mind hire --plan <plan.md> [--job <id>] [--home <dir>]   dry run
-  mind job new|advance|run|status|answer|cancel|prune ...   (mind job for details)
+  mind job new|advance|run|status|answer|brief|cancel|prune ...   (mind job for details)
   mind policy check "<command>" [--role r] [--project p] [--cwd dir] [--worktree dir] [--branch b] [--home <dir>]
   mind policy show [--project p] [--home <dir>]
   mind approvals [--home <dir>]   requests waiting for an answer
@@ -124,6 +124,7 @@ async function main(argv: string[]): Promise<number> {
       type: { type: 'string' },
       tags: { type: 'string' },
       'plan-first': { type: 'boolean', default: false },
+      'brief-file': { type: 'string' },
       runner: { type: 'string' },
       issue: { type: 'string' },
       base: { type: 'string' },
@@ -220,7 +221,7 @@ async function main(argv: string[]): Promise<number> {
               }),
         }), { home: h });
       return runJob(
-        { home, action, args, repo: values.repo, title: values.title, type: values.type, project: values.project, tags: values.tags, planFirst: values['plan-first'], runner: values.runner, issue: values.issue, orchestrator: values.orchestrator, base: values.base, olderThan: values['older-than'], apply: values.apply },
+        { home, action, args, repo: values.repo, title: values.title, type: values.type, project: values.project, tags: values.tags, planFirst: values['plan-first'], runner: values.runner, issue: values.issue, orchestrator: values.orchestrator, base: values.base, briefFile: values['brief-file'], text: values.text, file: values.file, olderThan: values['older-than'], apply: values.apply },
         deps.print,
         makeHarness,
       );

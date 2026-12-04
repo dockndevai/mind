@@ -149,6 +149,28 @@ describe('plan review verdicts', () => {
   });
 });
 
+describe('a plan that overlaps another job', () => {
+  const overlap: E = { type: 'plan_overlap', other: 'j9', otherTitle: 'Add login', files: ['src/a.ts', 'src/b.ts', 'src/c.ts', 'src/d.ts'] };
+  const inReview = (over: Partial<Job> = {}): Job => job({ phase: 'plan_review', ...over });
+  it('parks the job after review, naming the other job and the first files', () => {
+    const r = ok(inReview(), overlap);
+    expect(r).toMatchObject({ phase: 'need_human', planRounds: 1, park: { from: 'plan_review', kind: 'parallel_overlap' } });
+    expect(r.park?.reason).toContain('job j9 ("Add login")');
+    expect(r.park?.reason).toContain('src/a.ts, src/b.ts, src/c.ts and 1 more');
+  });
+  it('builds on go and re-plans with anything else', () => {
+    expect(ok(parked('parallel_overlap', 'plan_review'), { type: 'human_answer', answer: 'go' })).toMatchObject({ phase: 'queued', resumeAt: 'build' });
+    expect(ok(parked('parallel_overlap', 'plan_review'), { type: 'human_answer', answer: 'avoid src/a.ts' })).toMatchObject({ phase: 'queued', resumeAt: 'plan', feedback: 'avoid src/a.ts' });
+  });
+  it('says that go also approves a plan-first job\'s plan', () => {
+    expect(ok(inReview({ planFirst: true }), overlap).park?.reason).toContain('plan-first');
+    expect(ok(inReview(), overlap).park?.reason).not.toContain('plan-first');
+  });
+  it('is refused outside plan review', () => {
+    expect(refused(job({ phase: 'build' }), overlap)).toMatch(/just passed review/);
+  });
+});
+
 describe('review verdicts', () => {
   it('pass ends the job; fail parks it as blocked and need-human as a question', () => {
     expect(ok(job({ phase: 'review' }), { type: 'verdict', verdict: 'pass' }).phase).toBe('done');

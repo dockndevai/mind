@@ -34,6 +34,8 @@ export const stubConfigSchema = z.object({
   behavior: z.record(z.string(), behaviorSchema).default({}),
   /** Helpers the stub planner asks for in `Agents needed`. */
   helpers: z.array(z.object({ id: z.string(), skills: z.array(z.string()), feeds: z.literal('builder').optional(), scope: z.enum(['phase', 'job']).optional() })).default([]),
+  /** What the stub planner lists under "Files likely touched", one path a line. Unset lists free text that names no file. */
+  planFiles: z.array(z.string()).optional(),
   /** The plan reviewer's verdict for each round, then `pass`. */
   planReviewVerdicts: z.array(z.enum(PLAN_REVIEW_VERDICTS)).default([]),
   reviewVerdict: z.enum(PLAN_REVIEW_VERDICTS).default('pass'),
@@ -88,7 +90,13 @@ async function produce(run: AgentRun, config: StubConfig): Promise<void> {
   };
   switch (run.role) {
     case 'planner':
-      return write(document(`Plan: ${run.title}`, PHASE_SPECS.plan.sections, omit, { 'Agents needed': agentsNeeded(config), Goal: run.title }));
+      return write(
+        document(`Plan: ${run.title}`, PHASE_SPECS.plan.sections, omit, {
+          'Agents needed': agentsNeeded(config),
+          Goal: run.title,
+          ...(config.planFiles === undefined ? {} : { 'Files likely touched': config.planFiles.map((f) => `- ${f}`).join('\n') }),
+        }),
+      );
     case 'plan-reviewer': {
       const verdict: Verdict = config.planReviewVerdicts[run.round] ?? 'pass';
       if (omit.includes('verdict')) return write('The plan looks fine to me.\n');

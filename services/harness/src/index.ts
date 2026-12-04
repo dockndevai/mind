@@ -8,6 +8,7 @@ export * from './harness.js';
 export * from './instructions.js';
 export * from './ledger.js';
 export * from './machine.js';
+export * from './parallel.js';
 export * from './projects.js';
 export * from './runner.js';
 export * from './runners/claude.js';

@@ -2,6 +2,7 @@ import { fillSeats, openAgents, parseAgentsNeeded, renderHireInstructions, build
 import { claudeToolRules, loadPolicy, openPolicy } from '@openclaw-mind/policy';
 import { hiringHistory, openMemory, priorExperience, renderHiringHistory, renderLessons, renderPriorExperience } from '@openclaw-mind/memory';
 import {
+  MAX_BRIEF_CHARS,
   PHASE_SPECS,
   isActive,
   isTerminal,
@@ -17,7 +18,7 @@ import {
   type TemporaryHire,
 } from '@openclaw-mind/contracts';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { mkdir, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { helperSpec, helperSpecFromRecord, phaseSpec, type AgentSpec } from './agent-specs.js';
 import { openAlerts } from './alerts.js';
@@ -26,9 +27,10 @@ import { check } from './checks.js';
 import { transitionEvents, type EventSink } from './events.js';
 import { paths, readHarnessConfig, readProjectConfig, readTiers } from './files.js';
 import { changedLines, commitLeftovers, git } from './git.js';
-import { assemblePrompt, readRoleTemplate, renderHelperOutputs, renderJobContext, SAFETY_RULES } from './instructions.js';
+import { assemblePrompt, readRoleTemplate, renderBrief, renderHelperOutputs, renderJobContext, SAFETY_RULES } from './instructions.js';
 import { ledgerEntries } from './ledger.js';
 import { lastPhaseFinish, phasesOf } from './machine.js';
+import { neighbours, planOverlap, renderOtherWork } from './parallel.js';
 import { openProjects } from './projects.js';
 import type { AgentRun, Denial, RunHandle, RunnerRegistry, SandboxPlan } from './runner.js';
 import { openJobs, TransitionError, type NewEvent } from './store.js';
@@ -63,7 +65,11 @@ export interface NewJob {
   orchestrator?: string;
   /** A branch, tag or commit in the repository. Defaults to HEAD. */
   baseRef?: string;
+  /** The orchestrator's brief: what the user wants, in more words than the title. Kept as `brief.md` and read by every agent. */
+  brief?: string;
 }
+
+const briefTooLong = (n: number): Error => new Error(`A brief is at most ${MAX_BRIEF_CHARS} characters and this one has ${n}. Cut it down to what the agents need.`);
 
 /** Longest `run` will loop before it gives up, as a guard against a job that never settles. */
 const MAX_STEPS = 40;
@@ -173,6 +179,8 @@ export function openHarness(deps: HarnessDeps) {
     const parsedProject = jobIdSchema.safeParse(project);
     if (!parsedProject.success) throw new Error(`"${project}" cannot be a project name: use letters, digits and . _ -. Pass --project.`);
     if (input.title.trim() === '') throw new Error('A job needs a title.');
+    const written = input.brief?.trim() ?? '';
+    if (written.length > MAX_BRIEF_CHARS) throw briefTooLong(written.length);
     const at = now();
     const id = `${at.toISOString().slice(0, 10).replaceAll('-', '')}-${slugify(input.title)}-${randomBytes(2).toString('hex')}`;
     await jobs.create({
@@ -195,6 +203,7 @@ export function openHarness(deps: HarnessDeps) {
       agents: [],
       history: [],
     });
+    if (written !== '') await writeFile(join(p.jobDir(id), 'brief.md'), `${written}\n`);
     await promote(project);
     return jobs.read(id);
   }
@@ -244,6 +253,9 @@ export function openHarness(deps: HarnessDeps) {
           : `You are ${spec.resident.name}, a resident ${spec.resident.role}, helping on job ${job.id}. Your skills: ${spec.skills.join(', ')}.\n- Follow the lead's assignments.\n- Stay inside your skills.\n- Escalate design forks to the lead instead of choosing alone.`;
     const planText = spec.role === 'planner' ? undefined : await readText(join(jobDir, 'plan.md'));
     const builder = job.agents.find((a) => a.role === 'builder');
+    const briefFile = join(jobDir, 'brief.md');
+    const briefText = ((await readText(briefFile)) ?? '').trim();
+    const others = ['planner', 'plan-reviewer', 'builder'].includes(spec.role) ? renderOtherWork(await neighbours(home, job, (await jobs.list()).jobs)) : undefined;
     const layers = {
       role,
       persona: spec.resident === undefined ? '' : ((await readText(spec.resident.persona)) ?? ''),
@@ -258,6 +270,8 @@ export function openHarness(deps: HarnessDeps) {
         ...((spec.phase === 'test' || spec.phase === 'review') && builder !== undefined ? { builderBranch: builder.branch } : {}),
         notes,
       }),
+      ...(briefText === '' ? {} : { brief: renderBrief(briefText, briefFile) }),
+      ...(others === undefined ? {} : { others }),
       helpers: renderHelperOutputs(await helperOutputs(jobDir, spec.id)),
       team: manifest === undefined ? 'You work alone in this phase. There is no team to message and no inbox to read.' : renderTeamProtocol(manifest, spec.id),
       safety: SAFETY_RULES,
@@ -557,7 +571,10 @@ export function openHarness(deps: HarnessDeps) {
     if (asked !== undefined) return (await commit(id, { type: 'question', ...asked })) ?? (await jobs.read(id));
 
     const result = await check(jobDir, phase);
-    const event: NewEvent = !result.ok
+    const clash = phase === 'plan_review' && result.verdict === 'pass' ? await planClash(job) : undefined;
+    const event: NewEvent = clash !== undefined
+      ? { type: 'plan_overlap', other: clash.job.id, otherTitle: clash.job.title, files: clash.files }
+      : !result.ok
       ? { type: 'outputs_missing', missing: result.missing, ...(result.noVerdict === true ? { noVerdict: true } : {}), ...(result.blame === undefined ? {} : { blame: result.blame }) }
       : result.verdict !== undefined
         ? { type: 'verdict', verdict: result.verdict, ...(result.critique === undefined ? {} : { critique: result.critique }) }
@@ -568,6 +585,12 @@ export function openHarness(deps: HarnessDeps) {
       if (moved !== undefined) await jobs.note(id, `plan-review.md archived to ${basename(moved)}`);
     }
     return after ?? jobs.read(id);
+  }
+
+  /** Whether the plan that just passed review shares files with a job on the same repository that is already past planning. */
+  async function planClash(job: Job): Promise<{ job: Job; files: string[] } | undefined> {
+    const plan = await readText(join(p.jobDir(job.id), 'plan.md'));
+    return plan === undefined ? undefined : planOverlap(plan, job, await neighbours(home, job, (await jobs.list()).jobs));
   }
 
   async function pendingQuestion(job: Job): Promise<{ asker: string; question: string; messageId: string } | undefined> {
@@ -695,6 +718,32 @@ export function openHarness(deps: HarnessDeps) {
   }
 
   /**
+   * Adds the orchestrator's newer word to a job's brief as a dated "Update" section, and tells the team through the
+   * discussion channel when the job has one. Agents that start later read the section in their instructions.
+   * An ended job takes none: nobody would read it.
+   */
+  async function brief(id: string, text: string): Promise<{ job: Job; posted: boolean }> {
+    const job = await jobs.read(id);
+    if (job.worker !== undefined) throw new Error(`job ${id} runs on worker ${job.worker}, which is the only place that can change it. Give the brief when the job is created.`);
+    if (isTerminal(job.phase)) throw new Error(`job ${id} has ended (${job.phase}), so no agent would read an update. Start a new job with the brief instead.`);
+    const update = text.trim();
+    if (update === '') throw new Error('A brief update needs text.');
+    if (update.length > MAX_BRIEF_CHARS) throw briefTooLong(update.length);
+    const file = join(p.jobDir(id), 'brief.md');
+    const at = now().toISOString();
+    await appendFile(file, `${(await readText(file)) === undefined ? '' : '\n'}## Update ${at}\n\n${update}\n`);
+    let posted = false;
+    try {
+      await community.bus(id).discuss('harness', `The orchestrator updated the brief (${file}). Read the new "Update ${at}" section at the end.\n\n${update}`);
+      posted = true;
+    } catch {
+      // no team before build: agents that start from now on read the update in their instructions
+    }
+    await jobs.note(id, `brief updated (${update.length} characters${posted ? ', posted to the team discussion' : ''})`);
+    return { job, posted };
+  }
+
+  /**
    * Removes the worktrees of jobs that ended more than `olderThanDays` ago. Branches and job directories stay.
    * Without `apply` it only lists what it would remove.
    */
@@ -702,7 +751,8 @@ export function openHarness(deps: HarnessDeps) {
     const cutoff = now().getTime() - opts.olderThanDays * 86_400_000;
     const found: { job: string; worktrees: string[] }[] = [];
     for (const job of (await jobs.list()).jobs) {
-      if (!isTerminal(job.phase) || Date.parse(job.updatedAt) > cutoff) continue;
+      // A copy of a remote job has no worktrees here: they are on its worker, which prunes its own.
+      if (job.worker !== undefined || !isTerminal(job.phase) || Date.parse(job.updatedAt) > cutoff) continue;
       const present = (
         await Promise.all(job.agents.map(async (a) => ((await readdir(a.worktree).then(() => true, () => false)) ? a.worktree : undefined)))
       ).filter((w): w is string => w !== undefined);
@@ -716,7 +766,7 @@ export function openHarness(deps: HarnessDeps) {
     return found;
   }
 
-  return { jobs, alerts, create, promote, advance, run, runnerOf, answer, resumeApproved, cancel, prune, commit };
+  return { jobs, alerts, create, promote, advance, run, runnerOf, answer, resumeApproved, cancel, brief, prune, commit };
 }
 export type Harness = ReturnType<typeof openHarness>;
 

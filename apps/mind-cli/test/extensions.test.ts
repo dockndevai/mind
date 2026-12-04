@@ -85,7 +85,7 @@ describe('the persona workspace template', () => {
     const events: UserEvent[] = [
       { type: 'question', asker: 'builder', question: 'Which?', job, title: 'T', at: 'x' },
       { type: 'plan_hold', job, title: 'T', at: 'x' },
-      ...(['missing_outputs', 'agent_failed', 'rounds_exhausted', 'review_blocked', 'review_question'] as const).map((kind): UserEvent => ({ type: 'parked', kind, from: 'build', reason: 'r', missing: [], job, title: 'T', at: 'x' })),
+      ...(['missing_outputs', 'agent_failed', 'rounds_exhausted', 'review_blocked', 'review_question', 'parallel_overlap'] as const).map((kind): UserEvent => ({ type: 'parked', kind, from: 'build', reason: 'r', missing: [], job, title: 'T', at: 'x' })),
       { type: 'stalled', phase: 'build', minutes: 90, job, title: 'T', at: 'x' },
       { type: 'dead_agent', agent: 'builder', job, title: 'T', at: 'x' },
       { type: 'approval', id: 'ap_1a2b3c4d', role: 'builder', context: 'The builder wants to run "x".', question: 'Should it go ahead?', at: 'x' },

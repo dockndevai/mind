@@ -30,6 +30,35 @@ async function setup() {
   return { root, repo, home, out, job, idOf, make };
 }
 
+describe('mind job briefs', () => {
+  it('takes a brief from a file at creation, and appends updates from text or a file', async () => {
+    const { job, out, idOf, home, root } = await setup();
+    await writeFile(join(root, 'brief.md'), 'Goal: email links.\n');
+    await writeFile(join(root, 'update.md'), 'Skip admin pages.\n');
+    expect(await job({ action: 'new', title: 'Add login', briefFile: join(root, 'brief.md') })).toBe(0);
+    expect(out.join('\n')).toContain('with a brief');
+    const id = idOf();
+    expect(await job({ action: 'brief', args: [id], text: 'Also rate limit.' })).toBe(0);
+    expect(out.join('\n')).toContain(`${id}: brief updated`);
+    expect(await job({ action: 'brief', args: [id], file: join(root, 'update.md') })).toBe(0);
+    const brief = await readFile(join(home, 'state', 'jobs', id, 'brief.md'), 'utf8');
+    expect(brief).toMatch(/^Goal: email links\.\n\n## Update \S+\n\nAlso rate limit\.\n\n## Update \S+\n\nSkip admin pages\.\n$/);
+  });
+
+  it('needs exactly one of --text and --file, a readable file, and a job that has not ended', async () => {
+    const { job, out, idOf, root } = await setup();
+    await job({ action: 'new', title: 'Short' });
+    const id = idOf();
+    expect(await job({ action: 'brief', args: [id] })).toBe(2);
+    expect(await job({ action: 'brief', args: [id], text: 'a', file: 'b' })).toBe(2);
+    expect(out.join('\n')).toContain('Usage: mind job brief');
+    await expect(job({ action: 'new', title: 'x', briefFile: join(root, 'missing.md') })).rejects.toThrow(/cannot read the brief/);
+    await expect(job({ action: 'brief', args: [id], file: join(root, 'missing.md') })).rejects.toThrow(/cannot read the update/);
+    await job({ action: 'run', args: [id] });
+    await expect(job({ action: 'brief', args: [id], text: 'late' })).rejects.toThrow(/has ended \(done\)/);
+  });
+});
+
 describe('mind job', () => {
   it('creates, runs to the end and reports status', async () => {
     const { job, out, idOf, home } = await setup();

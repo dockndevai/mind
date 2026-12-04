@@ -119,6 +119,7 @@ describe('team protocol', () => {
     expect(text).toContain('ana (builder), bo (helper), cy (helper)');
     expect(text).toContain('state/jobs/job-1/a2a/inbox/bo.jsonl');
     expect(text).toContain('state/jobs/job-1/a2a/discussion.jsonl');
+    expect(text).toContain('Read the discussion: state/jobs/job-1/a2a/discussion.jsonl');
     expect(text).toContain('You are bo.');
     expect(text.split('\n').length).toBeLessThan(20);
   });

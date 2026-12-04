@@ -4,9 +4,10 @@ Lets an orchestrator run MIND jobs from a conversation, and relay the user's ans
 
 | Tool | What it does |
 |---|---|
-| `mind_job_new(repo, title, type?, tags?, planFirst?)` | Creates a job on the `claude` runner and starts `mind job run <id>` detached, so the tool returns the job id at once. |
+| `mind_job_new(repo, title, type?, tags?, planFirst?, brief?)` | Creates a job on the `claude` runner and starts `mind job run <id>` detached, so the tool returns the job id at once. `brief` (up to 20,000 characters) is the orchestrator's account of what the user wants, which every agent on the job reads. |
 | `mind_job_status(id?)` | One job in detail, or the newest jobs. Says which wait for the user and why. |
 | `mind_job_answer(id, text)` | Hands a parked job the user's answer and runs it on in the background. |
+| `mind_job_brief(id, text)` | Appends a dated update to the brief of a job that has not ended, and posts it to the running team's discussion. An ended job is refused. |
 | `mind_job_cancel(id)` | Cancels a job and stops its agents. |
 | `mind_approval_answer(id, answer)` | Records the user's `approve` or `deny` for a request the policy service filed for them. The request must exist and still be waiting; an answered or expired one is reported and left alone. The audit trail records the answer as the user's, relayed by the orchestrator. |
 

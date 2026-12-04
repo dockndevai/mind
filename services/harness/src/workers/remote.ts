@@ -77,6 +77,7 @@ export function withWorkers(harness: Harness, opts: RemoteOptions): Harness {
           ...(input.issue === undefined ? {} : { issue: input.issue }),
           ...(input.orchestrator === undefined ? {} : { orchestrator: input.orchestrator }),
           ...(input.baseRef === undefined ? {} : { baseRef: input.baseRef }),
+          ...(input.brief === undefined ? {} : { brief: input.brief }),
         },
       });
       if (result.job === undefined) throw new Error(`worker ${target.worker} created a job but did not say which`);

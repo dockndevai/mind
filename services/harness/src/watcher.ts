@@ -74,6 +74,8 @@ export interface SweepReport {
   promoted: string[];
   /** Agents the sweep marked lost. */
   lost: string[];
+  /** Jobs whose worktrees the sweep removed because the job ended more than `pruneWorktreesAfterDays` ago. */
+  pruned: string[];
   /** Jobs the sweep started a runner for: promoted from the queue, or working with nobody running them. */
   launched: string[];
   /**
@@ -114,7 +116,8 @@ export function openWatcher(opts: {
   }
 
   async function sweep(at: Date = now()): Promise<SweepReport> {
-    const config = (await readHarnessConfig(home)).watcher;
+    const harnessConfig = await readHarnessConfig(home);
+    const config = harnessConfig.watcher;
     const { jobs: all } = await harness.jobs.list();
     const { entries } = await openMemory(home).ledger.read();
     // A job on a remote worker is the worker's to watch. Its alerts and its end arrive in the worker's reports (ADR-0019).
@@ -155,19 +158,28 @@ export function openWatcher(opts: {
       }
     }
 
+    // Worktrees of jobs that ended long ago. Branches and job directories stay, and a running or parked job is never touched.
+    const pruned: string[] = [];
+    let pruneFailed: string | undefined;
+    try {
+      pruned.push(...(await harness.prune({ olderThanDays: harnessConfig.pruneWorktreesAfterDays, apply: true })).map((x) => x.job));
+    } catch (e) {
+      pruneFailed = e instanceof Error ? e.message : String(e);
+    }
+
     const after = (await harness.jobs.list()).jobs;
     const stillOpen = await harness.alerts.active();
-    const text = renderReport({ at, jobs: after, raised, promoted, lost, launched, open: stillOpen });
+    const text = renderReport({ at, jobs: after, raised, promoted, lost, launched, pruned, pruneFailed, open: stillOpen });
     await mkdir(dirname(p.report), { recursive: true });
     await writeFile(p.report, text);
-    return { at: at.toISOString(), raised, promoted, lost, launched, events: await currentEvents(home, after, stillOpen, at), text };
+    return { at: at.toISOString(), raised, promoted, lost, pruned, launched, events: await currentEvents(home, after, stillOpen, at), text };
   }
 
   return { sweep };
 }
 export type Watcher = ReturnType<typeof openWatcher>;
 
-function renderReport(r: { at: Date; jobs: readonly Job[]; raised: readonly Finding[]; promoted: readonly string[]; lost: readonly string[]; launched: readonly string[]; open: readonly { subject: string; kind: string; message: string }[] }): string {
+function renderReport(r: { at: Date; jobs: readonly Job[]; raised: readonly Finding[]; promoted: readonly string[]; lost: readonly string[]; launched: readonly string[]; pruned: readonly string[]; pruneFailed: string | undefined; open: readonly { subject: string; kind: string; message: string }[] }): string {
   const count = (f: (j: Job) => boolean): number => r.jobs.filter(f).length;
   const lines = [
     `MIND watcher sweep at ${r.at.toISOString()}`,
@@ -178,6 +190,8 @@ function renderReport(r: { at: Date; jobs: readonly Job[]; raised: readonly Find
   if (r.promoted.length > 0) lines.push('', `Started from the queue: ${r.promoted.join(', ')}`);
   if (r.launched.length > 0) lines.push('', `Started a runner for: ${r.launched.join(', ')}`);
   if (r.lost.length > 0) lines.push('', `Marked lost: ${r.lost.join(', ')}`);
+  if (r.pruned.length > 0) lines.push('', `Removed the worktrees of finished jobs: ${r.pruned.join(', ')}`);
+  if (r.pruneFailed !== undefined) lines.push('', `Could not remove old worktrees: ${r.pruneFailed}`);
   lines.push('', r.raised.length === 0 ? 'No new alerts.' : 'New alerts:', ...r.raised.map((a) => `  [${a.kind}] ${a.message}`));
   const known = r.open.filter((o) => !r.raised.some((n) => n.subject === o.subject && n.kind === o.kind));
   if (known.length > 0) lines.push('', 'Still open:', ...known.map((a) => `  [${a.kind}] ${a.message}`));

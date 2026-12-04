@@ -248,6 +248,16 @@ const HANDLERS: { [T in JobEventType]: Handler<T> } = {
     return outcome === undefined ? refuse(job, event, 'this phase takes no verdict') : outcome(job, event);
   },
 
+  plan_overlap(job, event) {
+    const bad = needsAgentPhase(job, event);
+    if (bad) return bad;
+    if (job.phase !== 'plan_review') return refuse(job, event, 'only a plan that just passed review is checked against other jobs');
+    const shown = event.files.slice(0, 3).join(', ') + (event.files.length > 3 ? ` and ${event.files.length - 3} more` : '');
+    const held = job.planFirst ? ' This job is plan-first, so go also approves the plan.' : '';
+    const reason = `the plan passed review, but it touches ${shown}, which job ${event.other} ("${event.otherTitle}") is also changing and is already past planning.${held}`;
+    return park(job, event, 'parallel_overlap', reason, {}, [...job.agents], { planRounds: job.planRounds + 1 });
+  },
+
   question(job, event) {
     const bad = needsAgentPhase(job, event);
     if (bad) return bad;

@@ -64,6 +64,8 @@ export const JOB_TYPE_SPECS: Record<JobType, JobTypeSpec> = {
 export const MAX_PLAN_ROUNDS = 3;
 export const PLAN_REVIEW_VERDICTS = ['pass', 'fail', 'need-human'] as const;
 export type Verdict = (typeof PLAN_REVIEW_VERDICTS)[number];
+/** The longest brief, or brief update, a job takes: the orchestrator's account of what the user wants, kept as `brief.md`. */
+export const MAX_BRIEF_CHARS = 20_000;
 /** Words that approve a plan or a delivery. Anything else is feedback. */
 export const APPROVAL_WORDS = ['approve', 'yes', 'go', 'lgtm', 'ok', 'build'] as const;
 
@@ -90,6 +92,8 @@ export const PARK_KINDS = {
   plan_hold: { retry: false, approveTo: 'build', otherwise: 'plan' },
   rounds_exhausted: { retry: false, approveTo: 'build', otherwise: 'plan' },
   verdict_need_human: { retry: false, approveTo: 'build', otherwise: 'plan' },
+  /** The plan passed review but touches files another job past planning on the same repository also touches. Approving builds in parallel anyway. */
+  parallel_overlap: { retry: false, approveTo: 'build', otherwise: 'plan' },
   review_question: { retry: true },
   review_blocked: { retry: false, approveTo: 'done', otherwise: 'build' },
   /** An agent tried something policy asks the user about. Answered through the approval requests, not `human_answer`. */
@@ -272,6 +276,8 @@ export type JobEvent = { at: string } & (
   /** `blame` names the agents whose output is missing. It defaults to the phase's own agent. */
   | { type: 'outputs_missing'; missing: string[]; noVerdict?: boolean; blame?: string[] }
   | { type: 'verdict'; verdict: Verdict; critique?: string }
+  /** The plan passed review, but `files` are also in the plan of `other`, a job on the same repository that is past planning. */
+  | { type: 'plan_overlap'; other: string; otherTitle: string; files: string[] }
   | { type: 'question'; asker: string; question: string; messageId: string }
   | { type: 'timeout' }
   | { type: 'human_answer'; answer: string }

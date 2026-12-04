@@ -148,7 +148,7 @@ MIND home is laid out by purpose:
 │   └── .archive/           residents who moved out, kept whole
 ├── skills/                 the skill library: <name>/SKILL.md and index.json (M3)
 ├── tiers.json              which model each tier runs (M4)
-├── harness.json            time limit, budget per agent, watcher thresholds (M4), job budgets and sandbox (M5)
+├── harness.json            time limit, budget per agent, watcher thresholds (M4), job budgets and sandbox (M5), days before old worktrees are pruned
 ├── projects/
 │   └── <project>/          project.json (the registry entry, M6), policy.json (M5) and worktrees/<job>/<agent>/ (M4)
 └── state/                  ledger, lessons, decisions, roster, hire-archive.jsonl, jobs/<id>/, watcher/ (from M2), approvals/, audit.jsonl (M5), notify/ (M6), workers/ and worker-link.json (M7)
@@ -192,7 +192,7 @@ Setup never replaces an OpenClaw install it did not create. If OpenClaw is prese
 
 An orchestrator is an OpenClaw agent whose workspace sits under `<MIND home>/agents/<id>/`. The user configures one or more in `mind.config.json`, each with an id, a name, a role, a channel and a model. Each has its own workspace, OpenClaw agent, MIND tools, model routing and channel binding (ADR-0017).
 
-Every orchestrator works the same way, and its role decides what it focuses on. It classifies each message first: answer it directly, hand it to a job with `mind_job_new`, route it to a running job, or say it does not fit. It replies at once when it starts a job, follows the job through every notice until it ends, and never leaves a message unanswered while work runs. It does not poll. It checks `mind_job_status` when the user asks.
+Every orchestrator works the same way, and its role decides what it focuses on. It classifies each message first: answer it directly, hand it to a job with `mind_job_new`, route it to a running job, or say it does not fit. A job gets more than a title: the orchestrator writes a brief from the conversation (the goal, constraints, what the user said, links, decisions in force, related jobs, what done looks like), and adds to it with `mind_job_brief` when the user says more while the job runs. It replies at once when it starts a job, follows the job through every notice until it ends, and never leaves a message unanswered while work runs. It does not poll. It checks `mind_job_status` when the user asks.
 
 Its behaviour comes from workspace files that setup renders from `templates/workspace/` using the user's answers. The files are plain Markdown and the user owns them after setup. Re-running setup does not overwrite a file the user has edited.
 
@@ -223,7 +223,7 @@ Agents on the same job talk over a message bus, never through shared files. Each
 | `NeedHuman` | agent → harness → user | A question only the user can answer |
 | `HumanAnswer` | user → harness → agent | The answer |
 
-Messages are append-only records in the job directory, so a job's whole conversation can be read afterwards. There is no bus between jobs. Knowledge crosses jobs only through the ledger, the lessons file and the skill library described below.
+Messages are append-only records in the job directory, so a job's whole conversation can be read afterwards. When the orchestrator updates a job's brief (see Jobs and phases), the harness posts the update to the discussion channel, as `harness`, so a running team reads it. There is no bus between jobs. Knowledge crosses jobs through the ledger, the lessons file and the skill library described below, and through the harness: an agent's instructions list the other jobs on its repository (see What an agent is started with).
 
 ### Swapping skills
 
@@ -276,6 +276,7 @@ The detecting half is a scheduled sweep in the harness. It is code, so it cannot
 | Free slot and a queued job | every sweep | Oldest queued job for that project starts |
 | Role fails more than 60% of its last jobs (minimum 3) | every sweep | Warning |
 | Job reached an end state | every sweep | Outcomes written to the ledger |
+| Job ended more than 14 days ago | every sweep | Its worktrees are removed (see Retention) |
 
 Each alert fires once per job and kind, and clears when the job ends.
 
@@ -313,6 +314,7 @@ stateDiagram-v2
     PlanReview --> Plan: verdict fail, rounds left
     PlanReview --> NeedHuman: verdict need-human, or rounds exhausted
     PlanReview --> NeedHuman: plan-first hold
+    PlanReview --> NeedHuman: plan overlaps a job already building
     PlanReview --> Build: verdict pass
     Build --> Test: job tagged ui, e2e or qa
     Build --> Review
@@ -320,7 +322,7 @@ stateDiagram-v2
     Review --> NeedHuman: delivery needs approval
     Review --> Done
     NeedHuman --> Plan: user gives feedback
-    NeedHuman --> Build: user approves plan
+    NeedHuman --> Build: user approves plan, or says go to build in parallel
     NeedHuman --> Done: user approves delivery
     NeedHuman --> Cancelled: user rejects
     Done --> [*]
@@ -346,7 +348,7 @@ This check proves shape, not quality. Quality is the job of the plan reviewer an
 
 ### Plan review
 
-The plan reviewer questions the plan the way an interviewer would. A `fail` verdict returns the plan to the planner with the critique attached. After three failed rounds the job goes to the user. A job marked plan-first also stops after a passing review and waits for the user to approve the plan before any code is written.
+The plan reviewer questions the plan the way an interviewer would. A `fail` verdict returns the plan to the planner with the critique attached. After three failed rounds the job goes to the user. A job marked plan-first also stops after a passing review and waits for the user to approve the plan before any code is written. After a passing review the harness also compares the plan's `Files likely touched` with those of the other jobs on the repository that are past planning, and parks the job when they share a file (see How the harness is built).
 
 ### Model tiers
 
@@ -362,7 +364,7 @@ The reviewer must not run on the same model as the builder. Where a second model
 
 ### What an agent is started with
 
-The harness assembles each agent's instructions from layers, in this order: role template, persona, job context, earlier helpers' output, team protocol, safety rules, the five newest lessons, prior experience from the ledger, and for the planner the record of past hires. The assembled text is saved in the job directory, so what any agent was told can be read later.
+The harness assembles each agent's instructions from layers, in this order: role template, persona, job context, the orchestrator's brief (when the job has one), other work in this repository (planner, plan reviewer and builder, when other jobs share the repository), earlier helpers' output, team protocol, safety rules, the five newest lessons, prior experience from the ledger, and for the planner the record of past hires. A layer with nothing to say has no heading, and the headings number the layers an agent has. The assembled text is saved in the job directory, so what any agent was told can be read later.
 
 Each agent sees only the tools its job needs. A base set is always loaded. Others are added by job tag (browser automation for `ui` and `e2e`, code search, observability). Tool descriptions are most of an agent's input, so this is also the main cost control.
 
@@ -377,6 +379,7 @@ A job is a directory of plain files under `<MIND home>/state/jobs/<id>/`. `ls` a
 ```text
 job.json                  state, written only by the harness
 notes.md                  timeline: every transition and notable event
+brief.md                  the orchestrator's brief, then its dated updates (optional)
 plan.md, plan-review.md   deliverables; earlier rounds are kept as plan.round<N>.md and plan-review.round<N>.md
 qa.md, review.md          deliverables of the test and review phases
 result.md                 deliverable of review and cleanup jobs
@@ -392,7 +395,7 @@ stub.json                 optional script for the stub runner
 The harness lives in `services/harness` (`@openclaw-mind/harness`) and depends on the memory and agents services. Its data shapes are in `packages/contracts/src/jobs.ts`.
 
 - **State machine.** `next(job, event)` in `machine.ts` is the only code that reacts to events, as a table of handlers keyed by event: `slot`, `agent_started`, `agent_exited`, `agent_lost`, `outputs_ok`, `outputs_missing`, `verdict`, `question`, `timeout`, `human_answer`, `cancel`. It returns the new job or an error naming why the event does not fit, and never touches a file or a clock. `store.ts` applies one event under a per-job lock, writes `job.json` atomically and appends the timeline. Job types, the phase table and the reasons a job parks (`PARK_KINDS`) are data in contracts.
-- **Parking.** A job in `need_human` records why: `missing_outputs`, `no_verdict`, `agent_failed`, `timeout`, `agent_question`, `plan_hold`, `rounds_exhausted`, `verdict_need_human`, `review_question`, `review_blocked`, `awaiting_approval` or `budget_exceeded`. The last two are described under Approvals that wait and Budgets. Retry kinds re-run the phase when the user answers, with the answer as feedback. Approval kinds read the answer: `approve`, `yes`, `go`, `lgtm`, `ok` or `build`, and nothing else, approves; anything else is feedback for the earlier phase. A plan that ran out of rounds gets a fresh budget when the user answers. A review that failed (`review_blocked`) and is approved ends the job; otherwise it goes back to build with the answer. A reviewer that asks a question with `need-human` is re-run with the answer.
+- **Parking.** A job in `need_human` records why: `missing_outputs`, `no_verdict`, `agent_failed`, `timeout`, `agent_question`, `plan_hold`, `rounds_exhausted`, `verdict_need_human`, `parallel_overlap`, `review_question`, `review_blocked`, `awaiting_approval` or `budget_exceeded`. The last two are described under Approvals that wait and Budgets. Retry kinds re-run the phase when the user answers, with the answer as feedback. Approval kinds read the answer: `approve`, `yes`, `go`, `lgtm`, `ok` or `build`, and nothing else, approves; anything else is feedback for the earlier phase. A plan that ran out of rounds gets a fresh budget when the user answers. A review that failed (`review_blocked`) and is approved ends the job; otherwise it goes back to build with the answer. A reviewer that asks a question with `need-human` is re-run with the answer.
 - **Deliverable checks.** `check(jobDir, phase)` verifies that required sections exist and have text, that the first line of a review is `verdict: pass|fail|need-human`, that a plan's `Agents needed` parses, that every hired helper left a non-empty `helpers/<id>.md`, and that the builder's branch has a commit beyond the base. The harness commits whatever a builder, test author, executor or helper leaves uncommitted, so work is never lost on an unnamed branch. The review phase's deliverable is `review.md`; a verdict is what the table's "review comments" amounts to while no pull request exists to comment on.
 - **Worktrees.** Every agent gets `git worktree add` from the job's repository on branch `mind/<job>/<agent id>`, under `<MIND home>/projects/<project>/worktrees/<job>/<agent id>`. Planner, plan reviewer, builder, helpers and executor start at the job's base commit. The test author and reviewer start at the builder's branch, so they can run the code they judge.
 - **Hiring.** At build the harness reads `Agents needed`, fills seats from the roster and the ledger, and writes the team manifest once: the builder (lead), the helpers, and the later test author and reviewer. A helper with `feeds=builder` runs to the end first. If it leaves no notes the builder never starts. The others run alongside the builder. Runs are one-shot processes, so a `scope=job` helper does not keep running between phases. It stays on the team as `standing`, receives `PhaseChange` at each transition, runs again in each later phase (first if it feeds the builder, alongside otherwise), and receives `Teardown` when the job ends. Helpers are filed in the ledger under the id of the agent that filled the seat.
@@ -402,7 +405,9 @@ The harness lives in `services/harness` (`@openclaw-mind/harness`) and depends o
 - **Ledger.** At the end of a job, one entry per agent: `failed` when its process failed, vanished or never produced a deliverable that passed, `plan_rejected` for a planner whose plan was failed at least once, `escalated` when the user was asked in the agent's phase or stopped the job while it ran, `completed` otherwise. Writing is idempotent.
 - **Cost (M6).** The claude runner reads the `result` line Claude Code ends its stream with: `total_cost_usd`, the token usage (fresh input, cache writes and cache reads added into one input count, and output) and the tool calls it refused. They go on the agent's record and add up over attempts and agents (`jobCost`). `mind job status` shows them per agent and as a total, the done message carries the cost, and the office's whiteboard shows the total spent and each job's cost in an agent's detail.
 - **Telling the user.** `openHarness({ onEvent })` is told when a job parks for the user or ends, from `commit`, `answer` and `cancel`, so whichever process moves the job speaks at once. `transitionEvents` is the pure part: a job entering `need_human` is a question (`agent_question`), a plan hold (`plan_hold`) or a park (everything else); entering `done` or `cancelled` is the end. Phase changes are not events. A job parked because the watcher found its agent dead (`park.lost`) is left to the watcher's own event. A sink that throws never breaks the job: the failure goes in `notes.md`.
-- **Retention.** Worktrees, branches and job directories are kept after a job ends. `mind job prune --older-than <days>` lists, and with `--apply` removes, the worktrees of jobs that ended more than that many days ago. It never touches a job that is still running or parked, and it keeps branches and job directories, so everything can be read afterwards and a branch can still be pushed by the user.
+- **Brief.** `mind_job_new` takes an optional `brief` (up to 20,000 characters) and `mind job new` takes `--brief-file <path>`. The harness writes it as `brief.md`, and every agent's instructions carry it as a layer labelled as the orchestrator's brief, written from the user's conversation. The title stays the headline. `mind_job_brief` and `mind job brief <id> (--text|--file)` append a dated `## Update <time>` section, post the text to the job's discussion channel as `harness` once the job has a team (the team exists from build, so before that the update reaches agents only through their instructions), and note it in `notes.md`. An ended job refuses an update. A brief longer than 32 KB in a prompt shows its start and its end, where the newest update is, and points to the file. A job on a remote worker takes its brief at creation and refuses updates, because the worker is the only place that changes it. The tools check no ownership, as no other job tool does: any orchestrator can brief any job.
+- **Other work in this repository.** The planner, plan reviewer and builder get a layer that lists every job that has not ended and shares their repository (same real path) or project: id, title, phase, the branches of agents past planning, and the `Files likely touched` section of its `plan.md`. After a plan passes review, `plan_overlap` compares its `Files likely touched` with those of the other such jobs that are past planning: building or later, parked after a build phase, or parked after a passing plan review. A job still planning is not compared, so of two plans that clash the one that passes review second asks. Files are read from the section's bullets: the backticked spans of a line, or its words when it has none, that contain a `/` or end in a file extension. Quotes, trailing punctuation, `:line`, `./` and the repository's own path are stripped, and a glob counts as the directory before its first `*`. An entry covers itself and every path under it, so `src/auth` covers `src/auth/login.ts` and not `src/authz.ts`. Free text names no file. On a shared path the job parks as `parallel_overlap`, whose reason names the other job and up to three files. `go` (or any approval word) builds in parallel anyway. Any other reply goes to the planner as feedback and the check runs again after the next review. Cancelling and restarting after the other job ends is the user's third choice. With no overlap nothing changes.
+- **Retention.** Worktrees, branches and job directories are kept after a job ends. `mind job prune --older-than <days>` lists, and with `--apply` removes, the worktrees of jobs that ended more than that many days ago. The watcher's sweep does the same, applied, with `pruneWorktreesAfterDays` from `harness.json` (14 by default), and lists the jobs it pruned in its report. Neither touches a job that is still running or parked, and both keep branches and job directories, so everything can be read afterwards and a branch can still be pushed by the user.
 - **Exit codes** of `mind job advance` and `run`: 0 ended or queued, 2 a reviewer gave no verdict, 3 needs the user, 4 timed out.
 
 ### Running agents
@@ -539,7 +544,7 @@ A request for a decision names the job, gives the context, then asks. The user's
 |---|---|---|
 | `question` | An agent asked something only the user can answer | yes |
 | `plan_hold` | A plan-first job passed plan review | yes |
-| `parked` | Any other reason a job parks: missing outputs, a failed agent, a timeout, rounds exhausted, a failed review | yes |
+| `parked` | Any other reason a job parks: missing outputs, a failed agent, a timeout, rounds exhausted, a failed review, a plan that overlaps another job | yes |
 | `approval` | Policy filed a request for the user | yes |
 | `stalled` | A phase has run 90 minutes | yes |
 | `dead_agent` | The sweep found an agent's process gone | yes |

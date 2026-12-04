@@ -40,6 +40,8 @@ function parkedAsk(kind: ParkKind, job: string): string {
     case 'rounds_exhausted':
     case 'verdict_need_human':
       return `Build the plan anyway, or send it back? Reply: approve ${job} to build, say what to change, or cancel ${job}.`;
+    case 'parallel_overlap':
+      return `Build in parallel anyway, or wait? Reply: answer ${job} go to build in parallel, say what to change in the plan, or cancel ${job} and restart it once the other job ends.`;
     case 'review_blocked':
       return `Accept the change as it is, or send it back to the builder? Reply: approve ${job} to finish, say what to fix, or cancel ${job}.`;
     case 'review_question':

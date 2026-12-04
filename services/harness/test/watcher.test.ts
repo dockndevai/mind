@@ -2,11 +2,11 @@ import { openAgents } from '@openclaw-mind/agents';
 import { openMemory } from '@openclaw-mind/memory';
 import { openPolicy } from '@openclaw-mind/policy';
 import type { LedgerEntry } from '@openclaw-mind/contracts';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { detect, openWatcher, phaseSince } from '../src/watcher.js';
-import { agent, clock, fixture, harnessFor, job } from './helpers.js';
+import { agent, clock, fixture, git, harnessFor, job, writeStub } from './helpers.js';
 
 const config = { stallWarnMinutes: 30, stallEscalateMinutes: 90, deadPidGraceMinutes: 2, intervalSeconds: 60 };
 const MIN = 60_000;
@@ -201,5 +201,53 @@ describe('sweep', () => {
     await writeFile(join(home, 'harness.json'), JSON.stringify({ watcher: { stallWarnMinutes: 5 } }));
     c.advance(6);
     expect((await w.sweep()).raised.map((a) => a.kind)).toEqual(['stall_warn']);
+  });
+});
+
+describe('sweep: old worktrees', () => {
+  const DAY = 24 * 60;
+  const exists = (p: string): Promise<boolean> => access(p).then(() => true, () => false);
+
+  async function aged() {
+    const t = await setup();
+    const done = await t.h.create({ repo: t.repo, title: 'Finished', runner: 'stub' });
+    await t.h.run(done.id);
+    const cancelled = await t.h.create({ repo: t.repo, title: 'Dropped', runner: 'stub' });
+    await t.h.advance(cancelled.id);
+    await t.h.cancel(cancelled.id);
+    const parked = await t.h.create({ repo: t.repo, title: 'Waiting', runner: 'stub' });
+    await writeStub(t.home, parked.id, { behavior: { planner: { omit: ['Goal'] } } });
+    await t.h.run(parked.id);
+    const working = await t.h.create({ repo: t.repo, title: 'Working', runner: 'stub' });
+    await t.h.advance(working.id);
+    const trees = async (id: string) => (await t.h.jobs.read(id)).agents.map((a) => a.worktree);
+    return { ...t, done, cancelled, parked, working, trees };
+  }
+
+  it('removes the worktrees of jobs that ended more than 14 days ago by default, and nothing else', async () => {
+    const t = await aged();
+    const [doneTrees, cancelledTrees, parkedTrees, workingTrees] = [await t.trees(t.done.id), await t.trees(t.cancelled.id), await t.trees(t.parked.id), await t.trees(t.working.id)];
+    t.c.advance(13 * DAY);
+    expect((await t.w.sweep()).pruned).toEqual([]);
+    t.c.advance(2 * DAY);
+    const report = await t.w.sweep();
+    expect(report.pruned.sort()).toEqual([t.done.id, t.cancelled.id].sort());
+    expect(report.text).toContain('Removed the worktrees of finished jobs');
+    for (const w of [...doneTrees, ...cancelledTrees]) expect(await exists(w), w).toBe(false);
+    for (const w of [...parkedTrees, ...workingTrees]) expect(await exists(w), w).toBe(true);
+    // the branches and the job directory are kept, and another sweep has nothing left to do
+    expect(git(t.repo, 'branch', '--list', `mind/${t.done.id}/builder`)).toContain('builder');
+    expect(await exists(t.h.jobs.dir(t.done.id))).toBe(true);
+    expect((await t.w.sweep()).pruned).toEqual([]);
+  });
+
+  it('follows pruneWorktreesAfterDays in harness.json', async () => {
+    const t = await aged();
+    await mkdir(t.home, { recursive: true });
+    await writeFile(join(t.home, 'harness.json'), JSON.stringify({ pruneWorktreesAfterDays: 30 }));
+    t.c.advance(20 * DAY);
+    expect((await t.w.sweep()).pruned).toEqual([]);
+    t.c.advance(11 * DAY);
+    expect((await t.w.sweep()).pruned.sort()).toEqual([t.done.id, t.cancelled.id].sort());
   });
 });
