@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { rescanIfStale } from '@openclaw-mind/inventory';
 import { parseArgs } from 'node:util';
 import { OpenClawCli } from './openclaw/cli.js';
 import { DEFAULT_OFFICE_PORT, runOffice } from './commands/office.js';
@@ -267,7 +268,7 @@ async function main(argv: string[]): Promise<number> {
       const stop = new AbortController();
       process.once('SIGINT', () => stop.abort());
       process.once('SIGTERM', () => stop.abort());
-      return runWatch({ home, once: values.once, signal: stop.signal, notifier: await resolveNotifier(home, deps), launch: detachedJobRunner(home) }, deps.print);
+      return runWatch({ home, once: values.once, signal: stop.signal, notifier: await resolveNotifier(home, deps), launch: detachedJobRunner(home), rescan: (h) => rescanIfStale({ home: h }) }, deps.print);
     }
     case 'worker': {
       const [action, ...args] = positionals;
