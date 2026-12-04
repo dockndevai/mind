@@ -192,7 +192,45 @@ Setup never replaces an OpenClaw install it did not create. If OpenClaw is prese
 
 An orchestrator is an OpenClaw agent whose workspace sits under `<MIND home>/agents/<id>/`. The user configures one or more in `mind.config.json`, each with an id, a name, a role, a channel and a model. Each has its own workspace, OpenClaw agent, MIND tools, model routing and channel binding (ADR-0017).
 
-Every orchestrator works the same way, and its role decides what it focuses on. It classifies each message first: answer it directly, hand it to a job with `mind_job_new`, route it to a running job, or say it does not fit. It replies at once when it starts a job, follows the job through every notice until it ends, and never leaves a message unanswered while work runs. It does not poll. It checks `mind_job_status` when the user asks.
+Every orchestrator works the same way, and its role decides what it focuses on. It replies at once when it starts work, follows it through every notice until it ends, and never leaves a message unanswered while work runs. It does not poll. It checks `mind_job_status` when the user asks.
+
+### Lanes and models
+
+The orchestrator puts each message in one lane:
+
+| Lane | For | Model |
+|---|---|---|
+| Self | Questions, quick lookups, one or two steps | The orchestrator's own (Sonnet by default) |
+| Helper | Gathering and reading: research, searches, long documents, browsing | OpenClaw sub-agent on the helper model (Haiku) |
+| Advisor | A plan or a decision that is hard to undo | Sub-agent on the advisor model (Opus), asked for the plan, not the work |
+| Job | Any change to a git repository | MIND job: planner and reviewers on the high tier, builder on a lower one |
+
+The stronger model decides and the cheaper ones carry out. Helpers and the advisor are OpenClaw's own `sessions_spawn`, which takes a model per spawn. The `orchestrator-delegation` setup step makes that possible for the orchestrator alone: it routes the helper and advisor models through the same Claude Code login as the orchestrator's model, gives the agent its own `modelPolicy` (an agent without one inherits the default policy, which may name some other model), and sets `subagents` to the helper model, two levels deep, five children, a 15-minute run limit and archiving after an hour. Settings are merged into what the user has, and undo restores what was there.
+
+Before any lane but the obvious one, the orchestrator asks `mind_route_advice` how that kind of task went before. After the task it writes one `mind_route_record`. The routing record is how it learns which lane and model suit which work (see Memory).
+
+### Context
+
+Work never starts from the orchestrator's conversation. It starts from a brief the orchestrator writes: goal, what done looks like, constraints, the user's words that matter, links and file paths, decisions in force and related running work. Large material is passed by path and read by a helper, so only summaries travel upward. A helper gets the whole conversation (`context: "fork"`) only when the conversation is the material.
+
+- **Helpers** report to the orchestrator, which passes on only what the next one needs. Helpers do not message each other: one could otherwise steer another with text it read on a web page.
+- **Jobs** get the brief as `brief.md`, which every agent on the job receives. A change of mind mid-job goes to `mind_job_brief`, which updates the brief and tells the team. Agents on one job talk over the job's bus (Meeting, below). A job sees the other running jobs on its repository, and one whose plan touches the same files as another stops for the user.
+
+Context has a lifecycle, and each stage holds less than the one before:
+
+| Stage | Where | Ends by |
+|---|---|---|
+| Live | The orchestrator's session; each helper's and job agent's own run | Daily reset at 4 am on the orchestrator's channel; helper archived an hour after it reports; job agent exits |
+| Handed off | Briefs, `brief.md`, helper and job reports | Kept with the job; the orchestrator keeps only the summary |
+| Day to day | `memory/` daily notes, written as things happen; the session-memory hook saves the last turns at a reset | Searched with `memory_search`; recalled by active memory |
+| Durable | `MEMORY.md`, lessons, decisions, ledger, routing record, the memory wiki | Promoted by OpenClaw's nightly dreaming pass; pruned when no longer true |
+| Archived | Job directories, branches, transcripts | Kept for reading, never loaded. Worktrees of jobs ended 14 days ago are pruned |
+
+OpenClaw does not reset a Claude Code session by default, and Claude Code compacts it on its own terms, so the orchestrator writes decisions down as they happen rather than relying on a flush before compaction.
+
+### Memory plugins
+
+The `memory-plugins` setup step turns on two plugins OpenClaw bundles. Active memory runs a bounded recall on the helper model before an orchestrator answers a private message that reaches back in time, in `escalate` mode so it runs only when the cheap recall found nothing strong; `rememberAcrossConversations` lets it read the orchestrator's other private conversations. The memory wiki, in bridge mode, compiles what the agents remember into a vault Obsidian can open, without the Obsidian CLI. OpenClaw's built-in memory stays the memory provider. Outside memory services (Mem0, Honcho, LanceDB) are not used: on one Mac they add a service to run for little gain. OpenClaw's skill workshop stays on, but its background review does not run for a Claude Code runtime, so skills are learned through `mind_skill_propose` and `/learn`.
 
 Its behaviour comes from workspace files that setup renders from `templates/workspace/` using the user's answers. The files are plain Markdown and the user owns them after setup. Re-running setup does not overwrite a file the user has edited.
 

@@ -7,10 +7,12 @@ export const STEP_IDS = [
   'mind-extensions',
   'persona-tools',
   'persona-model',
+  'orchestrator-delegation',
   'exec-allowlist',
   'telegram-channel',
   'whatsapp-channel',
   'mcp-servers',
+  'memory-plugins',
   'notify-target',
   'mind-config',
 ] as const;
@@ -18,14 +20,15 @@ export const STEP_IDS = [
 export type StepId = (typeof STEP_IDS)[number];
 
 /**
- * The steps that run once for each orchestrator: its workspace, its OpenClaw agent, its tools, its model, its
- * command allowlist and its channel. The rest run once for the whole MIND home.
+ * The steps that run once for each orchestrator: its workspace, its OpenClaw agent, its tools, its model, how it
+ * delegates, its command allowlist and its channel. The rest run once for the whole MIND home.
  */
 export const ORCHESTRATOR_STEP_IDS = [
   'persona-workspace',
   'openclaw-agent',
   'persona-tools',
   'persona-model',
+  'orchestrator-delegation',
   'exec-allowlist',
   'telegram-channel',
   'whatsapp-channel',
@@ -34,4 +37,4 @@ export const ORCHESTRATOR_STEP_IDS = [
 export type OrchestratorStepId = (typeof ORCHESTRATOR_STEP_IDS)[number];
 
 /** The `restore` keys an orchestrator step writes. The earlier single-persona config kept them next to the rest. */
-export const ORCHESTRATOR_RESTORE_KEYS = ['persona-tools', 'whatsapp-channel'] as const;
+export const ORCHESTRATOR_RESTORE_KEYS = ['persona-tools', 'orchestrator-delegation', 'whatsapp-channel'] as const;

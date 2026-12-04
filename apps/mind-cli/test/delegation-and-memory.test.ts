@@ -1,0 +1,75 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { runSetup } from '../src/commands/setup.js';
+import { runUninstall } from '../src/commands/uninstall.js';
+import { ADVISOR_MODEL, HELPER_MODEL } from '../src/steps/orchestrator-delegation.js';
+import { answersFor, makeHarness, type Harness } from './harness.js';
+
+async function setupWith(h: Harness, answers: Record<string, unknown>): Promise<number> {
+  await mkdir(join(h.home, '..'), { recursive: true });
+  const file = join(h.home, '..', 'answers.json');
+  await writeFile(file, JSON.stringify(answers));
+  return runSetup({ config: file, profile: undefined, yes: false }, h.deps);
+}
+
+/** A harness with WhatsApp linked, so Jarvis gets a chat channel. */
+async function onWhatsApp(): Promise<Harness> {
+  const h = await makeHarness();
+  h.fake.chat.set('whatsapp', ['default']);
+  h.fake.owners.set('whatsapp', 'owner-address');
+  return h;
+}
+const jarvisOnWhatsApp = (h: Harness) => answersFor(h.home, { channel: 'whatsapp' });
+
+describe('orchestrator delegation', () => {
+  it('lets the orchestrator run helpers on the cheaper model and consult the stronger one, through its Claude Code login', async () => {
+    const h = await onWhatsApp();
+    expect(await setupWith(h, jarvisOnWhatsApp(h))).toBe(0);
+
+    const models = h.fake.config.get('agents.entries.jarvis.models') as Record<string, unknown>;
+    for (const m of ['anthropic/claude-sonnet-5-5', HELPER_MODEL, ADVISOR_MODEL]) expect(models[m]).toEqual({ agentRuntime: { id: 'claude-cli' } });
+    expect(h.fake.config.get('agents.entries.jarvis.modelPolicy')).toEqual({ allow: ['anthropic/claude-sonnet-5-5', HELPER_MODEL, ADVISOR_MODEL] });
+    expect(h.fake.config.get('agents.entries.jarvis.subagents')).toMatchObject({ model: HELPER_MODEL, maxSpawnDepth: 2, runTimeoutSeconds: 900 });
+    expect(h.fake.config.get('session.resetByChannel')).toEqual({ whatsapp: { mode: 'daily', atHour: 4 } });
+    expect(h.fake.config.has('agents.entries.main.subagents')).toBe(false);
+  });
+
+  it('keeps what the user set, changes nothing on a second run, and puts it all back on uninstall', async () => {
+    const h = await onWhatsApp();
+    h.fake.config.set('session.resetByChannel', { discord: { mode: 'idle', idleMinutes: 30 } });
+    h.fake.config.set('agents.entries.jarvis.subagents', { maxConcurrent: 3 });
+    expect(await setupWith(h, jarvisOnWhatsApp(h))).toBe(0);
+    expect(h.fake.config.get('session.resetByChannel')).toEqual({ discord: { mode: 'idle', idleMinutes: 30 }, whatsapp: { mode: 'daily', atHour: 4 } });
+    expect(h.fake.config.get('agents.entries.jarvis.subagents')).toMatchObject({ maxConcurrent: 3, model: HELPER_MODEL });
+
+    h.fake.mutations.length = 0;
+    expect(await setupWith(h, jarvisOnWhatsApp(h))).toBe(0);
+    expect(h.fake.mutations.filter((m) => m.startsWith('setConfig'))).toEqual([]);
+
+    expect(await runUninstall({ home: h.home, profile: undefined, purge: false }, h.deps)).toBe(0);
+    expect(h.fake.config.get('session.resetByChannel')).toEqual({ discord: { mode: 'idle', idleMinutes: 30 } });
+    expect(h.fake.config.get('agents.entries.jarvis.subagents')).toEqual({ maxConcurrent: 3 });
+  });
+});
+
+describe('memory plugins', () => {
+  it('turns on active memory for every orchestrator and the memory wiki in bridge mode, and turns them off again on uninstall', async () => {
+    const h = await makeHarness({ env: { MIND_TELEGRAM_TOKEN: '1:t' } });
+    h.fake.owners.set('telegram', '777');
+    const two = { mindHome: h.home, orchestrators: [{ name: 'Jarvis', role: 'chief of staff', channel: 'none' }, { name: 'Bruce', role: 'research', channel: 'telegram' }] };
+    expect(await setupWith(h, two)).toBe(0);
+
+    const active = await h.fake.plugin('active-memory');
+    expect(active?.enabled).toBe(true);
+    expect(active?.config).toMatchObject({ agents: ['jarvis', 'bruce'], mode: 'escalate', model: HELPER_MODEL });
+    const wiki = await h.fake.plugin('memory-wiki');
+    expect(wiki?.enabled).toBe(true);
+    expect(wiki?.config).toMatchObject({ vaultMode: 'bridge', bridge: { enabled: true } });
+
+    expect(await runUninstall({ home: h.home, profile: undefined, purge: false }, h.deps)).toBe(0);
+    expect((await h.fake.plugin('active-memory'))?.enabled).toBe(false);
+    expect((await h.fake.plugin('active-memory'))?.config).toBeUndefined();
+    expect((await h.fake.plugin('memory-wiki'))?.enabled).toBe(false);
+  });
+});

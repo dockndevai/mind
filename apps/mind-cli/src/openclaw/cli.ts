@@ -238,6 +238,20 @@ export class OpenClawCli implements OpenClaw {
     }
   }
 
+  async getConfig(path: string): Promise<unknown> {
+    let out: string;
+    try {
+      out = await this.run(['config', 'get', path, '--json']);
+    } catch {
+      return undefined;
+    }
+    try {
+      return JSON.parse(out) as unknown;
+    } catch {
+      return parseJsonOutput(out);
+    }
+  }
+
   async setConfig(ops: ConfigOp[]): Promise<void> {
     if (ops.length === 0) return;
     const file = join(tmpdir(), `mind-config-${randomUUID()}.json`);

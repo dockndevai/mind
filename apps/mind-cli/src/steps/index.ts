@@ -2,6 +2,8 @@ import { ORCHESTRATOR_STEP_IDS, type Orchestrator, type SetupAnswers, type StepI
 import type { OrchestratorContext, OrchestratorStep, PlannedStep, Step, StepContext } from '../step.js';
 import { execAllowlist } from './exec-allowlist.js';
 import { mcpServers } from './mcp-servers.js';
+import { memoryPlugins } from './memory-plugins.js';
+import { orchestratorDelegation } from './orchestrator-delegation.js';
 import { mindConfig } from './mind-config.js';
 import { mindExtensions } from './mind-extensions.js';
 import { mindHome } from './mind-home.js';
@@ -26,10 +28,12 @@ const ORDER: Array<{ home: Step; when?: (answers: SetupAnswers) => boolean } | {
   { home: mindExtensions },
   { each: personaTools },
   { each: personaModel },
+  { each: orchestratorDelegation },
   { each: execAllowlist },
   { each: { ...telegramChannel, appliesTo: (o) => o.channel === 'telegram' } },
   { each: { ...whatsappChannel, appliesTo: (o) => o.channel === 'whatsapp' } },
   { home: mcpServers, when: (answers) => answers.mcp === 'claude-code' },
+  { home: memoryPlugins },
   { home: notifyTarget },
   { home: mindConfig },
 ];

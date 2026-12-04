@@ -110,6 +110,8 @@ export interface OpenClaw {
   /** `agents.entries.<id>.tools.allow` and `.alsoAllow`. OpenClaw rejects a scope that sets both. */
   toolAllow(agentId: string): Promise<{ allow: string[] | undefined; alsoAllow: string[] | undefined }>;
   /** Applies all operations in one write, through a private temporary file. */
+  /** The value at a config path, or undefined when it is unset. */
+  getConfig(path: string): Promise<unknown>;
   setConfig(ops: ConfigOp[]): Promise<void>;
   unsetConfig(path: string): Promise<void>;
   /** The token goes straight to OpenClaw's credential store and is never logged. */

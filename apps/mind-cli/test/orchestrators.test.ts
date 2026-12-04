@@ -58,7 +58,7 @@ describe('mind orchestrator add', () => {
     const after = await readConfig(h);
     expect(after.orchestrators.map((o: { id: string }) => o.id)).toEqual(['jarvis', 'bruce']);
     expect(after.orchestrators[0]).toEqual(before.orchestrators[0]);
-    expect(after.orchestrators[1].applied).toEqual(['persona-workspace', 'openclaw-agent', 'persona-tools', 'persona-model', 'exec-allowlist', 'telegram-channel']);
+    expect(after.orchestrators[1].applied).toEqual(['persona-workspace', 'openclaw-agent', 'persona-tools', 'persona-model', 'orchestrator-delegation', 'exec-allowlist', 'telegram-channel']);
     expect(JSON.stringify(after)).not.toContain('test-token');
   });
 
@@ -125,9 +125,9 @@ describe('mind orchestrator list and remove', () => {
     h.out.length = 0;
     expect(await orchestrator(h, 'list')).toBe(0);
     expect(h.out).toEqual([
-      'jarvis  Jarvis  whatsapp  anthropic/claude-sonnet-5-5  (6 steps applied)',
+      'jarvis  Jarvis  whatsapp  anthropic/claude-sonnet-5-5  (7 steps applied)',
       '    chief of staff for engineering',
-      'bruce  Bruce  telegram  anthropic/claude-sonnet-5-5  (6 steps applied)',
+      'bruce  Bruce  telegram  anthropic/claude-sonnet-5-5  (7 steps applied)',
       '    triage incoming issues',
     ]);
   });

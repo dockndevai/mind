@@ -31,7 +31,7 @@ describe('whatsapp channel', () => {
     expect(await runSetup(setup(await writeAnswers(h.home, { channel: 'whatsapp' })), h.deps)).toBe(0);
     expect(h.fake.bound).toEqual([{ agentId: 'jarvis', channel: 'whatsapp', accountId: 'default' }]);
     const config = await readConfig(h);
-    expect(config.orchestrators[0].restore).toEqual({ 'whatsapp-channel': 'main', 'persona-tools': expect.any(String) });
+    expect(config.orchestrators[0].restore).toEqual({ 'whatsapp-channel': 'main', 'persona-tools': expect.any(String), 'orchestrator-delegation': expect.any(String) });
     expect(config.restore).toMatchObject({ 'mind-extensions': JSON.stringify(MIND_EXTENSIONS.map((e) => e.name).sort()) });
 
     h.fake.mutations.length = 0;

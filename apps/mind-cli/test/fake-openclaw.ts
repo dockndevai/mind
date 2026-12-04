@@ -4,6 +4,9 @@ import type { AgentInfo, AgentModel, Binding, ConfigOp, ExecPolicy, OpenClaw, Pl
 
 export type FakePlugin = PluginInfo;
 
+/** Config paths the fake keeps as plain values, read back with `getConfig`. */
+const SETTING_PATHS = /^(agents\.entries\.[^.]+\.(models|modelPolicy|subagents|memory)|session\.resetByChannel)$/;
+
 /** In-memory OpenClaw. `mutations` records every call that changes state. */
 export class FakeOpenClaw implements OpenClaw {
   installed: string | null;
@@ -18,6 +21,8 @@ export class FakeOpenClaw implements OpenClaw {
   allowTools = new Map<string, { allow?: string[]; alsoAllow?: string[] }>();
   bound: Array<Binding & { agentId: string }> = [];
   plugins = new Map<string, FakePlugin>();
+  /** Values at the paths in `SETTING_PATHS`. */
+  config = new Map<string, unknown>();
   telegramAccounts = new Set<string>();
   tokens: string[] = [];
   mutations: string[] = [];
@@ -25,6 +30,10 @@ export class FakeOpenClaw implements OpenClaw {
 
   constructor(version: string | null = '2026.11.13') {
     this.installed = version;
+    // Bundled with OpenClaw and off until enabled, like the real install.
+    for (const id of ['active-memory', 'memory-wiki']) {
+      this.plugins.set(id, { id, version: undefined, enabled: false, config: undefined, health: { loaded: false, declaredTools: [], registeredTools: [], errors: [] } });
+    }
   }
 
   private mutate(call: string): void {
@@ -125,15 +134,30 @@ export class FakeOpenClaw implements OpenClaw {
     const t = this.allowTools.get(agentId) ?? {};
     return { allow: t.allow ? [...t.allow] : undefined, alsoAllow: t.alsoAllow ? [...t.alsoAllow] : undefined };
   }
+  async getConfig(path: string) {
+    const plugin = /^plugins\.entries\.([^.]+)\.(config|enabled)$/.exec(path);
+    if (plugin?.[1] && plugin[2]) {
+      const p = this.plugins.get(plugin[1]);
+      return p === undefined ? undefined : structuredClone(plugin[2] === 'config' ? p.config : p.enabled);
+    }
+    return structuredClone(this.config.get(path));
+  }
   async setConfig(ops: ConfigOp[]) {
     for (const { path, value } of ops) {
       this.mutate(`setConfig ${path}`);
       const server = /^mcp\.servers\.(.+)$/.exec(path);
       const deny = /^agents\.entries\.(.+)\.tools\.deny$/.exec(path);
       const allow = /^agents\.entries\.(.+)\.tools\.(allow|alsoAllow)$/.exec(path);
+      const plugin = /^plugins\.entries\.([^.]+)\.(config|enabled)$/.exec(path);
       if (allow?.[1] && allow[2]) this.allowTools.set(allow[1], { ...this.allowTools.get(allow[1]), [allow[2]]: [...(value as string[])] });
       else if (server?.[1]) this.mcp[server[1]] = structuredClone(value) as Record<string, unknown>;
       else if (deny?.[1]) this.deny.set(deny[1], [...(value as string[])]);
+      else if (plugin?.[1] && plugin[2]) {
+        const p = this.plugins.get(plugin[1]);
+        if (!p) throw new Error(`fake openclaw: no plugin ${plugin[1]}`);
+        if (plugin[2] === 'config') p.config = structuredClone(value) as Record<string, unknown>;
+        else p.enabled = value === true;
+      } else if (SETTING_PATHS.test(path)) this.config.set(path, structuredClone(value));
       else throw new Error(`fake openclaw: unsupported config path ${path}`);
     }
   }
@@ -142,7 +166,12 @@ export class FakeOpenClaw implements OpenClaw {
     const server = /^mcp\.servers\.(.+)$/.exec(path);
     const deny = /^agents\.entries\.(.+)\.tools\.deny$/.exec(path);
     const allow = /^agents\.entries\.(.+)\.tools\.(allow|alsoAllow)$/.exec(path);
-    if (allow?.[1] && allow[2]) {
+    const plugin = /^plugins\.entries\.([^.]+)\.config$/.exec(path);
+    if (plugin?.[1]) {
+      const p = this.plugins.get(plugin[1]);
+      if (p) p.config = undefined;
+    } else if (SETTING_PATHS.test(path)) this.config.delete(path);
+    else if (allow?.[1] && allow[2]) {
       const t = { ...this.allowTools.get(allow[1]) };
       delete t[allow[2] as 'allow' | 'alsoAllow'];
       this.allowTools.set(allow[1], t);

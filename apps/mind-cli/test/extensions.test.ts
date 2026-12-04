@@ -101,12 +101,15 @@ describe('the persona workspace template', () => {
   });
 });
 
+/** OpenClaw's own plugins that the memory-plugins step turns on. */
+const BUNDLED = /active-memory|memory-wiki/;
+
 describe('mind-extensions step', () => {
   it('installs each extension, sets its config for this MIND home, enables it and records that MIND installed it', async () => {
     const h = await makeHarness();
     expect(await runSetup(setup(await writeAnswers(h.home)), h.deps)).toBe(0);
 
-    expect(h.fake.mutations.filter((m) => m.includes('Plugin'))).toEqual(
+    expect(h.fake.mutations.filter((m) => m.includes('Plugin') && !BUNDLED.test(m))).toEqual(
       MIND_EXTENSIONS.flatMap((e) => [`installPlugin ${e.name}`, `setPluginConfig ${e.name}`, `enablePlugin ${e.name}`]),
     );
     for (const ext of MIND_EXTENSIONS) {
@@ -181,7 +184,7 @@ describe('mind-extensions step', () => {
     expect(code).toBe(1);
     expect(h.out.join('\n')).toContain('did not install');
     expect(h.out.join('\n')).toContain('openclaw plugins uninstall mind-core');
-    expect(h.fake.mutations.filter((m) => m.includes('Plugin'))).toEqual([]);
+    expect(h.fake.mutations.filter((m) => m.includes('Plugin') && !BUNDLED.test(m))).toEqual([]);
     expect((await h.fake.plugin('mind-core'))?.version).toBe('9.9.9');
   });
 
@@ -197,7 +200,7 @@ describe('mind-extensions step', () => {
     expect(JSON.parse((await readConfig(h)).restore['mind-extensions'])).toEqual(['mind-core', 'mind-mine']);
 
     expect(await uninstall(h)).toBe(0);
-    expect([...h.fake.plugins.keys()].sort()).toEqual(['mind-users', 'someone-elses']);
+    expect([...h.fake.plugins.keys()].filter((k) => !BUNDLED.test(k)).sort()).toEqual(['mind-users', 'someone-elses']);
     expect((await readConfig(h)).restore['mind-extensions']).toBeUndefined();
   });
 });
