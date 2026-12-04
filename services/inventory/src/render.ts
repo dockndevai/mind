@@ -2,7 +2,8 @@ import type { RepoRecord, ReposFile } from '@openclaw-mind/contracts';
 import type { Inventory } from './inventory.js';
 import { formatUptime, gb, kbHuman, type ProcessGroup } from './parse.js';
 
-const stamp = (d: Date): string => `${d.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
+/** The scan time in UTC and as an exact ISO instant, so a reader in any timezone can tell how old the scan is. */
+const stamp = (d: Date): string => `${d.toISOString().slice(0, 16).replace('T', ' ')} UTC (${d.toISOString()}; compare with the current time before calling it old)`;
 const cell = (text: string | undefined, max = 70): string => (text ?? '').replace(/[|\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 const table = (head: string[], rows: string[][]): string[] => [`| ${head.join(' | ')} |`, `|${head.map(() => '---').join('|')}|`, ...rows.map((r) => `| ${r.join(' | ')} |`)];
 const list = (items: readonly string[], empty = 'none'): string => (items.length === 0 ? empty : items.join(', '));
