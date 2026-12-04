@@ -121,6 +121,19 @@ describe('mcp servers from claude code', () => {
     expect(h.fake.mcp).toEqual({ obsidian: { command: 'my-own-obsidian' } });
   });
 
+  it('removes a server it imported once Claude Code no longer has it, and leaves the user\'s own alone', async () => {
+    const h = await withClaudeConfig();
+    expect(await runSetup(setup(await writeAnswers(h.home, { mcp: 'claude-code' })), h.deps)).toBe(0);
+    h.fake.mcp['mine'] = { command: 'my-own' };
+    const claude = JSON.parse(await readFile(h.deps.claudeConfigFile, 'utf8'));
+    delete claude.mcpServers.oci;
+    await writeFile(h.deps.claudeConfigFile, JSON.stringify(claude));
+
+    expect(await runSetup(setup(await writeAnswers(h.home, { mcp: 'claude-code' })), h.deps)).toBe(0);
+    expect(Object.keys(h.fake.mcp).sort()).toEqual(['context7', 'mac-control', 'mcp-azure', 'mine', 'obsidian']);
+    expect(JSON.parse((await readConfig(h)).restore['mcp-servers'])).not.toContain('oci');
+  });
+
   it('notices a new agent that can see the servers', async () => {
     const h = await withClaudeConfig();
     expect(await runSetup(setup(await writeAnswers(h.home, { mcp: 'claude-code' })), h.deps)).toBe(0);

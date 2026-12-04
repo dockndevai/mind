@@ -119,7 +119,9 @@ async function work(ctx: StepContext) {
   const others = (await ctx.openclaw.listAgents()).filter((a) => !orchestrators.has(a.id));
   const denies = await Promise.all(others.map(async (a) => ({ id: a.id, deny: await ctx.openclaw.toolDeny(a.id) })));
   const exposed = denies.filter((d) => patterns.some((p) => !d.deny.includes(p)));
-  return { servers, stale, patterns, exposed };
+  // Imported on an earlier run but no longer wanted: removed from Claude Code, or now skipped by policy.
+  const gone = [...mine].filter((name) => !plan.servers[name] && current[name] !== undefined);
+  return { servers, stale, patterns, exposed, gone };
 }
 
 /**
@@ -132,21 +134,23 @@ export const mcpServers: Step = {
   needs: ['openclaw-agent'],
   title: 'MCP servers from Claude Code',
   async check(ctx) {
-    const { stale, exposed } = await work(ctx);
+    const { stale, exposed, gone } = await work(ctx);
     const problems = [
       ...(stale.length > 0 ? [`not in OpenClaw yet: ${stale.join(', ')}`] : []),
+      ...(gone.length > 0 ? [`no longer wanted: ${gone.join(', ')}`] : []),
       ...(exposed.length > 0 ? [`also visible to ${exposed.map((e) => e.id).join(', ')}`] : []),
     ];
     return problems.length === 0 ? { kind: 'satisfied' } : { kind: 'needed', reason: problems.join('; ') };
   },
   async apply(ctx) {
-    const { servers, stale, patterns, exposed } = await work(ctx);
+    const { servers, stale, patterns, exposed, gone } = await work(ctx);
+    for (const name of gone) await ctx.openclaw.unsetConfig(`mcp.servers.${name}`);
     const ops: ConfigOp[] = stale.map((name) => ({ path: `mcp.servers.${name}`, value: servers[name] }));
     for (const { id, deny } of exposed) {
       if (ctx.restore[denyRecord(id)] === undefined) ctx.restore[denyRecord(id)] = JSON.stringify(deny);
       ops.push({ path: `agents.entries.${id}.tools.deny`, value: [...new Set([...deny, ...patterns])] });
     }
-    ctx.restore[RECORD] = JSON.stringify([...new Set([...ours(ctx), ...Object.keys(servers)])].sort());
+    ctx.restore[RECORD] = JSON.stringify([...new Set([...ours(ctx), ...Object.keys(servers)])].filter((n) => !gone.includes(n)).sort());
     await ctx.openclaw.setConfig(ops);
   },
   async undo(ctx) {

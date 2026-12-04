@@ -32,6 +32,7 @@ describe('orchestrator delegation', () => {
     expect(h.fake.config.get('agents.entries.jarvis.modelPolicy')).toEqual({ allow: ['anthropic/claude-sonnet-5-5', HELPER_MODEL, ADVISOR_MODEL] });
     expect(h.fake.config.get('agents.entries.jarvis.subagents')).toEqual({ model: HELPER_MODEL });
     expect(h.fake.config.get('session.resetByChannel')).toEqual({ whatsapp: { mode: 'daily', atHour: 4 } });
+    expect(h.fake.config.get('commands.ownerAllowFrom')).toEqual(['whatsapp:owner-address']);
     expect(h.fake.config.has('agents.entries.main.subagents')).toBe(false);
   });
 

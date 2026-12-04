@@ -1,5 +1,6 @@
 import type { Orchestrator } from '@openclaw-mind/contracts';
-import type { OrchestratorStep } from '../step.js';
+import { noticeAccount } from '../notify/resolve.js';
+import type { OrchestratorContext, OrchestratorStep } from '../step.js';
 import { applySettings, type Setting, undoSettings, unmet } from './settings.js';
 
 /** The cheaper model the orchestrator's background helpers run on by default: gathering, reading, summarising. */
@@ -20,8 +21,11 @@ const claudeCode = { agentRuntime: { id: 'claude-cli' } };
  * - Active memory may recall the orchestrator's other private conversations.
  * - The conversation on the orchestrator's chat channel starts fresh at 4 am each day. OpenClaw sets resets for all
  *   agents or per channel, not per agent, so this is per channel.
+ * - The user's own chat address on that channel (`owner`, the first entry of its allowFrom) is a command owner, so a
+ *   message from the user carries owner authority. Without one, OpenClaw refuses owner-gated actions such as reading
+ *   the channel's conversations, because it cannot tell the user from anyone else allowed to write.
  */
-export function delegationSettings(o: Orchestrator): Setting[] {
+export function delegationSettings(o: Orchestrator, owner?: string): Setting[] {
   const entry = `agents.entries.${o.id}`;
   return [
     { path: `${entry}.models`, value: { [o.model]: claudeCode, [HELPER_MODEL]: claudeCode, [ADVISOR_MODEL]: claudeCode } },
@@ -29,7 +33,14 @@ export function delegationSettings(o: Orchestrator): Setting[] {
     { path: `${entry}.subagents`, value: { model: HELPER_MODEL } },
     { path: `${entry}.memory`, value: { search: { rememberAcrossConversations: true } } },
     ...(o.channel === 'none' ? [] : [{ path: 'session.resetByChannel', value: { [o.channel]: { mode: 'daily', atHour: 4 } } }]),
+    ...(o.channel === 'none' || owner === undefined ? [] : [{ path: 'commands.ownerAllowFrom', value: [`${o.channel}:${owner}`] }]),
   ];
+}
+
+async function settingsFor(ctx: OrchestratorContext): Promise<Setting[]> {
+  const o = ctx.orchestrator;
+  const owner = o.channel === 'none' ? undefined : await ctx.openclaw.chatOwner(o.channel, noticeAccount(o) ?? 'default');
+  return delegationSettings(o, owner);
 }
 
 export const orchestratorDelegation: OrchestratorStep = {
@@ -37,11 +48,11 @@ export const orchestratorDelegation: OrchestratorStep = {
   needs: ['persona-model'],
   title: 'Orchestrator helpers, advisor and context lifecycle',
   async check(ctx) {
-    const missing = await unmet(ctx.openclaw, delegationSettings(ctx.orchestrator));
+    const missing = await unmet(ctx.openclaw, await settingsFor(ctx));
     return missing.length === 0 ? { kind: 'satisfied' } : { kind: 'needed', reason: `not yet set: ${missing.map((s) => s.path).join(', ')}` };
   },
   async apply(ctx) {
-    await applySettings(ctx.openclaw, delegationSettings(ctx.orchestrator), ctx.restore, RECORD);
+    await applySettings(ctx.openclaw, await settingsFor(ctx), ctx.restore, RECORD);
   },
   async undo(ctx) {
     await undoSettings(ctx.openclaw, ctx.restore, RECORD);

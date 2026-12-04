@@ -1,7 +1,8 @@
 {
-  "comment": "Applied when the persona's MCP servers are copied from Claude Code. OpenClaw does not put MCP tools behind its command approvals, so a tool that runs commands, deletes files or drives the keyboard and mouse would bypass the allowlist the user chose (ADR-0007). Such servers are skipped and such tools hidden. So are tools that act as the user on another service (send, connect, apply), because the persona reads content strangers write and could be steered into them. A user can re-enable a tool with `openclaw mcp tools <server> --clear`.",
+  "comment": "Applied when the persona's MCP servers are copied from Claude Code. OpenClaw does not put MCP tools behind its command approvals, so a tool that runs commands, deletes files or drives the keyboard and mouse would bypass the allowlist the user chose (ADR-0007). Such servers are skipped and such tools hidden. A user can re-enable a tool with `openclaw mcp tools <server> --clear`.",
   "skip": {
-    "computer-use": "Full mouse and keyboard control of the Mac. It would bypass command approvals."
+    "computer-use": "Full mouse and keyboard control of the Mac. It would bypass command approvals.",
+    "linkedin": "Runs its own browser with its own LinkedIn login. The orchestrator reads LinkedIn in the user's own signed-in Chrome through OpenClaw's browser extension instead."
   },
   "excludeTools": {
     "mac-control": [
@@ -18,16 +19,6 @@
       "move_mouse",
       "scroll",
       "set_clipboard"
-    ],
-    "linkedin": [
-      "send_message",
-      "reply_to_conversation",
-      "connect_with_person",
-      "archive_conversation",
-      "submit_easy_apply",
-      "save_job",
-      "dismiss_job",
-      "connect_instagram_tiktok_and_more"
     ]
   }
 }
