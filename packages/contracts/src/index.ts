@@ -3,6 +3,7 @@ export * from './answers.js';
 export * from './config.js';
 export * from './harness.js';
 export * from './jobs.js';
+export * from './machine.js';
 export * from './memory.js';
 export * from './notify.js';
 export * from './office.js';

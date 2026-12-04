@@ -20,6 +20,7 @@
     "@openclaw-mind/agents": "workspace:*",
     "@openclaw-mind/contracts": "workspace:*",
     "@openclaw-mind/harness": "workspace:*",
+    "@openclaw-mind/inventory": "workspace:*",
     "@openclaw-mind/memory": "workspace:*",
     "@openclaw-mind/notify": "workspace:*",
     "@openclaw-mind/policy": "workspace:*",

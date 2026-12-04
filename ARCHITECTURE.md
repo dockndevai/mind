@@ -102,9 +102,9 @@ mind/
 ├── packages/
 │   └── contracts/          shared types and schemas
 ├── extensions/             OpenClaw plugins
-│   ├── mind-core/          the mind_status tool, and the template for new extensions
+│   ├── mind-core/          the mind_status, mind_machine_scan and mind_repo_find tools, and the template for new extensions
 │   └── mind-memory/, mind-agents/, mind-execution/, mind-projects/, mind-observability/
-├── services/               memory, agents, harness, policy, notify
+├── services/               memory, agents, harness, policy, notify, inventory
 ├── skills/                 specialist role definitions (from M3)
 ├── templates/
 │   ├── workspace/          orchestrator workspace files rendered by setup
@@ -123,7 +123,7 @@ An extension is an OpenClaw plugin under `extensions/<name>/`: TypeScript, built
 
 Setup owns the install. The `mind-extensions` step walks a registry in `apps/mind-cli/src/extensions.ts` (`{ name, path, configFor }`) and, for each row, installs the built package, sets its config for this MIND home and enables it. It records what it installed so `mind uninstall` removes only that. `mind doctor` runs the same check, which also loads each extension and fails with the load error and a fix.
 
-Six extensions exist. `mind-core` has `mind_status`. `mind-memory` has the lesson, decision, ledger and routing tools. `mind-agents` has the roster, skill and hiring tools, `mind_skill_review` among them. `mind-execution` has the job tools and `mind_approval_answer`. `mind-projects` has `mind_projects`, `mind_project_add` and `mind_project_board`. `mind-observability` has `mind_cost` and `mind_whos_doing_what`. There is no separate `mind-policy` extension. The office view (`mind office`) reads each OpenClaw agent's session store directly, read-only, once a second. It falls back to the `openclaw` command, about 2 seconds a call, when the store cannot be read, and checks the Gateway every 10 seconds. `mind-execution` spawns the `mind` CLI that setup installs in `<MIND home>/runtime`.
+Six extensions exist. `mind-core` has `mind_status`, `mind_machine_scan` and `mind_repo_find`. `mind-memory` has the lesson, decision, ledger and routing tools. `mind-agents` has the roster, skill and hiring tools, `mind_skill_review` among them. `mind-execution` has the job tools and `mind_approval_answer`. `mind-projects` has `mind_projects`, `mind_project_add` and `mind_project_board`. `mind-observability` has `mind_cost` and `mind_whos_doing_what`. There is no separate `mind-policy` extension. The office view (`mind office`) reads each OpenClaw agent's session store directly, read-only, once a second. It falls back to the `openclaw` command, about 2 seconds a call, when the store cannot be read, and checks the Gateway every 10 seconds. `mind-execution` spawns the `mind` CLI that setup installs in `<MIND home>/runtime`.
 
 ## Where things live on a machine
 
@@ -143,18 +143,28 @@ MIND home is laid out by purpose:
 ├── mind.config.json        setup answers and the list of orchestrators, no secrets
 ├── runtime/                a bundled copy of the `mind` CLI and its templates, which jobs run from
 ├── agents/
-│   ├── <orchestrator-id>/  OpenClaw agent workspace: AGENTS.md, SOUL.md, IDENTITY.md, USER.md, MEMORY.md, memory/
+│   ├── <orchestrator-id>/  OpenClaw agent workspace: AGENTS.md, SOUL.md, IDENTITY.md, USER.md, MEMORY.md, memory/ (machine.md and repos.md from the machine scan)
 │   ├── <resident-id>/      PERSONA.md and workspace/ of a resident (M3)
 │   └── .archive/           residents who moved out, kept whole
 ├── skills/                 the skill library: <name>/SKILL.md and index.json (M3)
 ├── tiers.json              which model each tier runs (M4)
+├── machine.json            optional: where `mind machine scan` looks for repositories
 ├── harness.json            time limit, budget per agent, watcher thresholds (M4), job budgets and sandbox (M5), days before old worktrees are pruned
 ├── projects/
 │   └── <project>/          project.json (the registry entry, M6), policy.json (M5) and worktrees/<job>/<agent>/ (M4)
-└── state/                  ledger, lessons, decisions, routing.jsonl, roster, hire-archive.jsonl, jobs/<id>/, watcher/ (from M2), approvals/, audit.jsonl (M5), notify/ (M6), workers/ and worker-link.json (M7)
+└── state/                  ledger, lessons, decisions, routing.jsonl, roster, hire-archive.jsonl, jobs/<id>/, watcher/ (from M2), approvals/, audit.jsonl (M5), notify/ (M6), workers/ and worker-link.json (M7), machine/repos.json
 ```
 
 The runtime exists because, on macOS, a Gateway started by launchd cannot read a checkout under `~/Documents`, `~/Desktop` or `~/Downloads`. On Linux it still keeps jobs independent of the checkout, and it is the only part of MIND a worker machine needs (see Remote workers). The `mind-runtime` setup step bundles the built CLI with esbuild and writes it and the templates into `runtime/`. It reinstalls them when the build changes. The `mind-extensions` step sets `mind-execution`'s `mindCli` to `runtime/main.js`.
+
+## Machine inventory
+
+An orchestrator that does not know the user's Mac guesses where a project lives and clones it a second time. `mind machine scan` (`services/inventory`, `@openclaw-mind/inventory`) tells it. It writes `machine.md` and `repos.md` into each orchestrator workspace's `memory/` folder, dated at the top and overwritten each scan, and `state/machine/repos.json` for tools. A workspace folder that does not exist yet is skipped.
+
+- **machine.md.** Model, chip, macOS, cores, memory, uptime and load, memory pressure, disk use per volume, the largest folders in the home directory (`Library` left out, a time budget on `du`), apps, Homebrew formulae and casks, versions of the usual runtimes and CLIs, and the ten busiest processes by CPU and by memory. Every probe runs without a shell, with a short timeout, and falls back to `unavailable`. A permission error never fails the scan. Processes are listed by executable name only, so no argument or environment variable can reach the files, and file contents are never read.
+- **repos.md and repos.json.** Every git repository under the roots (the home directory by default, 4 levels deep, `roots` and `maxDepth` in `<MIND home>/machine.json` or `--root` on the command), newest commit first: path, origin URL with credentials, query and fragment removed, branch, upstream, ahead and behind, dirty count, last commit, and the MIND project that registered it. Linked worktrees (a `.git` file), submodules and nested repositories are marked. `Library`, `node_modules`, caches, build output and MIND's own job worktrees are skipped.
+- **Tools.** `mind_machine_scan` refreshes now and returns the paths and counts. `mind_repo_find` matches a project name loosely against folder names, origin repository names and path parts, and returns the best checkouts with branch, dirty state and last commit. The orchestrator calls it before it clones or creates anything.
+- **Keeping it fresh.** `rescanIfStale` rescans when the last scan is older than 24 hours. The watcher calls it after each sweep without waiting for it.
 
 ## Installation
 
