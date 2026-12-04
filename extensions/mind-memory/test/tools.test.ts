@@ -1,10 +1,10 @@
-import { readFile } from 'node:fs/promises';
+import { appendFile, readFile } from 'node:fs/promises';
 import { mkdtemp, realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openMemory } from '@openclaw-mind/memory';
 import { describe, expect, it } from 'vitest';
-import { decide, decisions, learn, ledger, lessons } from '../src/tools.js';
+import { decide, decisions, learn, ledger, lessons, routeAdvice, routeRecord } from '../src/tools.js';
 
 const tempHome = async (): Promise<string> => join(await realpath(await mkdtemp(join(tmpdir(), 'mind-memory-ext-'))), 'mind-home');
 
@@ -118,5 +118,61 @@ describe('ledger', () => {
 
   it('says so when nothing matches', async () => {
     expect((await ledger(await seed(), { role: 'ghost' })).message).toBe('The ledger has no matching entries.');
+  });
+});
+
+describe('routing', () => {
+  const done = { kind: 'research', task: 'find the pricing page', lane: 'helper', model: 'haiku', outcome: 'worked', corrected: false };
+
+  it('records a task under the calling orchestrator into state/routing.jsonl', async () => {
+    const home = await tempHome();
+    const r = await routeRecord(home, { ...done, task: ' find the\n pricing page ', costUsd: 0.004, note: 'ask for the URL first' }, 'banner');
+    expect(r.message).toBe('Recorded worked for research: helper on haiku.');
+    const [line] = (await readFile(join(home, 'state', 'routing.jsonl'), 'utf8')).trim().split('\n');
+    expect(JSON.parse(line ?? '')).toMatchObject({ orchestrator: 'banner', kind: 'research', task: 'find the pricing page', lane: 'helper', model: 'haiku', outcome: 'worked', corrected: false, costUsd: 0.004, note: 'ask for the URL first' });
+  });
+
+  it('files a call with no agent id under unknown', async () => {
+    const home = await tempHome();
+    await routeRecord(home, done, undefined);
+    expect((await openMemory(home).routing.read()).records[0]?.orchestrator).toBe('unknown');
+  });
+
+  it('rejects an invalid kind, lane or unknown field and names the field', async () => {
+    const home = await tempHome();
+    await expect(routeRecord(home, { ...done, kind: 'Linked In' }, 'banner')).rejects.toThrow(/Invalid input: kind/);
+    await expect(routeRecord(home, { ...done, lane: 'intern' }, 'banner')).rejects.toThrow(/lane/);
+    await expect(routeRecord(home, { ...done, extra: 1 }, 'banner')).rejects.toThrow(/Invalid input/);
+    await expect(routeRecord(home, { kind: 'research' }, 'banner')).rejects.toThrow(/task/);
+    expect((await openMemory(home).routing.read()).records).toEqual([]);
+  });
+
+  it('lists the known kinds when no kind is given', async () => {
+    const home = await tempHome();
+    expect((await routeAdvice(home, {}, 'banner')).message).toMatch(/^No task kinds recorded yet/);
+    await routeRecord(home, done, 'banner');
+    await routeRecord(home, done, 'banner');
+    await routeRecord(home, { ...done, kind: 'job-search' }, 'banner');
+    await routeRecord(home, { ...done, kind: 'other-kind' }, 'someone-else');
+    const r = await routeAdvice(home, {}, 'banner');
+    expect('kinds' in r && r.kinds.map((k) => [k.kind, k.count])).toEqual([['research', 2], ['job-search', 1]]);
+  });
+
+  it('advises per kind, learning only from the calling orchestrator', async () => {
+    const home = await tempHome();
+    await routeRecord(home, done, 'banner');
+    await routeRecord(home, done, 'banner');
+    await routeRecord(home, { ...done, lane: 'job', model: 'opus', outcome: 'failed' }, 'someone-else');
+    const r = await routeAdvice(home, { kind: 'research' }, 'banner');
+    expect(r.message).toContain('Use helper on haiku.');
+    expect('lanes' in r && r.lanes).toHaveLength(1);
+    expect((await routeAdvice(home, { kind: 'repo-change' }, 'banner')).message).toBe('No record yet, the default rule applies.');
+  });
+
+  it('reports malformed lines it skipped', async () => {
+    const home = await tempHome();
+    await routeRecord(home, done, 'banner');
+    await appendFile(join(home, 'state', 'routing.jsonl'), 'garbage\n');
+    expect((await routeAdvice(home, { kind: 'research' }, 'banner')).message).toContain('1 malformed line skipped.');
   });
 });

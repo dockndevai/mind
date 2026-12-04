@@ -123,7 +123,7 @@ An extension is an OpenClaw plugin under `extensions/<name>/`: TypeScript, built
 
 Setup owns the install. The `mind-extensions` step walks a registry in `apps/mind-cli/src/extensions.ts` (`{ name, path, configFor }`) and, for each row, installs the built package, sets its config for this MIND home and enables it. It records what it installed so `mind uninstall` removes only that. `mind doctor` runs the same check, which also loads each extension and fails with the load error and a fix.
 
-Six extensions exist. `mind-core` has `mind_status`. `mind-memory` has the lesson, decision and ledger tools. `mind-agents` has the roster, skill and hiring tools, `mind_skill_review` among them. `mind-execution` has the job tools and `mind_approval_answer`. `mind-projects` has `mind_projects`, `mind_project_add` and `mind_project_board`. `mind-observability` has `mind_cost` and `mind_whos_doing_what`. There is no separate `mind-policy` extension. The office view (`mind office`) reads each OpenClaw agent's session store directly, read-only, once a second. It falls back to the `openclaw` command, about 2 seconds a call, when the store cannot be read, and checks the Gateway every 10 seconds. `mind-execution` spawns the `mind` CLI that setup installs in `<MIND home>/runtime`.
+Six extensions exist. `mind-core` has `mind_status`. `mind-memory` has the lesson, decision, ledger and routing tools. `mind-agents` has the roster, skill and hiring tools, `mind_skill_review` among them. `mind-execution` has the job tools and `mind_approval_answer`. `mind-projects` has `mind_projects`, `mind_project_add` and `mind_project_board`. `mind-observability` has `mind_cost` and `mind_whos_doing_what`. There is no separate `mind-policy` extension. The office view (`mind office`) reads each OpenClaw agent's session store directly, read-only, once a second. It falls back to the `openclaw` command, about 2 seconds a call, when the store cannot be read, and checks the Gateway every 10 seconds. `mind-execution` spawns the `mind` CLI that setup installs in `<MIND home>/runtime`.
 
 ## Where things live on a machine
 
@@ -151,7 +151,7 @@ MIND home is laid out by purpose:
 ├── harness.json            time limit, budget per agent, watcher thresholds (M4), job budgets and sandbox (M5)
 ├── projects/
 │   └── <project>/          project.json (the registry entry, M6), policy.json (M5) and worktrees/<job>/<agent>/ (M4)
-└── state/                  ledger, lessons, decisions, roster, hire-archive.jsonl, jobs/<id>/, watcher/ (from M2), approvals/, audit.jsonl (M5), notify/ (M6), workers/ and worker-link.json (M7)
+└── state/                  ledger, lessons, decisions, routing.jsonl, roster, hire-archive.jsonl, jobs/<id>/, watcher/ (from M2), approvals/, audit.jsonl (M5), notify/ (M6), workers/ and worker-link.json (M7)
 ```
 
 The runtime exists because, on macOS, a Gateway started by launchd cannot read a checkout under `~/Documents`, `~/Desktop` or `~/Downloads`. On Linux it still keeps jobs independent of the checkout, and it is the only part of MIND a worker machine needs (see Remote workers). The `mind-runtime` setup step bundles the built CLI with esbuild and writes it and the templates into `runtime/`. It reinstalls them when the build changes. The `mind-extensions` step sets `mind-execution`'s `mindCli` to `runtime/main.js`.
@@ -609,6 +609,7 @@ The user's reply goes to the orchestrator, which is the agent in the same chat. 
 | Decisions | What was decided and why | Append-only JSONL (`state/decisions.jsonl`) | The persona, planners |
 | Job timeline | Every event in one job | `notes.md` in the job directory | The user, the watcher |
 | Ledger | How each agent and skill did on each job | Append-only JSONL (`state/ledger.jsonl`) | Every agent at start, the planner when hiring, the watcher |
+| Routing record | Which lane and model worked for which kind of task | Append-only JSONL (`state/routing.jsonl`) | The orchestrator, before it picks a lane |
 | Lessons | Corrections the user gave | JSON array, newest first, capped at 50 (`state/lessons.json`) | Every agent (the five newest) |
 
 Knowledge travels at three speeds. Inside a job, helper output and messages reach teammates at once. Across jobs, the ledger gives each new agent the last five relevant outcomes for its role and skills, and gives the planner the record of past hires. Permanently, a correction from the user becomes a lesson that every later agent receives.
@@ -617,11 +618,12 @@ State is plain files and append-only logs until a query needs more. A database i
 
 M0 uses OpenClaw's built-in workspace memory. M2 adds the decision log, the ledger and the lessons file.
 
-The stores live in `services/memory` (`@openclaw-mind/memory`), which has no OpenClaw dependency: pure query and render functions plus thin file adapters, and every file is parsed against a schema in `packages/contracts` on read and write. The `mind` CLI exposes them as `learn`, `lessons`, `decide`, `decisions` and `ledger`. The OpenClaw extension that calls the same package follows M1's plugin framework.
+The stores live in `services/memory` (`@openclaw-mind/memory`), which has no OpenClaw dependency: pure query and render functions plus thin file adapters, and every file is parsed against a schema in `packages/contracts` on read and write. The `mind` CLI exposes them as `learn`, `lessons`, `decide`, `decisions`, `ledger` and `routes`. The OpenClaw extension that calls the same package follows M1's plugin framework.
 
 - The ledger and decision log are appended with one `O_APPEND` write per line, safe for concurrent writers. A line that fails its schema is skipped and reported, never fatal.
 - `lessons.json` is replaced atomically (temp file and rename). It has a single writer for now, so two simultaneous `learn` calls can lose one lesson. A repeated lesson, compared ignoring case and whitespace, moves to the front instead of duplicating.
 - A failure is any outcome other than `completed`. The watcher's `failingRoles` and `failingSkills` look at each role's or skill's newest 20 entries and flag a failure rate of 60% or more once there are at least three entries. Skills are judged over `skillsUsed`.
+- **Routing record.** For each non-trivial request the orchestrator chooses a lane: answer itself (`self`), a background helper on a cheaper model (`helper`), an advisor on a stronger one for a plan or decision (`advisor`), or a MIND job (`job`). `mind_route_record` appends one line to `state/routing.jsonl` when the task ends, or when a job's end notice arrives: the orchestrator's agent id (taken from the tool context, not the model), a `kind` slug, the lane, the model, `worked`, `partial` or `failed`, whether the user had to correct it, and optionally the cost, the job id and a note on what to do differently. `mind_route_advice` reads it before the choice. `routeAdvice` takes the newest 20 records of a kind from the calling orchestrator and groups them by lane and model: count, worked share, corrections, average cost where known, newest note. It recommends the group with the best worked share among those with at least two records and at least one success, ties going to fewer corrections, then lower cost. Otherwise it says there is no record yet and the default rule applies. Without a kind it lists the known kinds with counts, so the orchestrator reuses a slug. `mind routes [--kind k] [--json]` shows the same across all orchestrators unless `--orchestrator` narrows it.
 - A decision is never edited. Superseding one appends a replacement that names it, and `list` shows only decisions nothing supersedes. Semantic search is added only when exact and full-text lookup stop being enough.
 
 ## Cloud portability

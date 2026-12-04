@@ -8,7 +8,7 @@ An extension is publishable when a person who has never run `mind setup` can ins
 
 | Extension | Published | Reason |
 |---|---|---|
-| `mind-memory` | yes | Lessons and decisions are self-contained files under `<mindHome>/state`, created on first write. The package bundles `services/memory` and `contracts`, so it needs nothing else. `mind_ledger` reads a file that only MIND's job harness writes, so outside MIND it returns an empty ledger. |
+| `mind-memory` | yes | Lessons, decisions and the routing record are self-contained files under `<mindHome>/state`, created on first write. The package bundles `services/memory` and `contracts`, so it needs nothing else. `mind_ledger` reads a file that only MIND's job harness writes, so outside MIND it returns an empty ledger. |
 | `mind-core` | no | `mind_status` reads `mind.config.json`, which `mind setup` writes. Without it the tool only reports an error. It stays the in-repo template ([extensions.md](extensions.md)). |
 | `mind-agents` | no | Residents, skill proposals and hiring previews work on MIND's roster, skill library and harness. Nothing exists without `mind residents seed` and the harness. |
 | `mind-execution` | no | Starts jobs by spawning the `mind` CLI that setup installs in `<MIND home>/runtime`, and answers approvals through MIND's policy service. |
