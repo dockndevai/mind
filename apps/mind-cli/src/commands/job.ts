@@ -1,5 +1,5 @@
-import { JOB_TYPES, RUNNERS, isActive, jobCost, type Job, type JobType, type RunnerId } from '@openclaw-mind/contracts';
-import { defaultRunners, exitCodeFor, openHarness, phaseSince, type Harness } from '@openclaw-mind/harness';
+import { JOB_TYPES, RUNNERS, estimateSentence, isActive, jobCost, type Job, type JobType, type RunnerId } from '@openclaw-mind/contracts';
+import { defaultRunners, estimateNew, exitCodeFor, latestProgress, openHarness, phaseSince, type Harness } from '@openclaw-mind/harness';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { rolesDir } from '../paths.js';
@@ -36,6 +36,7 @@ const USAGE = `Usage:
   mind job advance <id>        run the job's current phase once
   mind job run <id>            advance until the job ends, parks or waits in the queue
   mind job status [id]
+  mind job estimate (--repo <path> | --project <p>) [--type feature|review|cleanup]   what a job like this has taken, from finished jobs
   mind job answer <id> "<text>"
   mind job brief <id> (--text "..." | --file <path>)   add an update to the job's brief; refused once the job has ended
   mind job cancel <id>
@@ -155,6 +156,7 @@ export async function runJob(opts: JobOptions, print: Print, makeHarness: (home:
     case 'status': {
       if (id !== undefined) {
         printDetail(await h.jobs.read(id), opts.home, print);
+        for (const l of await latestProgress(opts.home, id)) print(`  ${l.agent} says${l.status === 'blocked' ? ' (blocked)' : ''}: ${l.text}`);
         return 0;
       }
       const { jobs, unreadable } = await h.jobs.list();
@@ -166,6 +168,16 @@ export async function runJob(opts: JobOptions, print: Print, makeHarness: (home:
         if (j.park !== undefined) print(`    needs you: ${j.park.reason}`);
       }
       if (unreadable.length > 0) print(`(could not read job.json in: ${unreadable.join(', ')})`);
+      return 0;
+    }
+    case 'estimate': {
+      if (opts.repo === undefined && opts.project === undefined) {
+        print(USAGE);
+        return 2;
+      }
+      const type = oneOf<JobType>(opts.type, JOB_TYPES, '--type');
+      const estimate = await estimateNew(opts.home, (await h.jobs.list()).jobs, { type, repo: opts.repo, project: opts.project });
+      print(estimateSentence(estimate));
       return 0;
     }
     case 'answer': {

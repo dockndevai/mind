@@ -122,6 +122,38 @@ describe('the dispatcher', () => {
   });
 });
 
+describe('progress notices', () => {
+  const checkpoint = (at: string): UserEvent => ({ type: 'checkpoint', milestone: 'The build is done.', from: 'build', to: 'review', elapsedMinutes: 5, costUsd: 0, ...about('j1', at) });
+
+  it('sends every checkpoint of a job, however close together, and each only once', async () => {
+    const c = clock();
+    const notifier = createFakeNotifier();
+    const d = createDispatcher({ home: await home(), notifier, now: c.now });
+    expect((await d.notify(checkpoint('2026-12-02T09:00:00.000Z'))).delivery).toBe('sent');
+    c.advance(60_000);
+    expect((await d.notify(checkpoint('2026-12-02T09:01:00.000Z'))).delivery).toBe('sent');
+    expect((await d.notify(checkpoint('2026-12-02T09:01:00.000Z'))).delivery).toBe('duplicate');
+    expect(notifier.sent).toHaveLength(2);
+  });
+
+  it('sends digests through the job that names the orchestrator, and does not hold the next one back', async () => {
+    const notifier = { calls: [] as unknown[], id: 'spy', send: async (_t: string, about?: unknown) => void notifier.calls.push(about) };
+    const d = createDispatcher({ home: await home(), notifier });
+    const digest = (at: string): UserEvent => ({ type: 'digest', job: 'j1', jobs: [{ job: 'j1', title: 'T', phase: 'build', elapsedMinutes: 1, costUsd: 0, waitingOn: 'builder', needsUser: false }], at });
+    expect((await d.notify(digest('2026-12-02T09:30:00.000Z'))).delivery).toBe('sent');
+    expect((await d.notify(digest('2026-12-02T09:35:00.000Z'))).delivery).toBe('sent');
+    expect(notifier.calls).toEqual([{ job: 'j1', kind: 'digest' }, { job: 'j1', kind: 'digest' }]);
+  });
+
+  it('holds back a second blocked notice about the same job inside ten minutes, so a chatty agent cannot flood the user', async () => {
+    const c = clock();
+    const d = createDispatcher({ home: await home(), notifier: createFakeNotifier(), now: c.now });
+    const blocked = (at: string): UserEvent => ({ type: 'blocked', agent: 'builder', text: 'stuck', ...about('j1', at) });
+    expect((await d.notify(blocked('2026-12-02T09:00:00.000Z'))).delivery).toBe('sent');
+    expect((await d.notify(blocked('2026-12-02T09:02:00.000Z'))).delivery).toBe('rate_limited');
+  });
+});
+
 describe('the fake notifier', () => {
   it('records to a file as well when given one', async () => {
     const dir = await home();

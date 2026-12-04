@@ -18,7 +18,7 @@ const git = (cwd: string, ...args: string[]): string => execFileSync('git', ['-c
  * Everything a user's phone would see. The harness announces events as they happen, through the same dispatcher the
  * watcher uses, and the notifier is a fake that keeps what it was given. Time is a clock the test moves.
  */
-async function world() {
+async function world(progress: 'quiet' | 'checkpoints' = 'quiet') {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'mind-voice-')));
   const repo = join(root, 'repo');
   await mkdir(repo);
@@ -27,6 +27,8 @@ async function world() {
   git(repo, 'add', '.');
   git(repo, 'commit', '-q', '-m', 'init');
   const home = join(root, 'home');
+  await mkdir(home, { recursive: true });
+  await writeFile(join(home, 'harness.json'), JSON.stringify({ notify: { progress } }));
   let t = Date.UTC(2026, 11, 2, 9, 0);
   const now = (): Date => new Date(t);
   const notifier = createFakeNotifier();
@@ -166,7 +168,7 @@ describe('what the user is told, exactly once', () => {
     expect(w.notifier.sent).toHaveLength(1);
   });
 
-  it('nothing for phase changes, a retried plan or a warning: a job that moves along says nothing until it ends', async () => {
+  it('in quiet mode, nothing for phase changes, a retried plan or a warning: a job that moves along says nothing until it ends', async () => {
     const w = await world();
     const job = await w.newJob('Quiet');
     await w.stub(job.id, { planReviewVerdicts: ['fail', 'pass'] });
@@ -177,6 +179,35 @@ describe('what the user is told, exactly once', () => {
     expect(w.notifier.sent).toEqual([]);
     await w.harness.run(job.id);
     expect(w.notifier.sent).toHaveLength(1);
+  });
+});
+
+describe('keeping the user posted while a job runs', () => {
+  it('sends a short message at each milestone and a check-in every thirty minutes, each once', async () => {
+    const w = await world('checkpoints');
+    const job = await w.newJob('Build it');
+    await w.harness.advance(job.id);
+    w.advance(5);
+    await w.harness.advance(job.id);
+    expect(w.notifier.sent).toEqual([`Job ${job.id} (Build it): The plan passed review. It is now in build, 5 min in.`]);
+    await w.watch();
+    expect(w.notifier.sent).toHaveLength(1);
+    w.advance(30);
+    await w.watch();
+    await w.watch();
+    expect(w.notifier.sent.slice(1)).toEqual([`MIND check-in: 1 job in flight.\n- ${job.id} (Build it): build, 35 min in, waiting on the harness.\nNothing needs you right now.`]);
+    await w.harness.run(job.id);
+    expect(kinds(w).slice(2)).toEqual([`Job ${job.id} (Build it): The build is done. It is now in review, 35 min in.`, expect.stringMatching(new RegExp(`^Job ${job.id} \\(Build it\\) is done\\. The reviewer passed it\\. Its 1 commit is on branch main in .*, not pushed\\.$`))]);
+  });
+
+  it('says nothing between the start and the end in quiet mode', async () => {
+    const w = await world('quiet');
+    const job = await w.newJob('Quiet one');
+    await w.harness.advance(job.id);
+    w.advance(40);
+    await w.harness.advance(job.id);
+    await w.watch();
+    expect(w.notifier.sent).toEqual([]);
   });
 });
 

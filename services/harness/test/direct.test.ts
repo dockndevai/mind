@@ -95,7 +95,7 @@ describe('direct mode: before the build', () => {
     expect(parked.park).toMatchObject({ kind: 'dirty_checkout', from: 'build' });
     expect(parked.park?.reason).toBe(`${fx.repo} has uncommitted changes in 2 files`);
     expect(parked.agents.some((a) => a.phase === 'build')).toBe(false);
-    expect(events).toEqual([expect.objectContaining({ type: 'parked', kind: 'dirty_checkout' })]);
+    expect(events.filter((e) => e.type !== 'checkpoint')).toEqual([expect.objectContaining({ type: 'parked', kind: 'dirty_checkout' })]);
     // Anything but go checks again, and the changes are still there.
     await h.answer(job.id, 'not yet');
     expect((await h.run(job.id)).park?.kind).toBe('dirty_checkout');

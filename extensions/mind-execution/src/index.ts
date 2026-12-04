@@ -4,7 +4,7 @@ import { defineToolPlugin } from 'openclaw/plugin-sdk/tool-plugin';
 import { jsonResult } from 'openclaw/plugin-sdk/tool-results';
 import { Type } from 'typebox';
 import { detachedRunner } from './runner.js';
-import { approvalAnswer, jobAnswer, jobBrief, jobCancel, jobNew, jobStatus, type Execution } from './tools.js';
+import { approvalAnswer, jobAnswer, jobBrief, jobCancel, jobEstimate, jobNew, jobStatus, type Execution } from './tools.js';
 
 const open = (config: { mindHome: string; mindCli: string }): Execution => ({
   home: config.mindHome,
@@ -30,7 +30,7 @@ const newJobParameters = Type.Object({
 });
 
 const NEW_JOB_DESCRIPTION =
-  "Start a MIND job: agents plan, build, test and review a change in a local git repository, in the background. Use it when the user asks you to build or fix something in a repo. The repo must be the absolute path of an existing local git repository, or give project for a project that runs on a remote worker. Returns the job id at once, and the job is recorded as yours, so MIND tells you when it needs the user, stalls or ends. With planFirst the job holds after planning for the user's approval. The title is one sentence, and the agents have nothing else to go on unless you give a brief: always write one from the conversation, covering the goal, the constraints, what the user said, any links, decisions already made, related jobs, and what done looks like. By default the agents work in the repository's own checkout, on the branch it has checked out, and commit there: the job waits for the user if the checkout has uncommitted changes or cannot pull, jobs on one checkout run one at a time, and when the work passes the user is asked whether to push. A project set to worktree mode gives each agent its own worktree instead, and there a job whose plan touches the same files as a job already building waits for the user.";
+  "Start a MIND job: agents plan, build, test and review a change in a local git repository, in the background. Use it when the user asks you to build or fix something in a repo. The repo must be the absolute path of an existing local git repository, or give project for a project that runs on a remote worker. Returns the job id at once, with an estimate of the time, cost and tokens from similar finished jobs (or a labelled default when there is no history): tell the user it straight away. The job is recorded as yours, so MIND tells you when it needs the user, stalls, is blocked, ends, and as it moves through its phases. With planFirst the job holds after planning for the user's approval. The title is one sentence, and the agents have nothing else to go on unless you give a brief: always write one from the conversation, covering the goal, the constraints, what the user said, any links, decisions already made, related jobs, and what done looks like. By default the agents work in the repository's own checkout, on the branch it has checked out, and commit there: the job waits for the user if the checkout has uncommitted changes or cannot pull, jobs on one checkout run one at a time, and when the work passes the user is asked whether to push. A project set to worktree mode gives each agent its own worktree instead, and there a job whose plan touches the same files as a job already building waits for the user.";
 
 const jobIdParam = (description: string) => Type.String({ minLength: 1, maxLength: 128, description });
 
@@ -42,7 +42,7 @@ const jobIdParam = (description: string) => Type.String({ minLength: 1, maxLengt
 export default defineToolPlugin({
   id: 'mind-execution',
   name: 'MIND execution',
-  description: 'Lets an orchestrator start, follow, brief, answer and cancel MIND jobs, and answer the approval requests policy files for the user.',
+  description: 'Lets an orchestrator estimate, start, follow, brief, answer and cancel MIND jobs, and answer the approval requests policy files for the user.',
   configSchema: Type.Object({
     mindHome: Type.String({ minLength: 1, description: 'Absolute path of the MIND home directory.' }),
     mindCli: Type.String({ minLength: 1, description: 'Absolute path of the mind CLI that runs jobs in the background: the self-contained copy setup installs in MIND home (<mindHome>/runtime/main.js).' }),
@@ -64,9 +64,22 @@ export default defineToolPlugin({
       }),
     }),
     tool({
+      name: 'mind_job_estimate',
+      label: 'Estimate a job',
+      description:
+        'Estimate how long a job will take and what it will cost, before starting it: the median and 80th-percentile working time, the median cost and tokens, and how many finished jobs of that type it rests on (the project\'s own when there are enough). With no history it gives a labelled default. Use it when the user asks what a piece of work will take or cost; mind_job_new returns the same estimate when it starts a job.',
+      parameters: Type.Object({
+        type: Type.Optional(Type.Union(JOB_TYPES.map((t) => Type.Literal(t)), { description: 'feature (default), review or cleanup.' })),
+        repo: Type.Optional(Type.String({ minLength: 1, maxLength: 1024, description: 'Absolute path of the local git repository the job would work on.' })),
+        project: Type.Optional(Type.String({ minLength: 1, maxLength: 64, description: 'Name of a registered project. Give repo or project.' })),
+      }),
+      workspaceAccess: false,
+      execute: (params, config) => jobEstimate(open(config), params),
+    }),
+    tool({
       name: 'mind_job_status',
       label: 'Job status',
-      description: 'Report on one job by id, or on the newest jobs when no id is given. Says which jobs are waiting for the user and why. Use it when the user asks how a job is going.',
+      description: 'Report on one job by id, or on the newest jobs when no id is given. Says which jobs are waiting for the user and why, and for one job the newest progress line each agent posted. Use it when the user asks how a job is going.',
       parameters: Type.Object({ id: Type.Optional(jobIdParam('The job id. Omit to list jobs.')) }),
       workspaceAccess: false,
       execute: (params, config) => jobStatus(open(config), params),

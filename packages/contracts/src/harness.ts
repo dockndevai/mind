@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { jobId } from './agents.js';
 import { WORK_MODES } from './jobs.js';
+import { PROGRESS_MODES } from './progress.js';
 
 /** Config and bookkeeping files of the harness. All live under `<MIND home>` (ADR-0010, ADR-0016). */
 const nonEmpty = z.string().min(1);
@@ -20,6 +21,17 @@ export const watcherConfigSchema = z.object({
   intervalSeconds: z.number().positive().default(60),
 });
 export type WatcherConfig = z.infer<typeof watcherConfigSchema>;
+
+/**
+ * How much the user hears while jobs run (ARCHITECTURE: Talking to the user). `progress` is `checkpoints` (the default:
+ * a short notice at each phase change, and a digest of everything running) or `quiet` (only what needs the user,
+ * stalls, blocked agents and the end). `digestMinutes` is the longest between two digests.
+ */
+export const notifyConfigSchema = z.object({
+  progress: z.enum(PROGRESS_MODES).default('checkpoints'),
+  digestMinutes: z.number().positive().default(30),
+});
+export type NotifyConfig = z.infer<typeof notifyConfigSchema>;
 
 /**
  * What a job may spend before it parks for the user. Each is a ceiling for the whole job, not a single run. A user who
@@ -60,6 +72,7 @@ export const harnessConfigSchema = z.object({
   watcher: watcherConfigSchema.default(watcherConfigSchema.parse({})),
   budgets: budgetsConfigSchema.default(budgetsConfigSchema.parse({})),
   sandbox: sandboxConfigSchema.default(sandboxConfigSchema.parse({})),
+  notify: notifyConfigSchema.default(notifyConfigSchema.parse({})),
 });
 export type HarnessConfig = z.infer<typeof harnessConfigSchema>;
 

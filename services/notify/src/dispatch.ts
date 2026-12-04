@@ -8,6 +8,8 @@ import type { Notifier } from './notifier.js';
 
 /** At most one message per job per kind in this long. */
 export const RATE_WINDOW_MS = 10 * 60_000;
+/** Kinds the window does not hold back: a checkpoint is one of a series that should all arrive, and a digest keeps its own clock. Each is still sent once. */
+const UNLIMITED: readonly string[] = ['checkpoint', 'digest'];
 
 const sentSchema = z.object({ ts: z.iso.datetime({ offset: true }), key: z.string().min(1), job: z.string().min(1), kind: z.string().min(1), text: z.string() });
 export type SentRecord = z.infer<typeof sentSchema>;
@@ -25,8 +27,8 @@ export const sentLog = (home: string): string => join(stateDir(home), 'notify', 
 /**
  * Turns events into messages and hands them to the notifier, once. `state/notify/sent.jsonl` remembers what was
  * sent, so the job runner, the watcher and a restart all agree: an event with a key already sent is skipped, and
- * so is a second message of the same kind about the same job within ten minutes. A failed send leaves no record.
- * One lock covers check, send and record, so two processes cannot both send the same event.
+ * so is a second message of the same kind about the same job within ten minutes (checkpoints and digests excepted).
+ * A failed send leaves no record. One lock covers check, send and record, so two processes cannot both send the same event.
  */
 export function createDispatcher(opts: { home: string; notifier: Notifier; now?: () => Date }) {
   const now = opts.now ?? (() => new Date());
@@ -41,7 +43,7 @@ export function createDispatcher(opts: { home: string; notifier: Notifier; now?:
         const { items } = await readJsonl(file, sentSchema);
         if (items.some((r) => r.key === key)) return { delivery: 'duplicate', text };
         const since = now().getTime() - RATE_WINDOW_MS;
-        if (items.some((r) => r.job === job && r.kind === event.type && Date.parse(r.ts) > since)) return { delivery: 'rate_limited', text };
+        if (!UNLIMITED.includes(event.type) && items.some((r) => r.job === job && r.kind === event.type && Date.parse(r.ts) > since)) return { delivery: 'rate_limited', text };
         try {
           await opts.notifier.send(text, { ...('job' in event && event.job !== undefined ? { job: event.job } : {}), kind: event.type });
         } catch (e) {

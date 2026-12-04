@@ -21,6 +21,8 @@ export function renderTeamProtocol(manifest: TeamManifest, agentId?: string): st
     '- Message a teammate: send a TeamChat to their id.',
     `- Tell everyone: post to ${a2a}/discussion.jsonl.`,
     '- Ask the user: send a NeedHuman message to harness and wait for a HumanAnswer. Do not ask the user yourself.',
+    `- Report progress: append one Progress line to ${a2a}/inbox/harness.jsonl, as {"id":"<12 hex characters>","type":"Progress","from":"${me}","to":"harness","jobId":"${manifest.jobId}","ts":"<ISO time>","payload":{"status":"working","text":"<one short line>"}}. The user is kept posted from these lines, so post one at each real milestone (a piece of the work done, tests passing, a decision made) and no more often than every few minutes. Never post for a routine step.`,
+    '- When you are stuck and cannot go on without help, post a Progress line with "status":"blocked" and what you need. It reaches the user at once, so use it only for a real blocker, and send NeedHuman too if only the user can answer.',
     '- A Teardown message means stop and hand over what you have.',
   ].join('\n');
 }

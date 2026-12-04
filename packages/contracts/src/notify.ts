@@ -1,4 +1,5 @@
 import type { AgentPhase, ParkKind } from './jobs.js';
+import type { JobEstimate } from './progress.js';
 
 /**
  * How the user hears about it. ARCHITECTURE: Talking to the user.
@@ -34,15 +35,30 @@ export interface CheckoutWork {
   pushedTo?: string;
 }
 
+/** One job in a digest: where it is, what it has cost, and what it waits on. */
+export interface DigestEntry {
+  job: string;
+  title: string;
+  phase: string;
+  elapsedMinutes: number;
+  costUsd: number;
+  /** Whom or what the job waits on, as words: "you: the plan needs approval", "builder", "a free slot". */
+  waitingOn: string;
+  /** Whether it waits on the user. */
+  needsUser: boolean;
+  /** The newest line an agent posted, if any. */
+  progress?: string;
+}
+
 /**
- * Everything the user is told about. Phase changes and warnings are not here on purpose: the user hears when they
- * are needed, when something is wrong, and when a job ends.
+ * Everything the user is told about: when they are needed, when something is wrong, when a job ends, and, unless
+ * `notify.progress` is `quiet`, the milestones in between (`checkpoint`) and a periodic `digest`.
  */
 export type UserEvent =
   /** An agent asked a question only the user can answer. */
   | ({ type: 'question'; asker: string; question: string } & AboutJob)
   /** A plan-first job passed plan review and is held for the user's approval. */
-  | ({ type: 'plan_hold' } & AboutJob)
+  | ({ type: 'plan_hold'; estimate?: JobEstimate } & AboutJob)
   /** Any other reason a job parks for the user. */
   | ({ type: 'parked'; kind: ParkKind; from: AgentPhase; reason: string; missing: string[] } & AboutJob)
   /** Policy asked the user whether an agent may do something. */
@@ -53,6 +69,12 @@ export type UserEvent =
   | ({ type: 'dead_agent'; agent: string } & AboutJob)
   | ({ type: 'done'; outcome: string; branch: string; costUsd: number; checkout?: CheckoutWork } & AboutJob)
   | ({ type: 'cancelled'; checkout?: CheckoutWork } & AboutJob)
+  /** A job moved from one phase to the next. `milestone` says what finished. Informational: nothing to answer. */
+  | ({ type: 'checkpoint'; milestone: string; from: string; to: string; elapsedMinutes: number; costUsd: number } & AboutJob)
+  /** An agent posted a progress line saying it is blocked. */
+  | ({ type: 'blocked'; agent: string; text: string } & AboutJob)
+  /** Everything in flight. `job` is the job whose orchestrator speaks it, the first listed. Informational. */
+  | ({ type: 'digest'; job: string; jobs: DigestEntry[] } & About)
   /** `mind notify test`: proves a message reaches the user. Nothing is waiting on it. */
   | ({ type: 'test' } & About);
 

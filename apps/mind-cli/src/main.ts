@@ -55,7 +55,7 @@ const USAGE = `Usage:
   mind skills [--home <dir>]
   mind skill propose|review|approve|accept|equip ...   (mind skill for details)
   mind hire --plan <plan.md> [--job <id>] [--home <dir>]   dry run
-  mind job new|advance|run|status|answer|brief|cancel|prune ...   (mind job for details)
+  mind job new|advance|run|status|estimate|answer|brief|cancel|prune ...   (mind job for details)
   mind policy check "<command>" [--role r] [--project p] [--cwd dir] [--worktree dir] [--branch b] [--home <dir>]
   mind policy show [--project p] [--home <dir>]
   mind approvals [--home <dir>]   requests waiting for an answer

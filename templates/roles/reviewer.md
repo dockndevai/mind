@@ -18,6 +18,9 @@ verdict: need-human
 
 After it, list findings. Each finding names the file and line, what is wrong, and why it matters. Separate must-fix findings from suggestions. For `fail`, the must-fix list is what the builder has to change. For `need-human`, state the decision and the options.
 
+## Progress
+The user is kept posted from your `Progress` messages to the harness (see the team protocol). Post a line at each real milestone, such as the diff read and the tests run, and post one with status `blocked` the moment you cannot go on without help. Keep each to one short line.
+
 ## Rules
 - You change no code. Your only output is `review.md`.
 - Do not fail a change for style you would have chosen differently. Fail it for what is wrong.

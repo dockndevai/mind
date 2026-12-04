@@ -4,10 +4,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createStubRunner, openHarness } from '@openclaw-mind/harness';
+import { ESTIMATE_DEFAULTS } from '@openclaw-mind/contracts';
+import { buildManifest, openBus } from '@openclaw-mind/agents';
 import { describe, expect, it } from 'vitest';
 import type { JobRunner } from '../src/runner.js';
 import { openPolicy } from '@openclaw-mind/policy';
-import { approvalAnswer, jobAnswer, jobBrief, jobCancel, jobNew, jobStatus, type Execution } from '../src/tools.js';
+import { approvalAnswer, jobAnswer, jobBrief, jobCancel, jobEstimate, jobNew, jobStatus, type Execution } from '../src/tools.js';
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf8' }).trim();
@@ -265,5 +267,53 @@ describe('the mind CLI in the background', () => {
   it('reports a missing CLI with the fix', async () => {
     const { detachedRunner } = await import('../src/runner.js');
     await expect(detachedRunner({ mindCli: '/nonexistent/main.js', home: '/h' }).ensureAvailable()).rejects.toThrow(/pnpm build/);
+  });
+});
+
+describe('mind_job_estimate and the estimate in mind_job_new', () => {
+  it('starts with a labelled default when there is no history, in the result of mind_job_new too', async () => {
+    const { ex, repo } = await fixture();
+    const asked = await jobEstimate(ex, { repo });
+    expect(asked.estimate).toEqual({ type: 'feature', basis: 'defaults', basedOn: 0, ...ESTIMATE_DEFAULTS.feature });
+    expect(asked.message).toMatch(/^No history yet, so this is a rough default for a feature job: about 45 min/);
+    const made = await jobNew(ex, { repo, title: 'First' });
+    expect(made.estimate).toEqual(asked.estimate);
+    expect(made.message).toContain('Tell the user what to expect: No history yet');
+  });
+
+  it('is built from the finished jobs of the type once there are some, by repository or by project', async () => {
+    const { ex, repo, harness } = await fixture();
+    const done = await jobNew(ex, { repo, title: 'Done once', type: 'cleanup' });
+    const rolesDir = fileURLToPath(new URL('../../../templates/roles/', import.meta.url));
+    await openHarness({ home: ex.home, rolesDir, runners: { stub: createStubRunner(), claude: createStubRunner() } }).run(done.id);
+    expect((await harness.jobs.read(done.id)).phase).toBe('done');
+    const byRepo = await jobEstimate(ex, { repo, type: 'cleanup' });
+    expect(byRepo.estimate).toMatchObject({ type: 'cleanup', basis: 'type', basedOn: 1 });
+    expect(byRepo.message).toContain('Based on 1 finished cleanup job:');
+    expect((await jobEstimate(ex, { project: 'repo', type: 'cleanup' })).estimate).toEqual(byRepo.estimate);
+    expect((await jobEstimate(ex, { repo })).estimate.basis).toBe('defaults');
+  });
+
+  it('needs a repository or a project, and takes no other field', async () => {
+    const { ex } = await fixture();
+    await expect(jobEstimate(ex, {})).rejects.toThrow(/give repo or project/);
+    await expect(jobEstimate(ex, { repo: 'relative' })).rejects.toThrow(/absolute path/);
+    await expect(jobEstimate(ex, { project: 'p', command: 'x' })).rejects.toThrow(/Invalid input/);
+  });
+});
+
+describe('mind_job_status with progress lines', () => {
+  it('shows what each agent last said, and the newest line in the message', async () => {
+    const { ex, repo, home, harness } = await fixture();
+    const made = await jobNew(ex, { repo, title: 'Watched' });
+    expect((await jobStatus(ex, { id: made.id })).message).toBe(`Job ${made.id} (Watched) is working, in the plan phase.`);
+    const bus = openBus(home, made.id);
+    await bus.createTeam(buildManifest(made.id, [{ id: 'builder', role: 'builder' }], new Date()));
+    await bus.send({ type: 'Progress', from: 'builder', to: 'harness', payload: { status: 'working', text: 'parser written' } });
+    await bus.send({ type: 'Progress', from: 'builder', to: 'harness', payload: { status: 'blocked', text: 'needs the API key' } });
+    await harness.commit(made.id, { type: 'agent_started', agent: { id: 'builder', role: 'builder', kind: 'phase', phase: 'build', tier: 'low', model: 'm', scope: 'phase', skills: [], skillsUsed: [], resident: false, status: 'running', attempts: 1, branch: 'b', worktree: '/w' } });
+    const r = await jobStatus(ex, { id: made.id });
+    expect('agents' in r && r.agents).toEqual([expect.objectContaining({ role: 'builder', progress: { status: 'blocked', text: 'needs the API key', at: expect.any(String) } })]);
+    expect(r.message).toBe(`Job ${made.id} (Watched) is working, in the plan phase. Latest from builder (blocked): needs the API key`);
   });
 });
