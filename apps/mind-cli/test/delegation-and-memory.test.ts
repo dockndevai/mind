@@ -30,7 +30,7 @@ describe('orchestrator delegation', () => {
     const models = h.fake.config.get('agents.entries.jarvis.models') as Record<string, unknown>;
     for (const m of ['anthropic/claude-sonnet-5-5', HELPER_MODEL, ADVISOR_MODEL]) expect(models[m]).toEqual({ agentRuntime: { id: 'claude-cli' } });
     expect(h.fake.config.get('agents.entries.jarvis.modelPolicy')).toEqual({ allow: ['anthropic/claude-sonnet-5-5', HELPER_MODEL, ADVISOR_MODEL] });
-    expect(h.fake.config.get('agents.entries.jarvis.subagents')).toMatchObject({ model: HELPER_MODEL, maxSpawnDepth: 2, runTimeoutSeconds: 900 });
+    expect(h.fake.config.get('agents.entries.jarvis.subagents')).toEqual({ model: HELPER_MODEL });
     expect(h.fake.config.get('session.resetByChannel')).toEqual({ whatsapp: { mode: 'daily', atHour: 4 } });
     expect(h.fake.config.has('agents.entries.main.subagents')).toBe(false);
   });

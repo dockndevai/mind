@@ -15,7 +15,8 @@ const claudeCode = { agentRuntime: { id: 'claude-cli' } };
  * - The helper and advisor models run through the same Claude Code login as the orchestrator's own model, and the
  *   orchestrator may pick them per spawn. Without its own `modelPolicy` an agent inherits the default one, which may
  *   name only some other model.
- * - Helpers default to the helper model, at most two levels deep, stop after 15 minutes and are archived after an hour.
+ * - Helpers default to the helper model. OpenClaw takes sub-agent limits (depth, children, run timeout, archiving) only
+ *   for every agent at once, so they keep its defaults, and the orchestrator passes a run timeout on each spawn.
  * - Active memory may recall the orchestrator's other private conversations.
  * - The conversation on the orchestrator's chat channel starts fresh at 4 am each day. OpenClaw sets resets for all
  *   agents or per channel, not per agent, so this is per channel.
@@ -25,7 +26,7 @@ export function delegationSettings(o: Orchestrator): Setting[] {
   return [
     { path: `${entry}.models`, value: { [o.model]: claudeCode, [HELPER_MODEL]: claudeCode, [ADVISOR_MODEL]: claudeCode } },
     { path: `${entry}.modelPolicy`, value: { allow: [o.model, HELPER_MODEL, ADVISOR_MODEL] } },
-    { path: `${entry}.subagents`, value: { model: HELPER_MODEL, maxSpawnDepth: 2, maxChildrenPerAgent: 5, runTimeoutSeconds: 900, archiveAfterMinutes: 60 } },
+    { path: `${entry}.subagents`, value: { model: HELPER_MODEL } },
     { path: `${entry}.memory`, value: { search: { rememberAcrossConversations: true } } },
     ...(o.channel === 'none' ? [] : [{ path: 'session.resetByChannel', value: { [o.channel]: { mode: 'daily', atHour: 4 } } }]),
   ];
