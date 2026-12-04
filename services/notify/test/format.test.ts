@@ -42,6 +42,13 @@ describe('formatForUser: exact messages', () => {
     );
   });
 
+  it('puts an overlap with another job as a choice between building in parallel and waiting', () => {
+    const reason = 'the plan passed review, but it touches src/a.ts, which job j-2 ("Add login") is also changing and is already past planning.';
+    expect(formatForUser({ type: 'parked', kind: 'parallel_overlap', from: 'plan_review', reason, missing: [], ...base })).toBe(
+      `Job ${J} (Add a thing) is paused in plan review: ${reason}\nBuild in parallel anyway, or wait? Reply: answer ${J} go to build in parallel, say what to change in the plan, or cancel ${J} and restart it once the other job ends.`,
+    );
+  });
+
   it('puts a failed review as a choice between accepting and sending it back', () => {
     expect(formatForUser({ type: 'parked', kind: 'review_blocked', from: 'review', reason: 'The diff does not meet the acceptance criteria.', missing: [], ...base })).toBe(
       `Job ${J} (Add a thing) is paused in review: The diff does not meet the acceptance criteria.\nAccept the change as it is, or send it back to the builder? Reply: approve ${J} to finish, say what to fix, or cancel ${J}.`,
@@ -97,6 +104,7 @@ describe('formatForUser: the contract', () => {
     { type: 'question', asker: 'builder', question: 'Formal or casual?', ...base },
     { type: 'plan_hold', ...base },
     { type: 'parked', kind: 'timeout', from: 'build', reason: 'the phase ran past its time limit and its agents were stopped', missing: [], ...base },
+    { type: 'parked', kind: 'parallel_overlap', from: 'plan_review', reason: 'the plan passed review, but it touches src/a.ts, which job j-2 ("Add login") is also changing.', missing: [], ...base },
     { type: 'parked', kind: 'no_verdict', from: 'review', reason: 'missing: review.md', missing: ['review.md: verdict'], ...base },
     { type: 'parked', kind: 'verdict_need_human', from: 'plan_review', reason: 'the plan reviewer wants a person to decide', missing: [], ...base },
     { type: 'parked', kind: 'review_question', from: 'review', reason: 'which of the two APIs', missing: [], ...base },

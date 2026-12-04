@@ -7,7 +7,7 @@ import { createStubRunner, openHarness } from '@openclaw-mind/harness';
 import { describe, expect, it } from 'vitest';
 import type { JobRunner } from '../src/runner.js';
 import { openPolicy } from '@openclaw-mind/policy';
-import { approvalAnswer, jobAnswer, jobCancel, jobNew, jobStatus, type Execution } from '../src/tools.js';
+import { approvalAnswer, jobAnswer, jobBrief, jobCancel, jobNew, jobStatus, type Execution } from '../src/tools.js';
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf8' }).trim();
@@ -27,6 +27,39 @@ async function fixture() {
   const ex: Execution = { home, harness, runner };
   return { root, repo, home, started, harness, ex };
 }
+
+describe('mind_job_new with a brief', () => {
+  it('stores the brief with the job, and refuses one that is empty or too long', async () => {
+    const { ex, repo, harness, home } = await fixture();
+    const r = await jobNew(ex, { repo, title: 'Add login', brief: 'The user wants email links, no passwords.' });
+    expect(await readFile(join(home, 'state', 'jobs', r.id, 'brief.md'), 'utf8')).toBe('The user wants email links, no passwords.\n');
+    await expect(jobNew(ex, { repo, title: 'x', brief: '  ' })).rejects.toThrow(/brief/);
+    await expect(jobNew(ex, { repo, title: 'x', brief: 'y'.repeat(20_001) })).rejects.toThrow(/brief/);
+    expect((await harness.jobs.list()).jobs).toHaveLength(1);
+  });
+});
+
+describe('mind_job_brief', () => {
+  it('adds an update to a running job\'s brief and says who will see it', async () => {
+    const { ex, repo, home } = await fixture();
+    const made = await jobNew(ex, { repo, title: 'Add login', brief: 'Email links only.' });
+    const r = await jobBrief(ex, { id: made.id, text: 'Also rate limit them.' });
+    expect(r).toMatchObject({ id: made.id, phase: 'plan' });
+    expect(r.message).toContain('start from now on');
+    const brief = await readFile(join(home, 'state', 'jobs', made.id, 'brief.md'), 'utf8');
+    expect(brief).toMatch(/^Email links only\.\n\n## Update \S+\n\nAlso rate limit them\.\n$/);
+  });
+
+  it('refuses a job that has ended, an unknown job and a call with extra fields', async () => {
+    const { ex, repo, harness } = await fixture();
+    const made = await jobNew(ex, { repo, title: 'Dropped' });
+    await jobCancel(ex, { id: made.id });
+    await expect(jobBrief(ex, { id: made.id, text: 'Too late.' })).rejects.toThrow(/has ended \(cancelled\)/);
+    await expect(jobBrief(ex, { id: 'nope', text: 'x' })).rejects.toThrow(/no job nope/);
+    await expect(jobBrief(ex, { id: made.id, text: 'x', extra: 1 })).rejects.toThrow(/Invalid input/);
+    expect(harness).toBeDefined();
+  });
+});
 
 describe('mind_job_new', () => {
   it('creates a claude job and starts it in the background with its log in the job directory', async () => {

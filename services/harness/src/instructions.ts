@@ -13,13 +13,15 @@ export const SAFETY_RULES = [
 ].join('\n');
 
 /** The layers of an agent's instructions, in the order the agent reads them (ARCHITECTURE: What an agent is started with). */
-export const LAYERS = ['role', 'persona', 'job', 'helpers', 'team', 'safety', 'lessons', 'experience', 'hiring'] as const;
+export const LAYERS = ['role', 'persona', 'job', 'brief', 'others', 'helpers', 'team', 'safety', 'lessons', 'experience', 'hiring'] as const;
 export type LayerName = (typeof LAYERS)[number];
 
 const TITLES: Record<LayerName, string> = {
   role: 'Role',
   persona: 'Persona',
   job: 'Job context',
+  brief: "The orchestrator's brief, written from the user's conversation",
+  others: 'Other work in this repository',
   helpers: "Earlier helpers' output",
   team: 'Team protocol',
   safety: 'Safety rules',
@@ -28,24 +30,47 @@ const TITLES: Record<LayerName, string> = {
   hiring: 'Hiring history',
 };
 
-/** Layers as text. `hiring` is for the planner only; leave it undefined for everyone else and its heading is omitted. */
-export type Layers = Record<Exclude<LayerName, 'hiring'>, string> & { hiring?: string };
+/**
+ * Layers that exist only when there is something to say, so an agent without one has no empty heading: `brief` when the
+ * job has one, `others` when other jobs share the repository (planner, plan reviewer and builder), `hiring` for the planner.
+ */
+const OPTIONAL = ['brief', 'others', 'hiring'] as const;
+type Optional = (typeof OPTIONAL)[number];
 
-export const layerHeading = (n: LayerName): string => `# ${LAYERS.indexOf(n) + 1}. ${TITLES[n]}`;
+/** Layers as text. Leave an optional one undefined and its heading is omitted. */
+export type Layers = Record<Exclude<LayerName, Optional>, string> & { [K in Optional]?: string };
+
+/** Headings number the layers an agent has, in order. */
+export const layerHeading = (n: LayerName, present: readonly LayerName[] = LAYERS): string => `# ${present.indexOf(n) + 1}. ${TITLES[n]}`;
 
 export function assemblePrompt(layers: Layers): string {
-  const parts = LAYERS.filter((n) => n !== 'hiring' || layers.hiring !== undefined).map((n) => `${layerHeading(n)}\n\n${(layers[n] ?? '').trim() === '' ? '(none)' : (layers[n] ?? '').trim()}`);
+  const present = LAYERS.filter((n) => !(OPTIONAL as readonly string[]).includes(n) || layers[n as Optional] !== undefined);
+  const parts = present.map((n) => `${layerHeading(n, present)}\n\n${(layers[n] ?? '').trim() === '' ? '(none)' : (layers[n] ?? '').trim()}`);
   return `${parts.join('\n\n')}\n\nBegin your assignment now.\n`;
 }
 
 /** Caps text at `max` characters and says so, so an agent knows when it is looking at a prefix. */
 export const cap = (text: string, max: number): string => (text.length <= max ? text : `${text.slice(0, max)}\n[truncated: ${text.length - max} more characters in the file]`);
 
+/** Longest brief shown in full. A longer one shows its start and its end, where the newest update is. */
+export const BRIEF_CAP = 32 * 1024;
 export const HELPER_OUTPUT_CAP = 4096;
 const PLAN_CAP = 16 * 1024;
 
 export const renderHelperOutputs = (outputs: readonly { id: string; text: string }[]): string =>
   outputs.map((o) => `## ${o.id}\n\n${cap(o.text.trim(), HELPER_OUTPUT_CAP)}`).join('\n\n');
+
+/** The brief layer: what the orchestrator wrote from the user's conversation, and where to find it again. */
+export function renderBrief(text: string, file: string): string {
+  const body = text.trim();
+  const shown = body.length <= BRIEF_CAP ? body : `${body.slice(0, BRIEF_CAP / 4)}\n[truncated: ${body.length - BRIEF_CAP} characters from the middle. The whole brief is in ${file}.]\n${body.slice(-(BRIEF_CAP * 3) / 4)}`;
+  return [
+    'The orchestrator wrote this brief from its conversation with the user. It holds more of what the user wants than the job title does: follow it, and say in your deliverable where the code or the plan cannot.',
+    `It is kept at ${file}, and gains an "Update" section when the user says more. An update is also posted to the team discussion when the job has a team. Read the file again before you hand over.`,
+    '',
+    shown,
+  ].join('\n');
+}
 
 export interface JobContextInput {
   job: Job;

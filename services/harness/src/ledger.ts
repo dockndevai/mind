@@ -14,10 +14,10 @@ export function outcomeFor(agent: AgentRecord, job: Job): LedgerOutcome {
   return 'completed';
 }
 
-/** A park the agent's phase caused the user to be asked about, as opposed to a hold the user asked for. */
+/** A park the agent's phase caused the user to be asked about, as opposed to a hold the user asked for or one another job caused. */
 const escalates = (note: string | undefined): boolean => {
   const kind = note?.split(':')[0];
-  return kind !== undefined && kind in PARK_KINDS && kind !== 'plan_hold';
+  return kind !== undefined && kind in PARK_KINDS && kind !== 'plan_hold' && kind !== 'parallel_overlap';
 };
 
 /** One ledger entry per agent. A helper is filed under the id of the agent that filled its seat, so hiring can find its record. */

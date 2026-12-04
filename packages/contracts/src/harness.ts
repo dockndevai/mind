@@ -52,6 +52,8 @@ export const harnessConfigSchema = z.object({
   phaseTimeoutMinutes: z.number().positive().default(90),
   /** Cap on one claude run's spend, passed as `--max-budget-usd`. */
   maxBudgetUsdPerAgent: z.number().positive().default(5),
+  /** The watcher removes the worktrees of jobs that ended more than this many days ago. Branches and job directories stay. */
+  pruneWorktreesAfterDays: z.number().positive().default(14),
   watcher: watcherConfigSchema.default(watcherConfigSchema.parse({})),
   budgets: budgetsConfigSchema.default(budgetsConfigSchema.parse({})),
   sandbox: sandboxConfigSchema.default(sandboxConfigSchema.parse({})),

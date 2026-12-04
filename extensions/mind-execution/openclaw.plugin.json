@@ -1,8 +1,8 @@
 {
   "id": "mind-execution",
   "name": "MIND execution",
-  "description": "Lets an orchestrator start, follow, answer and cancel MIND jobs, and answer the approval requests policy files for the user.",
-  "version": "0.3.0",
+  "description": "Lets an orchestrator start, follow, brief, answer and cancel MIND jobs, and answer the approval requests policy files for the user.",
+  "version": "0.4.0",
   "configSchema": {
     "type": "object",
     "required": [
@@ -30,6 +30,7 @@
       "mind_job_new",
       "mind_job_status",
       "mind_job_answer",
+      "mind_job_brief",
       "mind_job_cancel",
       "mind_approval_answer"
     ]

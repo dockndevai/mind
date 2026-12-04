@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { jobId } from './agents.js';
 import { alertSchema } from './harness.js';
-import { JOB_TYPES, RUNNERS } from './jobs.js';
+import { JOB_TYPES, MAX_BRIEF_CHARS, RUNNERS } from './jobs.js';
 import { approvalSchema } from './policy.js';
 
 /**
@@ -45,6 +45,8 @@ export const workerCommandSchema = z.discriminatedUnion('type', [
       issue: nonEmpty.max(64).optional(),
       orchestrator: nonEmpty.max(128).optional(),
       baseRef: nonEmpty.max(256).optional(),
+      /** The orchestrator's brief, which the worker writes as the job's `brief.md`. */
+      brief: nonEmpty.max(MAX_BRIEF_CHARS).optional(),
     }),
   }),
   z.object({ ...commandBase, type: z.literal('job.answer'), params: z.object({ job: jobId, text: nonEmpty.max(5000) }) }),

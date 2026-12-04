@@ -17,6 +17,7 @@ export function renderTeamProtocol(manifest: TeamManifest, agentId?: string): st
     '',
     `Messages are append-only JSON lines under ${a2a}/. This team is the only one you can reach.`,
     `- Read your inbox: ${a2a}/inbox/${me}.jsonl. Read it at the start of each phase and before you hand over.`,
+    `- Read the discussion: ${a2a}/discussion.jsonl, at the same times. The orchestrator posts updates to the brief there.`,
     '- Message a teammate: send a TeamChat to their id.',
     `- Tell everyone: post to ${a2a}/discussion.jsonl.`,
     '- Ask the user: send a NeedHuman message to harness and wait for a HumanAnswer. Do not ask the user yourself.',

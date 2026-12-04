@@ -1,5 +1,6 @@
 import { JOB_TYPES, RUNNERS, isActive, jobCost, type Job, type JobType, type RunnerId } from '@openclaw-mind/contracts';
 import { defaultRunners, exitCodeFor, openHarness, phaseSince, type Harness } from '@openclaw-mind/harness';
+import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { rolesDir } from '../paths.js';
 
@@ -21,16 +22,22 @@ export interface JobOptions {
   /** The orchestrator that started the job, whose voice its notices come in. */
   orchestrator?: string | undefined;
   base: string | undefined;
+  /** `mind job new`: a Markdown file with the brief. */
+  briefFile?: string | undefined;
+  /** `mind job brief`: the update, as text or as a file. */
+  text?: string | undefined;
+  file?: string | undefined;
   olderThan: string | undefined;
   apply: boolean;
 }
 
 const USAGE = `Usage:
-  mind job new (--repo <path> | --project <p>) --title "..." [--type feature|review|cleanup] [--project p] [--tags a,b] [--plan-first] [--runner stub|claude] [--issue n] [--base <ref>] [--orchestrator <id>]
+  mind job new (--repo <path> | --project <p>) --title "..." [--type feature|review|cleanup] [--project p] [--tags a,b] [--plan-first] [--runner stub|claude] [--issue n] [--base <ref>] [--orchestrator <id>] [--brief-file <path>]
   mind job advance <id>        run the job's current phase once
   mind job run <id>            advance until the job ends, parks or waits in the queue
   mind job status [id]
   mind job answer <id> "<text>"
+  mind job brief <id> (--text "..." | --file <path>)   add an update to the job's brief; refused once the job has ended
   mind job cancel <id>
   mind job prune --older-than <days> [--apply]   (dry run unless --apply)
 
@@ -100,6 +107,9 @@ export async function runJob(opts: JobOptions, print: Print, makeHarness: (home:
         print(USAGE);
         return 2;
       }
+      const brief = opts.briefFile === undefined ? undefined : await readFile(opts.briefFile, 'utf8').catch(() => {
+        throw new Error(`cannot read the brief at ${opts.briefFile}. Give --brief-file the path of a Markdown file.`);
+      });
       const job = await h.create({
         repo: opts.repo ?? '',
         title: opts.title,
@@ -111,8 +121,9 @@ export async function runJob(opts: JobOptions, print: Print, makeHarness: (home:
         ...(opts.issue === undefined ? {} : { issue: opts.issue }),
         ...(opts.orchestrator === undefined ? {} : { orchestrator: opts.orchestrator }),
         ...(opts.base === undefined ? {} : { baseRef: opts.base }),
+        ...(brief === undefined ? {} : { brief }),
       });
-      print(`Created job ${job.id} (${job.type}, project ${job.project}, runner ${job.runner}).`);
+      print(`Created job ${job.id} (${job.type}, project ${job.project}, runner ${job.runner}${brief === undefined ? '' : ', with a brief'}).`);
       if (job.worker !== undefined) {
         print(`It runs on worker ${job.worker}, which started it. Follow it with: mind job status ${job.id}`);
         return 0;
@@ -162,6 +173,18 @@ export async function runJob(opts: JobOptions, print: Print, makeHarness: (home:
       const job = await h.answer(needId(), text);
       print(`${job.id}: ${job.phase}${job.resumeAt === undefined ? '' : ` (resumes in ${job.resumeAt})`}`);
       if (job.phase !== 'done') print(`Continue with: mind job run ${job.id}`);
+      return 0;
+    }
+    case 'brief': {
+      if ((opts.text === undefined) === (opts.file === undefined)) {
+        print('Usage: mind job brief <id> (--text "..." | --file <path>)');
+        return 2;
+      }
+      const update = opts.text ?? (await readFile(opts.file as string, 'utf8').catch(() => {
+        throw new Error(`cannot read the update at ${opts.file}. Give --file the path of a Markdown file.`);
+      }));
+      const { job, posted } = await h.brief(needId(), update);
+      print(`${job.id}: brief updated${posted ? ', and posted to the team discussion' : '. Agents that start from now on read it'}.`);
       return 0;
     }
     case 'cancel': {

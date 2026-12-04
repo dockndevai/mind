@@ -1,10 +1,10 @@
-import { JOB_TYPES } from '@openclaw-mind/contracts';
+import { JOB_TYPES, MAX_BRIEF_CHARS } from '@openclaw-mind/contracts';
 import { defaultRunners, openHarness, withWorkers } from '@openclaw-mind/harness';
 import { defineToolPlugin } from 'openclaw/plugin-sdk/tool-plugin';
 import { jsonResult } from 'openclaw/plugin-sdk/tool-results';
 import { Type } from 'typebox';
 import { detachedRunner } from './runner.js';
-import { approvalAnswer, jobAnswer, jobCancel, jobNew, jobStatus, type Execution } from './tools.js';
+import { approvalAnswer, jobAnswer, jobBrief, jobCancel, jobNew, jobStatus, type Execution } from './tools.js';
 
 const open = (config: { mindHome: string; mindCli: string }): Execution => ({
   home: config.mindHome,
@@ -19,10 +19,18 @@ const newJobParameters = Type.Object({
   type: Type.Optional(Type.Union(JOB_TYPES.map((t) => Type.Literal(t)), { description: 'feature (default), review or cleanup.' })),
   tags: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 32 }), { maxItems: 10, description: 'Tags such as ui or e2e, which add phases.' })),
   planFirst: Type.Optional(Type.Boolean({ description: 'Hold after the plan until the user approves it.' })),
+  brief: Type.Optional(
+    Type.String({
+      minLength: 1,
+      maxLength: MAX_BRIEF_CHARS,
+      description:
+        "The brief, in Markdown: the goal, constraints, what the user said (their words where they matter), links, decisions already made, related jobs by id, and what done looks like. Every agent on the job reads it. Write one for any job that comes out of a conversation.",
+    }),
+  ),
 });
 
 const NEW_JOB_DESCRIPTION =
-  "Start a MIND job: agents plan, build, test and review a change in a local git repository, in the background. Use it when the user asks you to build or fix something in a repo. The repo must be the absolute path of an existing local git repository, or give project for a project that runs on a remote worker. Returns the job id at once, and the job is recorded as yours, so MIND tells you when it needs the user, stalls or ends. With planFirst the job holds after planning for the user's approval.";
+  "Start a MIND job: agents plan, build, test and review a change in a local git repository, in the background. Use it when the user asks you to build or fix something in a repo. The repo must be the absolute path of an existing local git repository, or give project for a project that runs on a remote worker. Returns the job id at once, and the job is recorded as yours, so MIND tells you when it needs the user, stalls or ends. With planFirst the job holds after planning for the user's approval. The title is one sentence, and the agents have nothing else to go on unless you give a brief: always write one from the conversation, covering the goal, the constraints, what the user said, any links, decisions already made, related jobs, and what done looks like. Agents on other jobs in the same repository are told about this one, and a job whose plan touches the same files as a job already building waits for the user.";
 
 const jobIdParam = (description: string) => Type.String({ minLength: 1, maxLength: 128, description });
 
@@ -34,7 +42,7 @@ const jobIdParam = (description: string) => Type.String({ minLength: 1, maxLengt
 export default defineToolPlugin({
   id: 'mind-execution',
   name: 'MIND execution',
-  description: 'Lets an orchestrator start, follow, answer and cancel MIND jobs, and answer the approval requests policy files for the user.',
+  description: 'Lets an orchestrator start, follow, brief, answer and cancel MIND jobs, and answer the approval requests policy files for the user.',
   configSchema: Type.Object({
     mindHome: Type.String({ minLength: 1, description: 'Absolute path of the MIND home directory.' }),
     mindCli: Type.String({ minLength: 1, description: 'Absolute path of the mind CLI that runs jobs in the background: the self-contained copy setup installs in MIND home (<mindHome>/runtime/main.js).' }),
@@ -74,6 +82,18 @@ export default defineToolPlugin({
       }),
       workspaceAccess: false,
       execute: (params, config) => jobAnswer(open(config), params),
+    }),
+    tool({
+      name: 'mind_job_brief',
+      label: 'Update a job\'s brief',
+      description:
+        'Add to the brief of a job that has not ended: something the user said after the job started, a decision, a change of scope, a link. It is appended as a dated update, shown to every agent that starts later, and posted to the running team\'s discussion. Use it whenever the user says something that bears on a job in progress, instead of answering or cancelling. It refuses a job that has ended: start a new job with a brief instead.',
+      parameters: Type.Object({
+        id: jobIdParam('The job id.'),
+        text: Type.String({ minLength: 1, maxLength: MAX_BRIEF_CHARS, description: 'What is new, in Markdown. State it so an agent that has not seen the conversation can act on it.' }),
+      }),
+      workspaceAccess: false,
+      execute: (params, config) => jobBrief(open(config), params),
     }),
     tool({
       name: 'mind_job_cancel',

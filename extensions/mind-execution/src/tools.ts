@@ -1,6 +1,6 @@
 import { stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { JOB_TYPES, isActive, jobId, type Job } from '@openclaw-mind/contracts';
+import { JOB_TYPES, MAX_BRIEF_CHARS, isActive, jobId, type Job } from '@openclaw-mind/contracts';
 import { openProjects, type Harness } from '@openclaw-mind/harness';
 import { openPolicy } from '@openclaw-mind/policy';
 import { z } from 'zod';
@@ -25,12 +25,14 @@ export const newInput = z
     type: z.enum(JOB_TYPES).optional(),
     tags: z.array(text(32)).max(10).optional(),
     planFirst: z.boolean().optional(),
+    brief: text(MAX_BRIEF_CHARS).optional(),
   })
   .strict()
   .refine((v) => v.repo !== undefined || v.project !== undefined, { message: 'give repo, or project for a project that runs on a remote worker', path: ['repo'] });
 export const statusInput = z.object({ id: id.optional() }).strict();
 export const answerInput = z.object({ id, text: text(5000) }).strict();
 export const cancelInput = z.object({ id }).strict();
+export const briefInput = z.object({ id, text: text(MAX_BRIEF_CHARS) }).strict();
 /** Policy request ids look like `ap_1a2b3c4d`. Only the two answers that mean something are accepted. */
 export const approvalAnswerInput = z.object({ id: z.string().regex(/^ap_[0-9a-f]{8}$/, 'must look like ap_1a2b3c4d'), answer: z.enum(['approve', 'deny']) }).strict();
 
@@ -81,7 +83,7 @@ async function runInBackground(ex: Execution, job: Job): Promise<boolean> {
 
 /** `orchestrator` is the agent that called the tool, as OpenClaw reports it. The job records it so its notices come back through that agent. */
 export async function jobNew(ex: Execution, input: unknown, orchestrator?: string) {
-  const { repo, project, title, type, tags, planFirst } = parseInput(newInput, input);
+  const { repo, project, title, type, tags, planFirst, brief } = parseInput(newInput, input);
   const entry = project === undefined ? undefined : await openProjects(ex.home).read(project);
   if (project !== undefined && entry === undefined) throw new Error(`There is no project ${project}. Ask the user which one they mean, or register it with \`mind project add\`.`);
   const remote = entry?.worker !== undefined;
@@ -93,7 +95,7 @@ export async function jobNew(ex: Execution, input: unknown, orchestrator?: strin
   }
   await ex.runner.ensureAvailable();
   const job = await ex.harness
-    .create({ repo: where ?? '', ...(project === undefined ? {} : { project }), title, runner: 'claude', ...(orchestrator === undefined ? {} : { orchestrator }), ...(type === undefined ? {} : { type }), ...(tags === undefined ? {} : { tags }), ...(planFirst === undefined ? {} : { planFirst }) })
+    .create({ repo: where ?? '', ...(project === undefined ? {} : { project }), title, runner: 'claude', ...(orchestrator === undefined ? {} : { orchestrator }), ...(type === undefined ? {} : { type }), ...(tags === undefined ? {} : { tags }), ...(planFirst === undefined ? {} : { planFirst }), ...(brief === undefined ? {} : { brief }) })
     .catch((e: unknown) => {
       throw new Error(`Cannot start a job in ${remote ? `project ${project}` : where}: ${e instanceof Error ? e.message : String(e)}${remote ? '' : '. A job needs a local git repository with at least one commit.'}`);
     });
@@ -138,6 +140,16 @@ export async function jobAnswer(ex: Execution, input: unknown) {
   return {
     ...summary(job),
     message: resumed ? `Answer recorded. Job ${job.id} is running again in the ${job.phase.replace('_', ' ')} phase.` : `Answer recorded. Job ${job.id} is ${describe(job)}.`,
+  };
+}
+
+/** Adds the user's newer word to a job's brief. The harness refuses an ended job, and says why. */
+export async function jobBrief(ex: Execution, input: unknown) {
+  const { id: jobIdArg, text: update } = parseInput(briefInput, input);
+  const { job, posted } = await ex.harness.brief(jobIdArg, update);
+  return {
+    ...summary(job),
+    message: `Job ${job.id}'s brief has the update. ${posted ? 'The team has it in its discussion too.' : 'Agents that start from now on read it in their instructions.'}`,
   };
 }
 
