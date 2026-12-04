@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { defineToolPlugin } from 'openclaw/plugin-sdk/tool-plugin';
 import { Type } from 'typebox';
+import { machineScan, repoFind } from './machine.js';
 import { CONFIG_FILE_NAME, readStatus } from './status.js';
 
 /**
@@ -11,7 +12,7 @@ import { CONFIG_FILE_NAME, readStatus } from './status.js';
 export default defineToolPlugin({
   id: 'mind-core',
   name: 'MIND core',
-  description: 'Reports the state of the MIND platform on this machine.',
+  description: 'Reports the state of the MIND platform on this machine, and what is on the Mac: its tools, its load and where every git repository lives.',
   configSchema: Type.Object({
     mindHome: Type.String({ minLength: 1, description: 'Absolute path of the MIND home directory.' }),
   }),
@@ -42,6 +43,27 @@ export default defineToolPlugin({
         if (result.kind === 'error') throw new Error(result.message);
         return result.status;
       },
+    }),
+    tool({
+      name: 'mind_machine_scan',
+      label: 'Scan this machine',
+      description:
+        'Refresh what MIND knows about the Mac: installed apps and tools, disk use, performance, and where every git repository lives. Writes memory/machine.md and memory/repos.md into each orchestrator workspace and returns the paths and counts. It takes up to a minute. The watcher rescans about once a day, so call this when the user says something changed.',
+      parameters: Type.Object({}),
+      workspaceAccess: false,
+      execute: (params, config) => machineScan(config.mindHome, params),
+    }),
+    tool({
+      name: 'mind_repo_find',
+      label: 'Find a repository',
+      description:
+        'Find the existing checkout of a project on this Mac by name. Matches the name loosely against folder names, origin repository names and path parts, and returns the best matches with path, branch, whether it has uncommitted changes, and the last commit. Use it before you clone or create anything for "work on project X".',
+      parameters: Type.Object({
+        name: Type.String({ minLength: 1, maxLength: 200, description: 'The project or repository name, as the user said it.' }),
+        limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 20, description: 'Most matches to return. Defaults to 5.' })),
+      }),
+      workspaceAccess: false,
+      execute: (params, config) => repoFind(config.mindHome, params),
     }),
   ],
 });

@@ -1,0 +1,26 @@
+{
+  "name": "@openclaw-mind/inventory",
+  "version": "0.1.0",
+  "description": "MIND's machine inventory: what is installed and how the Mac is doing, and where every git repository lives",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@openclaw-mind/contracts": "workspace:*",
+    "@openclaw-mind/harness": "workspace:*",
+    "@openclaw-mind/memory": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}

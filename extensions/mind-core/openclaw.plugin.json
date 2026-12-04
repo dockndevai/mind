@@ -1,8 +1,8 @@
 {
   "id": "mind-core",
   "name": "MIND core",
-  "description": "Reports the state of the MIND platform on this machine.",
-  "version": "0.2.0",
+  "description": "Reports the state of the MIND platform on this machine, and what is on the Mac: its tools, its load and where every git repository lives.",
+  "version": "0.3.0",
   "configSchema": {
     "type": "object",
     "required": [
@@ -21,7 +21,9 @@
   },
   "contracts": {
     "tools": [
-      "mind_status"
+      "mind_status",
+      "mind_machine_scan",
+      "mind_repo_find"
     ]
   }
 }

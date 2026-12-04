@@ -7,6 +7,7 @@ import { runDecide, runDecisions } from './commands/decide.js';
 import { runDoctor } from './commands/doctor.js';
 import { runHire } from './commands/hire.js';
 import { runJob } from './commands/job.js';
+import { runMachine } from './commands/machine.js';
 import { runNotify } from './commands/notify.js';
 import { runOrchestrator } from './commands/orchestrator.js';
 import { runProject, runProjects } from './commands/project.js';
@@ -63,6 +64,7 @@ const USAGE = `Usage:
   mind project add <name> --repo <path> [--max-active <n>] [--policy <file>] [--worker <id>] [--home <dir>]
   mind projects [--home <dir>]
   mind notify test [--dry-run] [--channel whatsapp|telegram] [--account id] [--profile <name>] [--home <dir>]
+  mind machine scan [--root <dir>]... [--home <dir>]   look at this Mac and tell the orchestrators what is on it and where every git repository lives
   mind watch [--once] [--home <dir>]   sweep running jobs for stalls, dead agents and free queue slots, and message you
   mind watch --install-service [--home <dir>]   write the user service for the watcher, a launchd agent on macOS or a systemd unit on Linux (it does not start it)
   mind worker add|list|remove|serve|connect|status ...   run a project's jobs on another machine that connects out   (mind worker for details)
@@ -105,6 +107,7 @@ async function main(argv: string[]): Promise<number> {
       decision: { type: 'string' },
       why: { type: 'string' },
       project: { type: 'string' },
+      root: { type: 'string', multiple: true },
       role: { type: 'string' },
       skills: { type: 'string' },
       failing: { type: 'boolean', default: false },
@@ -238,6 +241,8 @@ async function main(argv: string[]): Promise<number> {
       if (command === 'projects') return runProjects({ home }, deps.print);
       return runProject({ home, action, args, repo: values.repo, maxActive: values['max-active'], policy: values.policy, worker: values.worker }, deps.print);
     }
+    case 'machine':
+      return runMachine({ home, action: positionals[0], roots: values.root ?? [] }, deps.print);
     case 'notify': {
       const [action] = positionals;
       return runNotify({ home, action, profile: values.profile, channel: values.channel, account: values.account, dryRun: values['dry-run'] }, deps, deps.print);
