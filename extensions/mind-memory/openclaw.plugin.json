@@ -1,7 +1,7 @@
 {
   "id": "mind-memory",
   "name": "MIND memory",
-  "description": "Lets the persona record lessons and decisions and read the agent ledger.",
+  "description": "Lets the persona record lessons and decisions, read the agent ledger, and keep a record of which lane and model worked for which kind of task.",
   "version": "0.1.0",
   "configSchema": {
     "type": "object",
@@ -25,7 +25,9 @@
       "mind_lessons",
       "mind_decide",
       "mind_decisions",
-      "mind_ledger"
+      "mind_ledger",
+      "mind_route_record",
+      "mind_route_advice"
     ]
   }
 }

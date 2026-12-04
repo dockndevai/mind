@@ -1,4 +1,5 @@
-import { failingRoles, failingSkills, openMemory, recentEntries } from '@openclaw-mind/memory';
+import { ROUTING_LANES, ROUTING_OUTCOMES, routingKindSchema } from '@openclaw-mind/contracts';
+import { failingRoles, failingSkills, knownKinds, openMemory, recentEntries, renderRouteAdvice, routeAdvice as routeAdviceFor } from '@openclaw-mind/memory';
 import { z } from 'zod';
 
 /** Parses a tool's input at the boundary. The message names every bad field so the model can fix its call. */
@@ -20,6 +21,7 @@ export const ledgerInput = z
 export const noInput = z.object({}).strict();
 
 const LEDGER_LIMIT = 20;
+const UNKNOWN_ORCHESTRATOR = 'unknown';
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 const malformedNote = (n: number): string => (n === 0 ? '' : ` ${plural(n, 'malformed line')} skipped.`);
 
@@ -73,4 +75,44 @@ export async function ledger(home: string, input: unknown) {
     skills: e.skills,
   }));
   return { entries: shown, message: `${shown.length === 0 ? 'The ledger has no matching entries' : `${plural(shown.length, 'ledger entry')}, newest first`}.${malformedNote(malformed.length)}` };
+}
+
+export const routeRecordInput = z
+  .object({
+    kind: routingKindSchema,
+    task: z.string().trim().min(1).max(200),
+    lane: z.enum(ROUTING_LANES),
+    model: text(64),
+    outcome: z.enum(ROUTING_OUTCOMES),
+    corrected: z.boolean(),
+    costUsd: z.number().nonnegative().optional(),
+    jobId: text(128).optional(),
+    note: z.string().trim().min(1).max(300).optional(),
+  })
+  .strict();
+export const routeAdviceInput = z.object({ kind: routingKindSchema.optional(), limit: z.number().int().min(1).max(100).optional() }).strict();
+
+/** `orchestrator` is the agent that called the tool, as OpenClaw reports it. */
+export async function routeRecord(home: string, input: unknown, orchestrator: string | undefined) {
+  const { task, note, ...rest } = parseInput(routeRecordInput, input);
+  const oneLine = (s: string): string => s.replace(/\s+/g, ' ');
+  const record = await openMemory(home).routing.record({
+    ...rest,
+    task: oneLine(task),
+    ...(note === undefined ? {} : { note: oneLine(note) }),
+    orchestrator: orchestrator ?? UNKNOWN_ORCHESTRATOR,
+  });
+  return { recorded: true, message: `Recorded ${record.outcome} for ${record.kind}: ${record.lane} on ${record.model}.` };
+}
+
+/** With a kind, how each lane and model did on it. Without one, the kinds recorded so far. */
+export async function routeAdvice(home: string, input: unknown, orchestrator: string | undefined) {
+  const { kind, limit } = parseInput(routeAdviceInput, input);
+  const { records, malformed } = await openMemory(home).routing.read();
+  if (kind === undefined) {
+    const kinds = knownKinds(records, orchestrator);
+    return { kinds, message: `${kinds.length === 0 ? 'No task kinds recorded yet. Pick a short kebab-case slug.' : `${plural(kinds.length, 'known kind')}, most used first. Reuse one of these slugs when it fits.`}${malformedNote(malformed.length)}` };
+  }
+  const advice = routeAdviceFor(records, { kind, orchestrator, limit });
+  return { ...advice, message: `${renderRouteAdvice(advice)}${malformedNote(malformed.length)}` };
 }

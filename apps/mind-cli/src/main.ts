@@ -17,6 +17,7 @@ import { defaultRunners, openHarness, withWorkers } from '@openclaw-mind/harness
 import { createDispatcher } from '@openclaw-mind/notify';
 import { runLearn, runLessons } from './commands/learn.js';
 import { runLedger } from './commands/ledger.js';
+import { runRoutes } from './commands/routes.js';
 import { runApprovals, runAnswer, runAudit, runPolicy } from './commands/policy.js';
 import { runMoveIn, runSeed, runMoveOut, runResidents } from './commands/residents.js';
 import { runSetup } from './commands/setup.js';
@@ -44,6 +45,7 @@ const USAGE = `Usage:
   mind decide "<title>" --decision "<text>" --why "<rationale>" [--project <p>] [--home <dir>]
   mind decisions [--project <p>] [--home <dir>]
   mind ledger [--role <r>] [--skills a,b] [--failing] [--home <dir>]
+  mind routes [--kind <k>] [--orchestrator <id>] [--json] [--home <dir>]
   mind residents [--home <dir>]
   mind residents seed [--preset team] [--home <dir>]
   mind move-in <name> --role <r> --skills a,b [--tier high|mid|low] [--home <dir>]
@@ -106,6 +108,8 @@ async function main(argv: string[]): Promise<number> {
       role: { type: 'string' },
       skills: { type: 'string' },
       failing: { type: 'boolean', default: false },
+      kind: { type: 'string' },
+      json: { type: 'boolean', default: false },
       tier: { type: 'string' },
       text: { type: 'string' },
       file: { type: 'string' },
@@ -183,6 +187,8 @@ async function main(argv: string[]): Promise<number> {
       return runDecisions({ home, project: values.project }, deps.print);
     case 'ledger':
       return runLedger({ home, role: values.role, skills: values.skills, failing: values.failing }, deps.print);
+    case 'routes':
+      return runRoutes({ home, kind: values.kind, orchestrator: values.orchestrator, json: values.json }, deps.print);
     case 'residents':
       return positionals[0] === 'seed' ? runSeed({ home, presetsDir, preset: values.preset }, deps.print) : runResidents({ home }, deps.print);
     case 'move-in':
