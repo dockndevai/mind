@@ -71,13 +71,17 @@ function describePark(job: Job, print: Print): void {
     print(`  Raise the budgets and carry on with: mind job answer ${job.id} approve   or cancel with: mind job cancel ${job.id}`);
     return;
   }
+  if (park.kind === 'push_approval') {
+    print(`  Push with: mind job answer ${job.id} push   or finish without pushing: mind job answer ${job.id} done`);
+    return;
+  }
   print(`  Reply with: mind job answer ${job.id} "<text>"   or cancel with: mind job cancel ${job.id}`);
 }
 
 function printDetail(job: Job, home: string, print: Print): void {
   print(`${job.id}  ${job.phase.toUpperCase()}  ${job.title}`);
   print(`  ${job.type} job, project ${job.project}, runner ${job.runner}${job.worker === undefined ? '' : `, on worker ${job.worker}`}${job.orchestrator === undefined ? '' : `, started by ${job.orchestrator}`}${job.planFirst ? ', plan-first' : ''}${job.tags.length > 0 ? `, tags ${job.tags.join(',')}` : ''}`);
-  print(`  repo ${job.repo} @ ${job.baseRef.slice(0, 10)}, plan reviews ${job.planRounds}`);
+  print(`  repo ${job.repo} @ ${job.baseRef.slice(0, 10)}${job.checkout === undefined ? ', agents in worktrees' : `, agents in the checkout on ${job.checkout.branch}`}, plan reviews ${job.planRounds}`);
   describePark(job, print);
   if (job.phase === 'queued') print(`  Queued behind another ${job.project} job.${job.resumeAt === undefined ? '' : ` Resumes in ${job.resumeAt}.`}`);
   for (const a of job.agents) {
@@ -128,7 +132,7 @@ export async function runJob(opts: JobOptions, print: Print, makeHarness: (home:
         print(`It runs on worker ${job.worker}, which started it. Follow it with: mind job status ${job.id}`);
         return 0;
       }
-      print(job.phase === 'queued' ? `Queued behind another ${job.project} job. It starts when that one ends or parks.` : `Starting in ${job.phase}. Run it with: mind job run ${job.id}`);
+      print(job.phase === 'queued' ? `Queued behind another ${job.project} job. It starts when that one ${job.checkout === undefined ? 'ends or parks' : `ends: jobs that work in ${job.repo} run one at a time`}.` : `Starting in ${job.phase}. Run it with: mind job run ${job.id}`);
       return 0;
     }
     case 'advance': {

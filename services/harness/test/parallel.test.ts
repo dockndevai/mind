@@ -38,7 +38,7 @@ async function twoSlots() {
   const events: UserEvent[] = [];
   const h = harnessFor(fx.home, undefined, (e) => void events.push(e));
   const start = async (title: string, files: string[], extra: { planFirst?: boolean } = {}) => {
-    const job = await h.create({ repo: fx.repo, title, runner: 'stub', ...extra });
+    const job = await h.create({ repo: fx.repo, title, runner: 'stub', workMode: 'worktree', ...extra });
     await writeStub(fx.home, job.id, { planFiles: files });
     return job;
   };
@@ -73,8 +73,8 @@ describe('other work in this repository', () => {
   it('lists a job of the same project in another repository, and leaves out jobs that ended and unrelated ones', async () => {
     const a = await twoSlots();
     const elsewhere = await fixture();
-    const sameProject = await a.h.create({ repo: elsewhere.repo, project: 'repo', title: 'Same project, other checkout', runner: 'stub' });
-    const stranger = await a.h.create({ repo: elsewhere.repo, project: 'unrelated', title: 'Somebody else', runner: 'stub' });
+    const sameProject = await a.h.create({ repo: elsewhere.repo, project: 'repo', title: 'Same project, other checkout', runner: 'stub', workMode: 'worktree' });
+    const stranger = await a.h.create({ repo: elsewhere.repo, project: 'unrelated', title: 'Somebody else', runner: 'stub', workMode: 'worktree' });
     const mine = await a.start('Mine', ['x.ts']);
     await a.h.advance(mine.id);
     const text = await prompt(a.home, mine.id, 'planner');
@@ -155,8 +155,8 @@ describe('other work in this repository', () => {
 
   it('does nothing for plans that name no files', async () => {
     const fx = await twoSlots();
-    const first = await fx.h.create({ repo: fx.repo, title: 'A', runner: 'stub' });
-    const second = await fx.h.create({ repo: fx.repo, title: 'B', runner: 'stub' });
+    const first = await fx.h.create({ repo: fx.repo, title: 'A', runner: 'stub', workMode: 'worktree' });
+    const second = await fx.h.create({ repo: fx.repo, title: 'B', runner: 'stub', workMode: 'worktree' });
     await fx.toBuild(first.id);
     expect((await fx.h.run(second.id)).phase).toBe('done');
   });

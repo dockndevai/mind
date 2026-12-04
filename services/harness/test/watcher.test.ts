@@ -99,9 +99,9 @@ describe('sweep', () => {
 
   it('starts the oldest queued job when a slot is free', async () => {
     const { h, w, repo, home } = await setup();
-    await h.create({ repo, title: 'A', runner: 'stub' });
-    const b = await h.create({ repo, title: 'B', runner: 'stub' });
-    const c = await h.create({ repo, title: 'C', runner: 'stub' });
+    await h.create({ repo, title: 'A', runner: 'stub', workMode: 'worktree' });
+    const b = await h.create({ repo, title: 'B', runner: 'stub', workMode: 'worktree' });
+    const c = await h.create({ repo, title: 'C', runner: 'stub', workMode: 'worktree' });
     expect((await w.sweep()).promoted).toEqual([]);
     await mkdir(join(home, 'projects', 'repo'), { recursive: true });
     await writeFile(join(home, 'projects', 'repo', 'project.json'), JSON.stringify({ maxActiveJobs: 2 }));
@@ -115,8 +115,8 @@ describe('sweep', () => {
     const h = harnessFor(fx.home, c.now);
     const launched: string[] = [];
     const w = openWatcher({ home: fx.home, harness: h, now: c.now, launch: (id) => void launched.push(id) });
-    const a = await h.create({ repo: fx.repo, title: 'A', runner: 'stub' });
-    const b = await h.create({ repo: fx.repo, title: 'B', runner: 'stub' });
+    const a = await h.create({ repo: fx.repo, title: 'A', runner: 'stub', workMode: 'worktree' });
+    const b = await h.create({ repo: fx.repo, title: 'B', runner: 'stub', workMode: 'worktree' });
     expect((await h.jobs.read(b.id)).phase).toBe('queued');
     // A was promoted at creation and nobody runs it, so the sweep starts a runner for it. B waits for the slot.
     expect((await w.sweep()).launched).toEqual([a.id]);
@@ -137,8 +137,8 @@ describe('sweep', () => {
     const h = harnessFor(fx.home);
     const launched: string[] = [];
     const w = openWatcher({ home: fx.home, harness: h, launch: (id) => void launched.push(id) });
-    const a = await h.create({ repo: fx.repo, title: 'A', runner: 'stub' });
-    const b = await h.create({ repo: fx.repo, title: 'B', runner: 'stub' });
+    const a = await h.create({ repo: fx.repo, title: 'A', runner: 'stub', workMode: 'worktree' });
+    const b = await h.create({ repo: fx.repo, title: 'B', runner: 'stub', workMode: 'worktree' });
     await writeFile(join(fx.home, 'state', 'jobs', a.id, 'run.lock'), `${process.pid}\n`);
     await mkdir(join(fx.home, 'projects', 'repo'), { recursive: true });
     await writeFile(join(fx.home, 'projects', 'repo', 'project.json'), JSON.stringify({ maxActiveJobs: 2 }));
@@ -210,15 +210,15 @@ describe('sweep: old worktrees', () => {
 
   async function aged() {
     const t = await setup();
-    const done = await t.h.create({ repo: t.repo, title: 'Finished', runner: 'stub' });
+    const done = await t.h.create({ repo: t.repo, title: 'Finished', runner: 'stub', workMode: 'worktree' });
     await t.h.run(done.id);
-    const cancelled = await t.h.create({ repo: t.repo, title: 'Dropped', runner: 'stub' });
+    const cancelled = await t.h.create({ repo: t.repo, title: 'Dropped', runner: 'stub', workMode: 'worktree' });
     await t.h.advance(cancelled.id);
     await t.h.cancel(cancelled.id);
-    const parked = await t.h.create({ repo: t.repo, title: 'Waiting', runner: 'stub' });
+    const parked = await t.h.create({ repo: t.repo, title: 'Waiting', runner: 'stub', workMode: 'worktree' });
     await writeStub(t.home, parked.id, { behavior: { planner: { omit: ['Goal'] } } });
     await t.h.run(parked.id);
-    const working = await t.h.create({ repo: t.repo, title: 'Working', runner: 'stub' });
+    const working = await t.h.create({ repo: t.repo, title: 'Working', runner: 'stub', workMode: 'worktree' });
     await t.h.advance(working.id);
     const trees = async (id: string) => (await t.h.jobs.read(id)).agents.map((a) => a.worktree);
     return { ...t, done, cancelled, parked, working, trees };

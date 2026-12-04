@@ -66,6 +66,8 @@ async function carryOut(cmd: WorkerCommand, ex: Executor): Promise<Omit<WorkerRe
         ...(p.orchestrator === undefined ? {} : { orchestrator: p.orchestrator }),
         ...(p.baseRef === undefined ? {} : { baseRef: p.baseRef }),
         ...(p.brief === undefined ? {} : { brief: p.brief }),
+        // A remote job keeps its agents in worktrees on this machine: the coordinator cannot be asked about this checkout.
+        workMode: 'worktree',
       });
       const started = await start(job.id);
       return { ok: true, job: job.id, message: started ? `Started job ${job.id} on this worker.` : `Created job ${job.id}. It is ${job.phase} and starts when the project has a free slot.` };

@@ -9,10 +9,10 @@ import { fixture, git, harnessFor, jobFile, writeStub } from './helpers.js';
 
 const TOKEN = 'ZEBRA-LESSON-7731';
 
-async function start(opts: { title?: string; type?: 'feature' | 'review' | 'cleanup'; tags?: string[]; planFirst?: boolean; stub?: Record<string, unknown>; project?: string } = {}) {
+async function start(opts: { title?: string; type?: 'feature' | 'review' | 'cleanup'; tags?: string[]; planFirst?: boolean; stub?: Record<string, unknown>; project?: string; workMode?: 'direct' | 'worktree' } = {}) {
   const fx = await fixture();
   const h = harnessFor(fx.home);
-  const job = await h.create({ repo: fx.repo, title: opts.title ?? 'Add a thing', runner: 'stub', ...(opts.type === undefined ? {} : { type: opts.type }), ...(opts.tags === undefined ? {} : { tags: opts.tags }), ...(opts.planFirst === undefined ? {} : { planFirst: opts.planFirst }), ...(opts.project === undefined ? {} : { project: opts.project }) });
+  const job = await h.create({ repo: fx.repo, title: opts.title ?? 'Add a thing', runner: 'stub', ...(opts.type === undefined ? {} : { type: opts.type }), ...(opts.tags === undefined ? {} : { tags: opts.tags }), ...(opts.planFirst === undefined ? {} : { planFirst: opts.planFirst }), ...(opts.project === undefined ? {} : { project: opts.project }), ...(opts.workMode === undefined ? {} : { workMode: opts.workMode }) });
   if (opts.stub !== undefined) await writeStub(fx.home, job.id, opts.stub);
   return { ...fx, h, job };
 }
@@ -32,7 +32,7 @@ describe('a feature job through the stub runner', () => {
   });
 
   it('gives each agent its own worktree on a branch mind/<job>/<role>, kept after the job', async () => {
-    const { h, repo, job, home } = await start();
+    const { h, repo, job, home } = await start({ workMode: 'worktree' });
     const done = await h.run(job.id);
     const branches = git(repo, 'branch', '--list', `mind/${job.id}/*`).split('\n').map((b) => b.replace(/^[+* ]+/, ''));
     expect(branches).toEqual([`mind/${job.id}/builder`, `mind/${job.id}/plan-reviewer`, `mind/${job.id}/planner`, `mind/${job.id}/reviewer`]);
@@ -297,7 +297,7 @@ describe('job-scoped helpers', () => {
   });
 
   it('are not run again when the same phase is retried', async () => {
-    const { h, job } = await start({ stub: { ...keeper, behavior: { reviewer: { fail: true } } } });
+    const { h, job } = await start({ stub: { ...keeper, behavior: { reviewer: { fail: true } } }, workMode: 'worktree' });
     const parked = await h.run(job.id);
     expect(parked.park).toMatchObject({ kind: 'agent_failed', from: 'review' });
     const keeperRuns = parked.agents.find((a) => a.id === 'hire-keeper')?.attempts;

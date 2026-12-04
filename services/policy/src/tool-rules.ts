@@ -86,7 +86,8 @@ function denyPatterns(r: CommandRule): string[] {
  * The tool rules for one role, from the policy. An allow rule is written only when Claude Code can state it
  * exactly: rules that depend on the paths or the branch involved, or that carry a wildcard, are left out, which
  * only narrows what the agent may do. A deny rule is written whole, ignoring its conditions, for the same reason. Edits are limited by path to the agent's deliverables, and to its worktree
- * when its role may write. Throws for a role the policy does not know.
+ * when its role may write, minus the worktree's `.git`. `worktree` is wherever the agent works: its own git worktree, or
+ * in direct mode the project's own checkout. Throws for a role the policy does not know.
  */
 export function claudeToolRules(policy: Policy, role: string, worktree: string, extras: ToolRuleExtras = {}): ToolRules {
   const ceiling = policy.roles[role];
@@ -126,7 +127,9 @@ export function claudeToolRules(policy: Policy, role: string, worktree: string, 
     ...bashAllow,
     ...bashGrants,
   ];
-  const deny = [...(extras.jobDir === undefined ? [] : JOB_FILES.map((f) => editRule(join(extras.jobDir as string, f)))), ...bashDeny, ...EVASIONS.map(bashRule)];
+  // The working directory may be the project's own checkout, whose `.git` is inside it: its config and hooks are the harness's.
+  const gitDir = ceiling.write ? [editRule(join(worktree, '.git')), editRule(join(worktree, '.git', '**'))] : [];
+  const deny = [...(extras.jobDir === undefined ? [] : JOB_FILES.map((f) => editRule(join(extras.jobDir as string, f)))), ...gitDir, ...bashDeny, ...EVASIONS.map(bashRule)];
   const tools = ['Read', 'Glob', 'Grep', ...(ceiling.write || deliverables.length > 0 ? ['Write'] : []), ...(ceiling.write ? ['Edit'] : []), 'Bash'];
   return { tools, allow: [...new Set(allow)], deny: [...new Set(deny)] };
 }

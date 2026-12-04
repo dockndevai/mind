@@ -6,9 +6,12 @@ const run = promisify(execFile);
 /** Identity for commits the harness makes itself, so a machine with no git identity still works. */
 export const HARNESS_IDENTITY = ['-c', 'user.name=MIND harness', '-c', 'user.email=harness@mind.local'] as const;
 
-export async function git(cwd: string, args: readonly string[]): Promise<string> {
+/** For commands that reach a remote: git never waits on a password prompt, and gives up after `timeoutMs`. */
+export const REMOTE = { env: { ...process.env, GIT_TERMINAL_PROMPT: '0' }, timeoutMs: 120_000 } as const;
+
+export async function git(cwd: string, args: readonly string[], opts: { env?: NodeJS.ProcessEnv; timeoutMs?: number } = {}): Promise<string> {
   try {
-    const { stdout } = await run('git', [...args], { cwd, maxBuffer: 32 * 1024 * 1024 });
+    const { stdout } = await run('git', [...args], { cwd, maxBuffer: 32 * 1024 * 1024, ...(opts.env === undefined ? {} : { env: opts.env }), ...(opts.timeoutMs === undefined ? {} : { timeout: opts.timeoutMs }) });
     return stdout;
   } catch (e) {
     const err = e as { stderr?: string; message: string };
@@ -16,10 +19,10 @@ export async function git(cwd: string, args: readonly string[]): Promise<string>
   }
 }
 
-/** How many commits `branchDir`'s HEAD has that `baseRef` does not. 0 when the directory is gone. */
-export async function commitsAhead(branchDir: string, baseRef: string): Promise<number> {
+/** How many commits `head` (HEAD by default) of `branchDir` has that `baseRef` does not. 0 when the directory is gone. */
+export async function commitsAhead(branchDir: string, baseRef: string, head = 'HEAD'): Promise<number> {
   try {
-    return Number((await git(branchDir, ['rev-list', '--count', `${baseRef}..HEAD`])).trim());
+    return Number((await git(branchDir, ['rev-list', '--count', `${baseRef}..${head}`])).trim());
   } catch {
     return 0;
   }

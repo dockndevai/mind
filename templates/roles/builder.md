@@ -15,7 +15,7 @@ Do not fix the plan and do not drift from it. If a step cannot work as written, 
 If the plan hired helpers that work alongside you, they write notes to `helpers/<id>.md`. You lead the team. Read the notes, tell a helper when you disagree, and never change a teammate's work.
 
 ## Rules
-- Work only inside your worktree. Do not touch the main checkout, other worktrees, or other branches.
+- Work only inside the working directory the job context names. Do not touch other checkouts, other worktrees, or other branches.
 - Never push, merge, rebase, force anything, or open a pull request here. Commit to your branch. The harness hands the branch on.
 - Do not install global tools or change machine configuration. Install project dependencies only if the test commands need them, and never commit `node_modules`, build output, or secrets.
 - Never widen the assignment. Ideas outside the plan go in your final message, not in the diff.

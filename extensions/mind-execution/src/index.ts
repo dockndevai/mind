@@ -30,7 +30,7 @@ const newJobParameters = Type.Object({
 });
 
 const NEW_JOB_DESCRIPTION =
-  "Start a MIND job: agents plan, build, test and review a change in a local git repository, in the background. Use it when the user asks you to build or fix something in a repo. The repo must be the absolute path of an existing local git repository, or give project for a project that runs on a remote worker. Returns the job id at once, and the job is recorded as yours, so MIND tells you when it needs the user, stalls or ends. With planFirst the job holds after planning for the user's approval. The title is one sentence, and the agents have nothing else to go on unless you give a brief: always write one from the conversation, covering the goal, the constraints, what the user said, any links, decisions already made, related jobs, and what done looks like. Agents on other jobs in the same repository are told about this one, and a job whose plan touches the same files as a job already building waits for the user.";
+  "Start a MIND job: agents plan, build, test and review a change in a local git repository, in the background. Use it when the user asks you to build or fix something in a repo. The repo must be the absolute path of an existing local git repository, or give project for a project that runs on a remote worker. Returns the job id at once, and the job is recorded as yours, so MIND tells you when it needs the user, stalls or ends. With planFirst the job holds after planning for the user's approval. The title is one sentence, and the agents have nothing else to go on unless you give a brief: always write one from the conversation, covering the goal, the constraints, what the user said, any links, decisions already made, related jobs, and what done looks like. By default the agents work in the repository's own checkout, on the branch it has checked out, and commit there: the job waits for the user if the checkout has uncommitted changes or cannot pull, jobs on one checkout run one at a time, and when the work passes the user is asked whether to push. A project set to worktree mode gives each agent its own worktree instead, and there a job whose plan touches the same files as a job already building waits for the user.";
 
 const jobIdParam = (description: string) => Type.String({ minLength: 1, maxLength: 128, description });
 
@@ -75,7 +75,7 @@ export default defineToolPlugin({
       name: 'mind_job_answer',
       label: 'Answer a job',
       description:
-        'Answer a parked job: an approval word such as yes, go or lgtm, or feedback in plain words. Answer for the user only when what they have already told you settles the question; otherwise ask them and relay their reply. Never invent a preference. The job then continues in the background.',
+        'Answer a parked job: an approval word such as yes, go or lgtm, or feedback in plain words. A job that finished in the project\'s own checkout and waits to push takes push (MIND pushes its commits to the branch\'s upstream, never forced) or done (it ends without pushing); push only when the user said to. Answer for the user only when what they have already told you settles the question; otherwise ask them and relay their reply. Never invent a preference. The job then continues in the background.',
       parameters: Type.Object({
         id: jobIdParam('The id of the job that is waiting for the user.'),
         text: Type.String({ minLength: 1, maxLength: 5000, description: 'The user\'s answer.' }),
@@ -98,7 +98,7 @@ export default defineToolPlugin({
     tool({
       name: 'mind_job_cancel',
       label: 'Cancel a job',
-      description: 'Cancel a job and stop its agents. Use it only when the user asks. Its branches and files stay.',
+      description: 'Cancel a job and stop its agents. Use it only when the user asks. Its commits, branches and files stay: nothing is reset or discarded.',
       parameters: Type.Object({ id: jobIdParam('The job id.') }),
       workspaceAccess: false,
       execute: (params, config) => jobCancel(open(config), params),

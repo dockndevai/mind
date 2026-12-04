@@ -109,7 +109,7 @@ describe('what the user is told, exactly once', () => {
     await w.stub(job.id, { usage: { costUsd: 0.1, inputTokens: 500, outputTokens: 50 } });
     await w.harness.run(job.id);
     await w.watch();
-    expect(w.notifier.sent).toEqual([`Job ${job.id} (Ship it) is done. The reviewer passed it. The work is on branch mind/${job.id}/builder, which is not pushed. It cost $0.40.`]);
+    expect(w.notifier.sent).toEqual([`Job ${job.id} (Ship it) is done. The reviewer passed it. Its 1 commit is on branch main in ${w.repo}, not pushed. It cost $0.40.`]);
   });
 
   it('a cancelled job: one message', async () => {
@@ -117,7 +117,7 @@ describe('what the user is told, exactly once', () => {
     const job = await w.newJob('Never mind');
     await w.harness.cancel(job.id);
     await w.watch();
-    expect(w.notifier.sent).toEqual([`Job ${job.id} (Never mind) was cancelled. Its branches and files are kept.`]);
+    expect(w.notifier.sent).toEqual([`Job ${job.id} (Never mind) was cancelled. It made no commits on branch main in ${w.repo}. Nothing was reset or discarded.`]);
   });
 
   it('a stall: nothing at 30 minutes, one message at 90, nothing more after', async () => {
@@ -200,7 +200,7 @@ describe('the flaky path on a home nobody has told yet', () => {
     expect(flaky.sent).toEqual([]);
     await runWatch({ home, once: true, notifier: flaky }, () => undefined, () => silent);
     await runWatch({ home, once: true, notifier: flaky }, () => undefined, () => silent);
-    expect(flaky.sent).toEqual([`Job ${job.id} (Flaky) was cancelled. Its branches and files are kept.`]);
+    expect(flaky.sent).toEqual([`Job ${job.id} (Flaky) was cancelled. It made no commits on branch main in ${repo}. Nothing was reset or discarded.`]);
   });
 });
 

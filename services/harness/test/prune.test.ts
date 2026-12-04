@@ -10,13 +10,13 @@ describe('prune', () => {
     const fx = await fixture();
     const c = clock();
     const h = harnessFor(fx.home, c.now);
-    const old = await h.create({ repo: fx.repo, title: 'Old', runner: 'stub' });
+    const old = await h.create({ repo: fx.repo, title: 'Old', runner: 'stub', workMode: 'worktree' });
     await h.run(old.id);
     const done = await h.jobs.read(old.id);
     c.advance(60 * 24 * 10);
-    const fresh = await h.create({ repo: fx.repo, title: 'Fresh', runner: 'stub' });
+    const fresh = await h.create({ repo: fx.repo, title: 'Fresh', runner: 'stub', workMode: 'worktree' });
     await h.run(fresh.id);
-    const running = await h.create({ repo: fx.repo, title: 'Running', runner: 'stub' });
+    const running = await h.create({ repo: fx.repo, title: 'Running', runner: 'stub', workMode: 'worktree' });
     await h.advance(running.id);
     c.advance(60 * 24 * 5);
 
@@ -40,15 +40,15 @@ describe('create', () => {
   it('refuses a directory that is not a git repository and an empty title', async () => {
     const fx = await fixture();
     const h = harnessFor(fx.home);
-    await expect(h.create({ repo: fx.root, title: 'x', runner: 'stub' })).rejects.toThrow();
-    await expect(h.create({ repo: fx.repo, title: '  ', runner: 'stub' })).rejects.toThrow(/needs a title/);
-    await expect(h.create({ repo: fx.repo, title: 'x', project: 'bad name', runner: 'stub' })).rejects.toThrow(/cannot be a project name/);
-    await expect(h.create({ repo: fx.repo, title: 'x', baseRef: 'nope', runner: 'stub' })).rejects.toThrow(/commit "nope"/);
+    await expect(h.create({ repo: fx.root, title: 'x', runner: 'stub', workMode: 'worktree' })).rejects.toThrow();
+    await expect(h.create({ repo: fx.repo, title: '  ', runner: 'stub', workMode: 'worktree' })).rejects.toThrow(/needs a title/);
+    await expect(h.create({ repo: fx.repo, title: 'x', project: 'bad name', runner: 'stub', workMode: 'worktree' })).rejects.toThrow(/cannot be a project name/);
+    await expect(h.create({ repo: fx.repo, title: 'x', baseRef: 'nope', runner: 'stub', workMode: 'worktree' })).rejects.toThrow(/commit "nope"/);
   });
   it('pins the base to a commit so later commits do not move it', async () => {
     const fx = await fixture();
     const h = harnessFor(fx.home);
-    const j = await h.create({ repo: fx.repo, title: 'pinned', runner: 'stub' });
+    const j = await h.create({ repo: fx.repo, title: 'pinned', runner: 'stub', workMode: 'worktree' });
     expect(j.baseRef).toBe(git(fx.repo, 'rev-parse', 'HEAD'));
     expect(j.project).toBe('repo');
   });

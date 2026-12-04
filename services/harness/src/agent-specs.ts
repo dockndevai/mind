@@ -30,6 +30,10 @@ export const branchFor = (job: Pick<Job, 'id'>, agentId: string): string => `min
 
 const slug = (s: string): string => s.toLowerCase().replace(/\s+/g, '-');
 
+/** Where an agent works: in direct mode the project's own checkout on its branch, else its own worktree on its own branch. */
+const placeOf = (home: string, job: Job, id: string): Pick<AgentSpec, 'branch' | 'worktree'> =>
+  job.checkout === undefined ? { branch: branchFor(job, id), worktree: paths(home).worktree(job.project, job.id, id) } : { branch: job.checkout.branch, worktree: job.repo };
+
 /** A phase's agent. A resident whose role names it fills the seat and brings its persona and model. */
 export function phaseSpec(opts: { home: string; job: Job; phase: AgentPhase; tiers: TierModels; residents: readonly Resident[] }): AgentSpec {
   const { home, job, phase } = opts;
@@ -50,8 +54,7 @@ export function phaseSpec(opts: { home: string; job: Job; phase: AgentPhase; tie
     skills: resident === undefined ? [] : [...resident.skills],
     skillsUsed: resident === undefined ? [] : [...resident.equipped],
     ...(resident === undefined ? {} : { resident }),
-    branch: branchFor(job, id),
-    worktree: paths(home).worktree(job.project, job.id, id),
+    ...placeOf(home, job, id),
     // Later phases look at the builder's code, so they start from it.
     baseFrom: phase === 'test' || phase === 'review' ? (builder?.branch ?? job.baseRef) : job.baseRef,
     deliverables: spec.deliverable === null ? [] : [join(paths(home).jobDir(job.id), spec.deliverable)],
@@ -76,8 +79,7 @@ export function helperSpec(opts: { home: string; job: Job; decision: SeatDecisio
     skillsUsed: resident === undefined ? [] : [...resident.equipped],
     ...(seat.feeds === undefined ? {} : { feeds: seat.feeds }),
     ...(resident === undefined ? {} : { resident }),
-    branch: branchFor(job, agent.id),
-    worktree: paths(home).worktree(job.project, job.id, agent.id),
+    ...placeOf(home, job, agent.id),
     baseFrom: job.baseRef,
     deliverables: [join(paths(home).jobDir(job.id), 'helpers', `${agent.id}.md`)],
   };
