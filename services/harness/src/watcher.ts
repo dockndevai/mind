@@ -1,7 +1,8 @@
 import { isActive, type Job, type UserEvent, type WatcherConfig } from '@openclaw-mind/contracts';
-import { failingRoles, openMemory, type Failing } from '@openclaw-mind/memory';
+import { failingRoles, openMemory, readJsonFile, writeJsonAtomic, type Failing } from '@openclaw-mind/memory';
 import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { digestStateSchema, planDigest } from './digest.js';
 import { currentEvents } from './events.js';
 import { paths, readHarnessConfig } from './files.js';
 import type { Harness } from './harness.js';
@@ -81,7 +82,8 @@ export interface SweepReport {
   /**
    * What the user should hear about after this sweep: jobs parked for them, jobs that just ended, and the stall
    * and dead-agent alerts that are open. It is everything current, not only what is new, so the caller sends each
-   * through the dispatcher, which sends an event once.
+   * through the dispatcher, which sends an event once. A digest is there only when one is due, and is the one thing
+   * that is not current state: the sweep records it as sent, so a digest whose send fails is not retried before the next is due.
    */
   events: UserEvent[];
   text: string;
@@ -172,7 +174,16 @@ export function openWatcher(opts: {
     const text = renderReport({ at, jobs: after, raised, promoted, lost, launched, pruned, pruneFailed, open: stillOpen });
     await mkdir(dirname(p.report), { recursive: true });
     await writeFile(p.report, text);
-    return { at: at.toISOString(), raised, promoted, lost, pruned, launched, events: await currentEvents(home, after, stillOpen, at), text };
+    const events = await currentEvents(home, after, stillOpen, at);
+    // The digest keeps the user posted while work runs. `quiet` leaves it out, and its clock stands still.
+    if (harnessConfig.notify.progress === 'checkpoints') {
+      const digest = await planDigest({ home, jobs: after, last: (await readJsonFile(p.digest, digestStateSchema.nullable(), null)) ?? undefined, now: at, config: harnessConfig.notify });
+      if (digest !== undefined) {
+        events.push(...digest.events);
+        await writeJsonAtomic(p.digest, digest.state);
+      }
+    }
+    return { at: at.toISOString(), raised, promoted, lost, pruned, launched, events, text };
   }
 
   return { sweep };

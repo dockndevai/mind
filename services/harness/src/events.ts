@@ -2,7 +2,10 @@ import { isActive, isTerminal, jobCost, type Alert, type Approval, type Job, typ
 import { openPolicy } from '@openclaw-mind/policy';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { paths } from './files.js';
+import { estimateJob } from './estimate.js';
+import { paths, readHarnessConfig } from './files.js';
+import { inFlight, latestProgress } from './progress.js';
+import { openJobs } from './store.js';
 
 /** Where a harness or a watcher reports what the user should hear about. */
 export type EventSink = (event: UserEvent) => void | Promise<void>;
@@ -46,6 +49,29 @@ function parkedEvent(job: Job): UserEvent | undefined {
   return { type: 'parked', kind: park.kind, from: park.from, reason: park.reason, missing: park.missing, ...base };
 }
 
+/** A plan-first job's hold carries what jobs like it have taken, so the user can decide with the cost in view. */
+async function heldEvent(home: string, job: Job): Promise<UserEvent | undefined> {
+  const event = parkedEvent(job);
+  if (event?.type !== 'plan_hold') return event;
+  const { jobs } = await openJobs(home).list();
+  return { ...event, estimate: estimateJob(jobs.filter((j) => j.id !== job.id), { type: job.type, project: job.project, repo: job.repo }) };
+}
+
+/** What finished when a job moved between two phases an agent works in. A move out of a park or the queue is the user's own doing. */
+const MILESTONES: Record<string, string> = {
+  'plan_review>build': 'The plan passed review.',
+  'plan_review>plan': 'The plan did not pass review, so the planner is revising it.',
+  'build>test': 'The build is done.',
+  'build>review': 'The build is done.',
+  'test>review': 'Testing is done.',
+};
+
+function checkpointEvent(before: Job, after: Job): UserEvent | undefined {
+  const milestone = MILESTONES[`${before.phase}>${after.phase}`];
+  if (milestone === undefined) return undefined;
+  return { type: 'checkpoint', milestone, from: before.phase, to: after.phase, elapsedMinutes: minutesBetween(Date.parse(after.createdAt), Date.parse(after.updatedAt)), costUsd: jobCost(after).costUsd, job: after.id, title: after.title, at: after.updatedAt };
+}
+
 async function endedEvent(home: string, job: Job): Promise<UserEvent | undefined> {
   const base = { job: job.id, title: job.title, at: job.updatedAt };
   if (job.phase === 'cancelled') return { type: 'cancelled', ...base };
@@ -54,13 +80,15 @@ async function endedEvent(home: string, job: Job): Promise<UserEvent | undefined
 }
 
 /**
- * What a job's move from `before` to `after` is news for: it parked for the user, or it ended. A phase change is not
- * news, and neither is a warning. The harness calls this on every transition, so the user hears at once.
+ * What a job's move from `before` to `after` is news for: it parked for the user, it ended, or, unless `notify.progress`
+ * is `quiet`, it finished a milestone. Warnings are not news here. The harness calls this on every transition, so the
+ * user hears at once.
  */
 export async function transitionEvents(home: string, before: Job, after: Job): Promise<UserEvent[]> {
   if (before.phase === after.phase) return [];
   if (after.phase === 'need_human' && after.park?.kind === 'awaiting_approval') return waitingApprovals(home, after);
-  const event = after.phase === 'need_human' ? parkedEvent(after) : isTerminal(after.phase) ? await endedEvent(home, after) : undefined;
+  const event = after.phase === 'need_human' ? await heldEvent(home, after) : isTerminal(after.phase) ? await endedEvent(home, after) : checkpointEvent(before, after);
+  if (event?.type === 'checkpoint' && (await readHarnessConfig(home)).notify.progress === 'quiet') return [];
   return event === undefined ? [] : [event];
 }
 
@@ -75,18 +103,24 @@ const minutesBetween = (from: number, to: number): number => Math.max(0, Math.fl
 
 /**
  * Everything the user should know about right now, from the state on disk: jobs parked for them, jobs that just
- * ended, and the stall and dead-agent alerts the sweep has raised. The sweep sends these through the dispatcher,
- * which sends each once, so an event the job runner already announced is skipped and one that failed to send is
+ * ended, agents that say they are blocked, and the stall and dead-agent alerts the sweep has raised. The sweep sends
+ * these through the dispatcher, which sends each once, so an event the job runner already announced is skipped and one that failed to send is
  * sent again. Keys match `transitionEvents` for the same occurrence.
  */
 export async function currentEvents(home: string, jobs: readonly Job[], alerts: readonly Alert[], now: Date): Promise<UserEvent[]> {
   const out: UserEvent[] = [];
   for (const job of jobs) {
-    const parked = parkedEvent(job);
+    const parked = await heldEvent(home, job);
     if (parked !== undefined) out.push(parked);
     if (isTerminal(job.phase) && now.getTime() - Date.parse(job.updatedAt) < RECENT_END_MS) {
       const ended = await endedEvent(home, job);
       if (ended !== undefined) out.push(ended);
+    }
+  }
+  // An agent that says it is blocked is news while it runs. Once it posts anything newer, or stops, it is not.
+  for (const job of jobs.filter((j) => j.worker === undefined && inFlight(j))) {
+    for (const line of await latestProgress(home, job.id)) {
+      if (line.status === 'blocked' && job.agents.some((a) => a.id === line.agent && a.status === 'running')) out.push({ type: 'blocked', agent: line.agent, text: line.text, job: job.id, title: job.title, at: line.at });
     }
   }
   const byId = new Map(jobs.map((j) => [j.id, j]));

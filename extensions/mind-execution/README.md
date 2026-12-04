@@ -4,8 +4,9 @@ Lets an orchestrator run MIND jobs from a conversation, and relay the user's ans
 
 | Tool | What it does |
 |---|---|
-| `mind_job_new(repo, title, type?, tags?, planFirst?, brief?)` | Creates a job on the `claude` runner and starts `mind job run <id>` detached, so the tool returns the job id at once. `brief` (up to 20,000 characters) is the orchestrator's account of what the user wants, which every agent on the job reads. |
-| `mind_job_status(id?)` | One job in detail, or the newest jobs. Says which wait for the user and why. |
+| `mind_job_new(repo, title, type?, tags?, planFirst?, brief?)` | Creates a job on the `claude` runner and starts `mind job run <id>` detached, so the tool returns the job id and an estimate at once. `brief` (up to 20,000 characters) is the orchestrator's account of what the user wants, which every agent on the job reads. |
+| `mind_job_estimate(repo or project, type?)` | What a job like this has taken before: median and 80th-percentile working time, median cost and tokens, and how many finished jobs it rests on. With no history it gives a labelled default. `mind_job_new` returns the same estimate. |
+| `mind_job_status(id?)` | One job in detail, or the newest jobs. Says which wait for the user and why, and for one job the newest progress line each agent posted. |
 | `mind_job_answer(id, text)` | Hands a parked job the user's answer and runs it on in the background. |
 | `mind_job_brief(id, text)` | Appends a dated update to the brief of a job that has not ended, and posts it to the running team's discussion. An ended job is refused. |
 | `mind_job_cancel(id)` | Cancels a job and stops its agents. |

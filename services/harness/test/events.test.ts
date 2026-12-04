@@ -1,11 +1,15 @@
 import { type UserEvent } from '@openclaw-mind/contracts';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { openWatcher } from '../src/watcher.js';
 import { agent, clock, fixture, harnessFor, jobFile, writeStub } from './helpers.js';
 
-/** A harness that records every event it announces. */
+/** A harness that records every event it announces. These tests are about what needs the user, so they run `quiet`. */
 async function setup(opts: { stub?: Record<string, unknown>; planFirst?: boolean; type?: 'feature' | 'review' | 'cleanup'; sink?: (e: UserEvent) => void } = {}) {
   const fx = await fixture();
+  await mkdir(fx.home, { recursive: true });
+  await writeFile(join(fx.home, 'harness.json'), JSON.stringify({ notify: { progress: 'quiet' } }));
   const c = clock();
   const events: UserEvent[] = [];
   const h = harnessFor(fx.home, c.now, opts.sink ?? ((e) => void events.push(e)));
@@ -21,7 +25,7 @@ describe('what the harness announces', () => {
     expect(events).toEqual([{ type: 'done', job: job.id, title: 'Add a thing', at: expect.any(String), outcome: 'The reviewer passed it.', branch: `mind/${job.id}/builder`, costUsd: 1 }]);
   });
 
-  it('says nothing about phase changes, retries that succeed or warnings', async () => {
+  it('in quiet mode says nothing about phase changes, retries that succeed or warnings', async () => {
     const { h, job, events } = await setup({ stub: { planReviewVerdicts: ['fail', 'pass'] } });
     await h.run(job.id);
     expect(events.map((e) => e.type)).toEqual(['done']);

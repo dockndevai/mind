@@ -1,6 +1,8 @@
 export * from './agent-specs.js';
 export * from './alerts.js';
 export * from './checks.js';
+export * from './digest.js';
+export * from './estimate.js';
 export * from './events.js';
 export * from './files.js';
 export * from './git.js';
@@ -9,6 +11,7 @@ export * from './instructions.js';
 export * from './ledger.js';
 export * from './machine.js';
 export * from './parallel.js';
+export * from './progress.js';
 export * from './projects.js';
 export * from './runner.js';
 export * from './runners/claude.js';

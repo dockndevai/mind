@@ -1,4 +1,4 @@
-import type { AgentPhase, ParkKind, UserEvent } from '@openclaw-mind/contracts';
+import { duration, estimateSentence, type AgentPhase, type DigestEntry, type ParkKind, type UserEvent } from '@openclaw-mind/contracts';
 
 /** A list longer than this is cut and ends with "and N more". */
 export const MAX_LIST_ITEMS = 5;
@@ -22,8 +22,8 @@ const words = (s: string): string => s.replace(/[-_]+/g, ' ');
 const dollars = (usd: number): string => `$${usd.toFixed(2)}`;
 
 /** Lines for list-shaped data: at most five, then how many more there are. */
-export function listLines(items: readonly string[]): string[] {
-  const shown = items.slice(0, MAX_LIST_ITEMS).map((i) => `- ${oneLine(i, 120)}`);
+export function listLines(items: readonly string[], width = 120): string[] {
+  const shown = items.slice(0, MAX_LIST_ITEMS).map((i) => `- ${oneLine(i, width)}`);
   return items.length > MAX_LIST_ITEMS ? [...shown, `and ${items.length - MAX_LIST_ITEMS} more`] : shown;
 }
 
@@ -58,6 +58,10 @@ function parkedAsk(kind: ParkKind, job: string): string {
 
 const phaseName = (p: AgentPhase | string): string => words(p);
 
+/** One job of a digest on one line: where it is, how long and how much, whom it waits on, and its newest progress line. */
+const digestLine = (e: DigestEntry): string =>
+  `${e.job} (${oneLine(e.title, 40)}): ${phaseName(e.phase)}, ${duration(e.elapsedMinutes)} in${e.costUsd > 0 ? `, ${dollars(e.costUsd)}` : ''}, waiting on ${e.waitingOn}.${e.progress === undefined ? '' : ` Latest: ${oneLine(e.progress, 80)}`}`;
+
 /**
  * ARCHITECTURE: Talking to the user. The one place a message to the user is written.
  * Two to six short sentences, what happened first. A list only for list-shaped data. When the user must decide,
@@ -69,7 +73,7 @@ export function formatForUser(event: UserEvent): string {
     case 'question':
       return [`${about(event)} is paused: the ${words(event.asker)} has a question for you.`, `${sentence(event.question)} Reply with your answer, or: answer ${event.job} <your answer>`].join('\n');
     case 'plan_hold':
-      return [`${about(event)} has a plan that passed review. It is paused before any code is written.`, `Build it as planned, or change the plan? Reply: approve ${event.job}, or say what to change.`].join('\n');
+      return [`${about(event)} has a plan that passed review. It is paused before any code is written.`, ...(event.estimate === undefined ? [] : [estimateSentence(event.estimate)]), `Build it as planned, or change the plan? Reply: approve ${event.job}, or say what to change.`].join('\n');
     case 'parked': {
       const missingOutput = event.kind === 'missing_outputs' || event.kind === 'no_verdict';
       const lead = missingOutput ? `${about(event)} is paused: the ${phaseName(event.from)} phase ended without what it must produce.` : `${about(event)} is paused in ${phaseName(event.from)}: ${sentence(event.reason)}`;
@@ -81,6 +85,16 @@ export function formatForUser(event: UserEvent): string {
       return [`${about(event)} has been in ${phaseName(event.phase)} for ${event.minutes} minutes without finishing the phase.`, `Keep waiting, or stop it? Reply: cancel ${event.job} to stop it, or ignore this to keep waiting.`].join('\n');
     case 'dead_agent':
       return [`The ${words(event.agent)} on ${about(event).replace(/^Job/, 'job')} stopped running: its process is gone.`, 'The job is paused.', `Retry it? Reply: answer ${event.job} go, or cancel ${event.job}.`].join('\n');
+    case 'checkpoint':
+      return `${about(event)}: ${event.milestone} It is now in ${phaseName(event.to)}, ${duration(event.elapsedMinutes)} in${event.costUsd > 0 ? ` and ${dollars(event.costUsd)} so far` : ''}.`;
+    case 'blocked':
+      return [`The ${words(event.agent)} on ${about(event).replace(/^Job/, 'job')} says it is blocked: ${sentence(event.text)}`, `Can you unblock it? Say what it should do and it goes in the job's brief, or reply: cancel ${event.job} to stop it.`].join('\n');
+    case 'digest':
+      return [
+        `MIND check-in: ${event.jobs.length} job${event.jobs.length === 1 ? '' : 's'} in flight.`,
+        ...listLines(event.jobs.map(digestLine), 220),
+        event.jobs.some((j) => j.needsUser) ? 'Some wait on you: answer their notices to move them on.' : 'Nothing needs you right now.',
+      ].join('\n');
     case 'done':
       return `${about(event)} is done. ${sentence(event.outcome)} The work is on branch ${event.branch}, which is not pushed.${event.costUsd > 0 ? ` It cost ${dollars(event.costUsd)}.` : ''}`;
     case 'cancelled':

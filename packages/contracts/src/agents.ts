@@ -3,7 +3,9 @@ import { z } from 'zod';
 /** The agent community: residents, hires, messages and skills. Files live under `<MIND home>` (ADR-0013, 0014, 0016). */
 export const TIERS = ['low', 'mid', 'high'] as const;
 export const SEAT_SCOPES = ['phase', 'job'] as const;
-export const MESSAGE_TYPES = ['Assign', 'TeamChat', 'PhaseChange', 'Teardown', 'NeedHuman', 'HumanAnswer'] as const;
+export const MESSAGE_TYPES = ['Assign', 'TeamChat', 'PhaseChange', 'Teardown', 'NeedHuman', 'HumanAnswer', 'Progress'] as const;
+/** What a `Progress` message says about its sender: it reached a milestone, or it is stuck and the user may need to know. */
+export const PROGRESS_STATUSES = ['working', 'blocked'] as const;
 /** A plan may name at most this many helpers (ADR-0014). */
 export const MAX_SEATS = 4;
 /** Message parties that are not agents on a team. */
@@ -102,6 +104,8 @@ export const messageSchema = z.discriminatedUnion('type', [
   z.object({ ...base, type: z.literal('Teardown'), payload: z.object({ reason: nonEmpty }) }),
   z.object({ ...base, type: z.literal('NeedHuman'), payload: z.object({ question: nonEmpty }) }),
   z.object({ ...base, type: z.literal('HumanAnswer'), payload: z.object({ answer: nonEmpty }) }),
+  /** An agent's short account of where it is, to the harness. `blocked` is raised with the user at once. */
+  z.object({ ...base, type: z.literal('Progress'), payload: z.object({ status: z.enum(PROGRESS_STATUSES).default('working'), text: nonEmpty }) }),
 ]);
 export type Message = z.infer<typeof messageSchema>;
 export type MessageType = Message['type'];

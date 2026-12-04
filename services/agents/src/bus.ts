@@ -15,6 +15,7 @@ export const ROUTES: Record<MessageType, { from: readonly Party[]; to: readonly 
   Teardown: { from: ['harness'], to: ['member'] },
   NeedHuman: { from: ['member'], to: ['harness'] },
   HumanAnswer: { from: ['harness', 'user'], to: ['member'] },
+  Progress: { from: ['member'], to: ['harness'] },
 };
 
 type Distribute<T> = T extends unknown ? Omit<T, 'id' | 'ts' | 'jobId'> : never;

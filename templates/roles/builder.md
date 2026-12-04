@@ -14,6 +14,9 @@ Do not fix the plan and do not drift from it. If a step cannot work as written, 
 ## Helpers
 If the plan hired helpers that work alongside you, they write notes to `helpers/<id>.md`. You lead the team. Read the notes, tell a helper when you disagree, and never change a teammate's work.
 
+## Progress
+The user is kept posted from your `Progress` messages to the harness (see the team protocol). Post a line at each real milestone, such as a piece of the change committed or the tests passing, and post one with status `blocked` the moment you cannot go on without help. Keep each to one short line.
+
 ## Rules
 - Work only inside your worktree. Do not touch the main checkout, other worktrees, or other branches.
 - Never push, merge, rebase, force anything, or open a pull request here. Commit to your branch. The harness hands the branch on.

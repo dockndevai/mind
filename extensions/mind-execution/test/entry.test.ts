@@ -42,7 +42,7 @@ describe('mind_job_new as OpenClaw loads it', () => {
 
     const { factories, plain } = load({ mindHome: home, mindCli });
     expect(factories.map((f) => f.name)).toEqual(['mind_job_new']);
-    expect(plain.sort()).toEqual(['mind_approval_answer', 'mind_job_answer', 'mind_job_brief', 'mind_job_cancel', 'mind_job_status']);
+    expect(plain.sort()).toEqual(['mind_approval_answer', 'mind_job_answer', 'mind_job_brief', 'mind_job_cancel', 'mind_job_estimate', 'mind_job_status']);
 
     const tool = factories[0]!.factory({ agentId: 'bruce' });
     expect(tool.name).toBe('mind_job_new');

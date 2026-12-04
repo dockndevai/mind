@@ -15,6 +15,8 @@ export const paths = (home: string) => ({
   lock: (project: string): string => join(home, 'state', 'locks', `${project}.json`),
   alerts: join(home, 'state', 'watcher', 'alerts.jsonl'),
   report: join(home, 'state', 'watcher', 'last-report.txt'),
+  /** When the last digest went out and what it said, so the next one waits for news or for twice the interval. */
+  digest: join(home, 'state', 'watcher', 'digest.json'),
 });
 
 export const readTiers = (home: string): Promise<TierModels> => readJsonFile(paths(home).tiers, tiersSchema, DEFAULT_TIERS);

@@ -1,5 +1,5 @@
 import { openBus } from '@openclaw-mind/agents';
-import { PLAN_REVIEW_VERDICTS, PHASE_SPECS, type Verdict } from '@openclaw-mind/contracts';
+import { PLAN_REVIEW_VERDICTS, PHASE_SPECS, PROGRESS_STATUSES, type Verdict } from '@openclaw-mind/contracts';
 import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
@@ -26,6 +26,8 @@ const behaviorSchema = z.object({
   needs: z.string().optional(),
   /** Stop with the run's own spending cap reached, once. */
   hitBudget: z.boolean().optional(),
+  /** Progress lines this agent posts to the harness while it works, as an agent on a team would. */
+  progress: z.array(z.object({ status: z.enum(PROGRESS_STATUSES).default('working'), text: z.string().min(1) })).optional(),
 });
 
 /** `stub.json` in a job directory scripts the stub for that job. Every key is optional. */
@@ -166,6 +168,8 @@ export function createStubRunner(): AgentRunner {
           await appendFile(run.logFile, 'stub told to fail\n');
           return { code: 1, timedOut: false };
         }
+        // A planner works alone and has no bus to post to, so its lines go nowhere, as they would for a real agent.
+        for (const line of behavior.progress ?? []) await openBus(dirname(dirname(dirname(run.jobDir))), basename(run.jobDir)).send({ type: 'Progress', from: run.agentId, to: 'harness', payload: line }).catch(() => undefined);
         await produce(run, config);
         await appendFile(run.logFile, 'stub done\n');
         return {

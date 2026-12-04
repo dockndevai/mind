@@ -93,6 +93,66 @@ describe('formatForUser: exact messages', () => {
   });
 });
 
+describe('formatForUser: progress', () => {
+  const entry = { job: J, title: 'Add a thing', phase: 'build', elapsedMinutes: 42, costUsd: 1.2, waitingOn: 'builder', needsUser: false };
+
+  it('says what finished, where the job is now, how long it has run and what it has cost', () => {
+    expect(formatForUser({ type: 'checkpoint', milestone: 'The plan passed review.', from: 'plan_review', to: 'build', elapsedMinutes: 12, costUsd: 0.841, ...base })).toBe(
+      `Job ${J} (Add a thing): The plan passed review. It is now in build, 12 min in and $0.84 so far.`,
+    );
+    expect(formatForUser({ type: 'checkpoint', milestone: 'Testing is done.', from: 'test', to: 'review', elapsedMinutes: 75, costUsd: 0, ...base })).toBe(
+      `Job ${J} (Add a thing): Testing is done. It is now in review, 1h 15m in.`,
+    );
+  });
+
+  it('says an agent is blocked, asks what to do and keeps what the agent wrote on one line', () => {
+    expect(formatForUser({ type: 'blocked', agent: 'builder', text: 'The lockfile is out of date\nand I cannot install', ...base })).toBe(
+      `The builder on job ${J} (Add a thing) says it is blocked: The lockfile is out of date and I cannot install.\nCan you unblock it? Say what it should do and it goes in the job's brief, or reply: cancel ${J} to stop it.`,
+    );
+  });
+
+  it('lists every job in flight on one line, with whom it waits on and its newest progress line', () => {
+    const text = formatForUser({
+      type: 'digest',
+      job: J,
+      jobs: [
+        { ...entry, progress: 'Parser written, starting tests.' },
+        { ...entry, job: 'j-2', title: 'Fix the login', phase: 'need_human', elapsedMinutes: 130, costUsd: 0, waitingOn: 'you: the plan needs approval', needsUser: true },
+      ],
+      at: base.at,
+    });
+    expect(text).toBe(
+      [
+        'MIND check-in: 2 jobs in flight.',
+        `- ${J} (Add a thing): build, 42 min in, $1.20, waiting on builder. Latest: Parser written, starting tests.`,
+        '- j-2 (Fix the login): need human, 2h 10m in, waiting on you: the plan needs approval.',
+        'Some wait on you: answer their notices to move them on.',
+      ].join('\n'),
+    );
+  });
+
+  it('says nothing needs the user when nothing does, and cuts a long list at five', () => {
+    const jobs = Array.from({ length: 7 }, (_, i) => ({ ...entry, job: `j-${i}` }));
+    const lines = formatForUser({ type: 'digest', job: 'j-0', jobs, at: base.at }).split('\n');
+    expect(lines[0]).toBe('MIND check-in: 7 jobs in flight.');
+    expect(lines.slice(1, 6).every((l) => l.startsWith('- j-'))).toBe(true);
+    expect(lines.slice(6)).toEqual(['and 2 more', 'Nothing needs you right now.']);
+  });
+
+  it('puts what jobs like it have taken in a plan hold, before the question', () => {
+    const estimate = { type: 'feature' as const, basis: 'project' as const, basedOn: 4, minutes: { median: 38, p80: 62 }, costUsd: { median: 3.2 }, tokens: { median: 1_900_000 } };
+    expect(formatForUser({ type: 'plan_hold', estimate, ...base })).toBe(
+      [
+        `Job ${J} (Add a thing) has a plan that passed review. It is paused before any code is written.`,
+        'Based on 4 finished feature jobs in this project: about 38 min (80% finished within 1h 02m), $3.20 and 1.9M tokens at the median.',
+        `Build it as planned, or change the plan? Reply: approve ${J}, or say what to change.`,
+      ].join('\n'),
+    );
+    const none = { type: 'feature' as const, basis: 'defaults' as const, basedOn: 0, minutes: { median: 45, p80: 90 }, costUsd: { median: 5 }, tokens: { median: 2_500_000 } };
+    expect(formatForUser({ type: 'plan_hold', estimate: none, ...base }).split('\n')[1]).toBe('No history yet, so this is a rough default for a feature job: about 45 min (up to 1h 30m), $5.00 and 2.5M tokens.');
+  });
+});
+
 describe('formatForUser: the test message', () => {
   it('says it is a test and asks for nothing', () => {
     expect(formatForUser({ type: 'test', at: base.at })).toBe('This is a test message from MIND. If you can read it, job updates will reach you here. There is nothing to answer.');
@@ -113,6 +173,8 @@ describe('formatForUser: the contract', () => {
     { type: 'dead_agent', agent: 'hire-scout', ...base },
     { type: 'done', outcome: 'The reviewer passed it.', branch: 'mind/j/builder', costUsd: 1, ...base },
     { type: 'cancelled', ...base },
+    { type: 'checkpoint', milestone: 'The build is done.', from: 'build', to: 'review', elapsedMinutes: 30, costUsd: 2, ...base },
+    { type: 'blocked', agent: 'builder', text: 'No network, so it cannot install.', ...base },
   ];
   const sentences = (text: string): number => text.split('\n').filter((l) => !l.startsWith('- ') && !/^and \d+ more$/.test(l)).join(' ').split(/(?<=[.?!])\s+(?=[A-Z])/).length;
 
@@ -124,7 +186,7 @@ describe('formatForUser: the contract', () => {
     expect(text.startsWith('Job ') || text.startsWith('The ')).toBe(true);
   });
 
-  it.each(events.filter((e) => !['done', 'cancelled'].includes(e.type)).map((e) => [e.type + (e.type === 'parked' ? `/${e.kind}` : ''), e] as const))(
+  it.each(events.filter((e) => !['done', 'cancelled', 'checkpoint'].includes(e.type)).map((e) => [e.type + (e.type === 'parked' ? `/${e.kind}` : ''), e] as const))(
     '%s ends on one line that says how to reply',
     (_name, e) => {
       const last = formatForUser(e).split('\n').at(-1) as string;
@@ -134,7 +196,7 @@ describe('formatForUser: the contract', () => {
   );
 
   it('never ends a done or cancelled message on a question, since nothing is waiting', () => {
-    for (const e of events.filter((x) => ['done', 'cancelled'].includes(x.type))) expect(formatForUser(e)).not.toMatch(/\?/);
+    for (const e of events.filter((x) => ['done', 'cancelled', 'checkpoint'].includes(x.type))) expect(formatForUser(e)).not.toMatch(/\?/);
   });
 
   it('keeps everything on one line per sentence group: no blank lines, no markdown', () => {

@@ -76,6 +76,19 @@ describe('message bus', () => {
     expect((await bus.read('ana')).messages.map((m) => m.type)).toEqual(['HumanAnswer']);
   });
 
+  it('takes a progress line from a member to the harness and from no one else', async () => {
+    const { bus } = await teamOf();
+    await bus.send({ type: 'Progress', from: 'ana', to: 'harness', payload: { status: 'working', text: 'parser done' } });
+    await bus.send({ type: 'Progress', from: 'bo', to: 'harness', payload: { status: 'blocked', text: 'no network' } });
+    expect((await bus.read('harness')).messages.map((m) => m.type === 'Progress' && [m.from, m.payload.status, m.payload.text])).toEqual([
+      ['ana', 'working', 'parser done'],
+      ['bo', 'blocked', 'no network'],
+    ]);
+    await expect(bus.send({ type: 'Progress', from: 'harness', to: 'ana', payload: { status: 'working', text: 'x' } })).rejects.toThrow(/cannot come from harness/);
+    await expect(bus.send({ type: 'Progress', from: 'ana', to: 'bo', payload: { status: 'working', text: 'x' } })).rejects.toThrow(/cannot go to bo/);
+    await expect(bus.send({ type: 'Progress', from: 'ana', to: 'harness', payload: { status: 'working', text: '' } })).rejects.toThrow();
+  });
+
   it('posts to the discussion for everyone and rejects outsiders', async () => {
     const { bus } = await teamOf();
     await bus.discuss('bo', 'parser done');
@@ -121,6 +134,15 @@ describe('team protocol', () => {
     expect(text).toContain('state/jobs/job-1/a2a/discussion.jsonl');
     expect(text).toContain('Read the discussion: state/jobs/job-1/a2a/discussion.jsonl');
     expect(text).toContain('You are bo.');
-    expect(text.split('\n').length).toBeLessThan(20);
+    expect(text.split('\n').length).toBeLessThan(22);
+  });
+
+  it('tells the agent to report progress to the harness, with the line to append, and to flag a real blocker', async () => {
+    const { bus } = await teamOf();
+    const text = renderTeamProtocol(await bus.team(), 'bo');
+    expect(text).toContain('append one Progress line to state/jobs/job-1/a2a/inbox/harness.jsonl');
+    expect(text).toContain('"from":"bo","to":"harness","jobId":"job-1"');
+    expect(text).toContain('post one at each real milestone');
+    expect(text).toContain('"status":"blocked"');
   });
 });

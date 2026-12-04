@@ -1,7 +1,7 @@
 import { stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { JOB_TYPES, MAX_BRIEF_CHARS, isActive, jobId, type Job } from '@openclaw-mind/contracts';
-import { openProjects, type Harness } from '@openclaw-mind/harness';
+import { JOB_TYPES, MAX_BRIEF_CHARS, estimateSentence, isActive, jobId, type Job } from '@openclaw-mind/contracts';
+import { estimateJob, estimateNew, latestProgress, openProjects, type Harness, type ProgressLine } from '@openclaw-mind/harness';
 import { openPolicy } from '@openclaw-mind/policy';
 import { z } from 'zod';
 import type { JobRunner } from './runner.js';
@@ -29,6 +29,10 @@ export const newInput = z
   })
   .strict()
   .refine((v) => v.repo !== undefined || v.project !== undefined, { message: 'give repo, or project for a project that runs on a remote worker', path: ['repo'] });
+export const estimateInput = z
+  .object({ type: z.enum(JOB_TYPES).optional(), repo: text(1024).refine(isAbsolute, 'must be the absolute path of a local git repository').optional(), project: jobId.max(64).optional() })
+  .strict()
+  .refine((v) => v.repo !== undefined || v.project !== undefined, { message: 'give repo or project', path: ['repo'] });
 export const statusInput = z.object({ id: id.optional() }).strict();
 export const answerInput = z.object({ id, text: text(5000) }).strict();
 export const cancelInput = z.object({ id }).strict();
@@ -62,6 +66,12 @@ function describe(job: Job): string {
       return `working, in the ${job.phase.replace('_', ' ')} phase${job.worker === undefined ? '' : ` on worker ${job.worker}`}`;
   }
 }
+
+/** What an agent last said about itself, as the status tool shows it. */
+const progressOf = (lines: readonly ProgressLine[], agent: string): { progress?: { status: string; text: string; at: string } } => {
+  const line = lines.find((l) => l.agent === agent);
+  return line === undefined ? {} : { progress: { status: line.status, text: line.text, at: line.at } };
+};
 
 const summary = (job: Job) => ({
   id: job.id,
@@ -100,25 +110,43 @@ export async function jobNew(ex: Execution, input: unknown, orchestrator?: strin
       throw new Error(`Cannot start a job in ${remote ? `project ${project}` : where}: ${e instanceof Error ? e.message : String(e)}${remote ? '' : '. A job needs a local git repository with at least one commit.'}`);
     });
   const started = await runInBackground(ex, job);
+  const estimate = await estimateFor(ex, { type: job.type, project: job.project, ...(job.repo === '' ? {} : { repo: job.repo }) });
   const what = `${job.type} job ${job.id} for project ${job.project}${job.worker === undefined ? '' : ` on worker ${job.worker}`}`;
   return {
     ...summary(job),
-    message:
+    estimate,
+    message: `${
       started || job.worker !== undefined
         ? `Started ${what}. It runs in the background${job.planFirst ? ' and holds after the plan for your approval' : ''}. Ask for its status any time.`
-        : `Created ${what}. It is ${describe(job)} and starts when the project has a free slot.`,
+        : `Created ${what}. It is ${describe(job)} and starts when the project has a free slot.`
+    } Tell the user what to expect: ${estimateSentence(estimate)}`,
   };
+}
+
+/** What a job like this has taken before: history of the finished jobs of the type, widened from the project's own when it is thin. */
+async function estimateFor(ex: Execution, q: { type: Job['type']; project?: string; repo?: string }) {
+  const { jobs } = await ex.harness.jobs.list();
+  return estimateJob(jobs, q);
+}
+
+/** The estimate for a job that has not started, from the tool's input alone. A repository names its project when it is registered. */
+export async function jobEstimate(ex: Execution, input: unknown) {
+  const { type, repo, project } = parseInput(estimateInput, input);
+  const estimate = await estimateNew(ex.home, (await ex.harness.jobs.list()).jobs, { type, repo, project });
+  return { estimate, message: estimateSentence(estimate) };
 }
 
 export async function jobStatus(ex: Execution, input: unknown) {
   const { id: jobIdArg } = parseInput(statusInput, input);
   if (jobIdArg !== undefined) {
     const job = await ex.harness.jobs.read(jobIdArg);
+    const lines = await latestProgress(ex.home, job.id);
+    const newest = lines[0];
     return {
       ...summary(job),
-      agents: job.agents.map((a) => ({ role: a.id, status: a.status, model: a.model })),
+      agents: job.agents.map((a) => ({ role: a.id, status: a.status, model: a.model, ...progressOf(lines, a.id) })),
       timeline: job.history.slice(-5).map((h) => ({ at: h.at, from: h.from, to: h.to, ...(h.note === undefined ? {} : { note: h.note }) })),
-      message: `Job ${job.id} (${job.title}) is ${describe(job)}.`,
+      message: `Job ${job.id} (${job.title}) is ${describe(job)}.${newest === undefined ? '' : ` Latest from ${newest.agent}${newest.status === 'blocked' ? ' (blocked)' : ''}: ${newest.text}`}`,
     };
   }
   const { jobs } = await ex.harness.jobs.list();
