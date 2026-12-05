@@ -4,6 +4,7 @@ import { parseArgs } from 'node:util';
 import { OpenClawCli } from './openclaw/cli.js';
 import { DEFAULT_OFFICE_PORT, runOffice } from './commands/office.js';
 import { detachedJobRunner } from './detach.js';
+import { runBudget } from './commands/budget.js';
 import { runDecide, runDecisions } from './commands/decide.js';
 import { runDoctor } from './commands/doctor.js';
 import { runHire } from './commands/hire.js';
@@ -55,6 +56,7 @@ const USAGE = `Usage:
   mind skills [--home <dir>]
   mind skill propose|review|approve|accept|equip ...   (mind skill for details)
   mind hire --plan <plan.md> [--job <id>] [--home <dir>]   dry run
+  mind budget [--json] | set <key> <value> [--home <dir>]   spend against the daily cap and each job's estimate; change a limit
   mind job new|advance|run|status|estimate|answer|brief|cancel|prune ...   (mind job for details)
   mind policy check "<command>" [--role r] [--project p] [--cwd dir] [--worktree dir] [--branch b] [--home <dir>]
   mind policy show [--project p] [--home <dir>]
@@ -235,6 +237,10 @@ async function main(argv: string[]): Promise<number> {
         deps.print,
         makeHarness,
       );
+    }
+    case 'budget': {
+      const [action, ...args] = positionals;
+      return runBudget({ home, action, args, json: values.json }, deps.print);
     }
     case 'project':
     case 'projects': {

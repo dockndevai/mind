@@ -44,7 +44,7 @@ const parsedAnswers = (home = '/h/mind-home') => {
 
 describe('the extension registry', () => {
   it('lists every extension with the config its plugin needs', async () => {
-    expect(MIND_EXTENSIONS.map((e) => e.name)).toEqual(['mind-core', 'mind-memory', 'mind-agents', 'mind-projects', 'mind-observability', 'mind-execution']);
+    expect(MIND_EXTENSIONS.map((e) => e.name)).toEqual(['mind-core', 'mind-memory', 'mind-agents', 'mind-projects', 'mind-observability', 'mind-budget', 'mind-execution']);
     const configs = Object.fromEntries(MIND_EXTENSIONS.map((e) => [e.name, e.configFor(parsedAnswers())]));
     expect(configs['mind-core']).toEqual({ mindHome: '/h/mind-home' });
     expect(configs['mind-memory']).toEqual({ mindHome: '/h/mind-home' });

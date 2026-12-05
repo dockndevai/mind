@@ -141,7 +141,17 @@ function recordExit(job: Job, event: AgentExit & { at: string }, status?: AgentR
 }
 
 const money = (n: number): string => `$${n.toFixed(2)}`;
-const BUDGET_UNITS: Record<string, (n: number) => string> = { agent_cost: money, job_cost: money, job_turns: (n) => `${Math.round(n)} turns`, job_minutes: (n) => `${Math.round(n)} minutes` };
+const BUDGET_UNITS: Record<string, (n: number) => string> = { agent_cost: money, job_cost: money, over_estimate: money, daily_cost: money, job_turns: (n) => `${Math.round(n)} turns`, job_minutes: (n) => `${Math.round(n)} minutes` };
+
+/** Why a budget parked the job, in words that name what was spent and what it was held against. */
+function budgetReason(job: Job, block: Extract<Block, { kind: 'budget' }>): string {
+  const unit = BUDGET_UNITS[block.budget] ?? String;
+  if (block.budget === 'over_estimate' && job.estimate !== undefined) {
+    return `the job has spent ${unit(block.spent)}, over its ${unit(block.limit)} cap (${(block.limit / job.estimate.costUsd).toFixed(1)}x its ${unit(job.estimate.costUsd)} estimate)`;
+  }
+  if (block.budget === 'daily_cost') return `today's spend across all jobs reached ${unit(block.spent)}, at the ${unit(block.limit)} daily cap`;
+  return `the ${BUDGET_LABELS[block.budget]} budget ran out: ${unit(block.spent)} spent of ${unit(block.limit)} allowed`;
+}
 
 /** A stop for the user: either requests waiting for approval, or a budget that ran out. The reason names which. */
 function parkOnBlock(job: Job, event: JobEvent, block: Block, session: Pick<Park, 'session'>, agents: AgentRecord[]): Job {
@@ -149,8 +159,7 @@ function parkOnBlock(job: Job, event: JobEvent, block: Block, session: Pick<Park
     const what = block.approvals.map((a) => `"${a.command}"`).join(', ');
     return park(job, event, 'awaiting_approval', `an agent wants to run ${what}, which needs your approval`, { approvals: block.approvals, ...session }, agents);
   }
-  const unit = BUDGET_UNITS[block.budget] ?? String;
-  const reason = `the ${BUDGET_LABELS[block.budget]} budget ran out: ${unit(block.spent)} spent of ${unit(block.limit)} allowed`;
+  const reason = budgetReason(job, block);
   return park(job, event, 'budget_exceeded', reason, { budget: { name: block.budget, limit: block.limit, spent: block.spent }, ...session }, agents);
 }
 

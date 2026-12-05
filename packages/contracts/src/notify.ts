@@ -50,6 +50,16 @@ export interface DigestEntry {
   progress?: string;
 }
 
+/** One job in the day's spend summary: what it spent today, in all, and what it was expected to cost. */
+export interface DailySummaryJob {
+  job: string;
+  title: string;
+  todayUsd: number;
+  totalUsd: number;
+  /** The job's stored estimate, when it has a usable one. */
+  estimateUsd?: number;
+}
+
 /**
  * Everything the user is told about: when they are needed, when something is wrong, when a job ends, and, unless
  * `notify.progress` is `quiet`, the milestones in between (`checkpoint`) and a periodic `digest`.
@@ -75,6 +85,8 @@ export type UserEvent =
   | ({ type: 'blocked'; agent: string; text: string } & AboutJob)
   /** Everything in flight. `job` is the job whose orchestrator speaks it, the first listed. Informational. */
   | ({ type: 'digest'; job: string; jobs: DigestEntry[] } & About)
+  /** Once a local day: what MIND spent, job by job, which jobs wait on a budget, and the week so far. `job` routes it to an orchestrator. Informational. */
+  | ({ type: 'daily_summary'; job: string; date: string; todayUsd: number; capUsd: number; weekUsd: number; jobs: DailySummaryJob[]; parkedOnBudget: { job: string; title: string; reason: string }[] } & About)
   /** `mind notify test`: proves a message reaches the user. Nothing is waiting on it. */
   | ({ type: 'test' } & About);
 
@@ -92,6 +104,8 @@ export function eventKey(e: UserEvent): string {
       return `test:${e.at}`;
     case 'dead_agent':
       return `dead_agent:${e.job}:${e.agent}:${e.at}`;
+    case 'daily_summary':
+      return `daily_summary:${e.date}`;
     case 'done':
     case 'cancelled':
       return `${e.type}:${e.job}`;

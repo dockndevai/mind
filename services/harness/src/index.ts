@@ -1,6 +1,9 @@
 export * from './agent-specs.js';
 export * from './alerts.js';
+export * from './budget-report.js';
+export * from './budgets.js';
 export * from './checks.js';
+export * from './daily-summary.js';
 export * from './digest.js';
 export * from './estimate.js';
 export * from './events.js';
@@ -17,6 +20,7 @@ export * from './runner.js';
 export * from './runners/claude.js';
 export * from './runners/stub.js';
 export * from './skill-review.js';
+export * from './spend.js';
 export * from './store.js';
 export * from './tiers.js';
 export * from './watcher.js';

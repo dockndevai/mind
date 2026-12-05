@@ -7,7 +7,7 @@ const config = budgetsConfigSchema.parse({});
 
 describe('whole-job budgets', () => {
   it('have defaults a job does not reach by accident', () => {
-    expect(config).toEqual({ jobCostUsd: 20, jobTurns: 400, jobMinutes: 240 });
+    expect(config).toEqual({ jobCostUsd: 20, jobTurns: 400, jobMinutes: 240, overEstimateFactor: 1.5, dailyCostUsd: 30, dailySummaryHour: 21 });
   });
 
   it('adds up what every agent and attempt spent', () => {
@@ -19,5 +19,27 @@ describe('whole-job budgets', () => {
     const agents = [agent({ costUsd: 21, turns: 900, runMs: 0 })];
     expect(jobBreach({ agents }, config)).toEqual({ budget: 'job_cost', limit: 20, spent: 21 });
     expect(jobBreach({ agents, budgetRaises: 1 }, config)).toEqual({ budget: 'job_turns', limit: 800, spent: 900 });
+  });
+
+  it('holds a job to its estimate times the factor, and raises that with each approval', () => {
+    const agents = [agent({ costUsd: 9, runMs: 0 })];
+    const estimate = { costUsd: 6, minutes: 30, tokens: 1, basis: 'project' as const };
+    expect(jobBreach({ agents, estimate }, config)).toEqual({ budget: 'over_estimate', limit: 9, spent: 9 });
+    expect(jobBreach({ agents: [agent({ costUsd: 8.9 })], estimate }, config)).toBeUndefined();
+    expect(jobBreach({ agents, estimate, budgetRaises: 1 }, config)).toBeUndefined();
+  });
+
+  it('skips the estimate check for a job with no estimate, one from defaults, or a factor of 0', () => {
+    const agents = [agent({ costUsd: 19 })];
+    expect(jobBreach({ agents }, config)).toBeUndefined();
+    expect(jobBreach({ agents, estimate: { costUsd: 1, minutes: 1, tokens: 1, basis: 'defaults' } }, config)).toBeUndefined();
+    expect(jobBreach({ agents, estimate: { costUsd: 1, minutes: 1, tokens: 1, basis: 'type' } }, { ...config, overEstimateFactor: 0 })).toBeUndefined();
+  });
+
+  it('stops a job once all jobs have spent the daily cap, and each approval lifts only that job', () => {
+    const job = { agents: [agent({ costUsd: 1 })] };
+    expect(jobBreach(job, config, 29.99)).toBeUndefined();
+    expect(jobBreach(job, config, 30)).toEqual({ budget: 'daily_cost', limit: 30, spent: 30 });
+    expect(jobBreach({ ...job, budgetRaises: 1 }, config, 30)).toBeUndefined();
   });
 });

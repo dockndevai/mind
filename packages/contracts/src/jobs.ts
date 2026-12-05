@@ -75,14 +75,16 @@ export const MAX_BRIEF_CHARS = 20_000;
 /** Words that approve a plan or a delivery. Anything else is feedback. */
 export const APPROVAL_WORDS = ['approve', 'yes', 'go', 'lgtm', 'ok', 'build'] as const;
 
-/** What a job can run out of. `agent_cost` is one run's cap; the rest are the whole job's. */
-export const BUDGET_NAMES = ['agent_cost', 'job_cost', 'job_turns', 'job_minutes'] as const;
+/** What a job can run out of. `agent_cost` is one run's cap; `daily_cost` is all jobs' spend today; the rest are the whole job's. */
+export const BUDGET_NAMES = ['agent_cost', 'job_cost', 'job_turns', 'job_minutes', 'over_estimate', 'daily_cost'] as const;
 export type BudgetName = (typeof BUDGET_NAMES)[number];
 export const BUDGET_LABELS: Record<BudgetName, string> = {
   agent_cost: 'per-agent cost',
   job_cost: 'job cost',
   job_turns: 'job turns',
   job_minutes: 'job time',
+  over_estimate: 'over-estimate',
+  daily_cost: 'daily cost',
 };
 
 /**
@@ -231,6 +233,15 @@ export const workModeOf = (job: Pick<Job, 'checkout'>): WorkMode => (job.checkou
 export const historyEntrySchema = z.object({ at: isoTime, from: z.enum(PHASES), to: z.enum(PHASES), event: nonEmpty, note: z.string().optional() });
 export type HistoryEntry = z.infer<typeof historyEntrySchema>;
 
+/** The figures of a `JobEstimate` a job keeps for itself, so its spend can be compared with them later. */
+export const jobEstimateSchema = z.object({
+  costUsd: z.number().nonnegative(),
+  minutes: z.number().nonnegative(),
+  tokens: z.number().nonnegative(),
+  basis: z.enum(['project', 'type', 'defaults']),
+});
+export type StoredEstimate = z.infer<typeof jobEstimateSchema>;
+
 /** `job.json`. Only the harness writes it. */
 export const jobSchema = z.object({
   id: jobId,
@@ -274,6 +285,8 @@ export const jobSchema = z.object({
   resume: z.object({ agentId: nonEmpty, sessionId: nonEmpty, note: nonEmpty }).optional(),
   /** Times the user raised the budgets by approving a stop. Each raise adds one more multiple of every ceiling. */
   budgetRaises: z.number().int().nonnegative().optional(),
+  /** What a job like this was expected to take when it was created, from finished jobs. `basis: 'defaults'` means there was no history, and the over-estimate budget skips the job. */
+  estimate: jobEstimateSchema.optional(),
   agents: z.array(agentRecordSchema),
   history: z.array(historyEntrySchema),
 });

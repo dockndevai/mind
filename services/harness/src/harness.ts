@@ -24,7 +24,9 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { helperSpec, helperSpecFromRecord, phaseSpec, type AgentSpec } from './agent-specs.js';
 import { openAlerts } from './alerts.js';
 import { budgetScale, jobBreach } from './budgets.js';
+import { localDayStart, spendSince } from './spend.js';
 import { check } from './checks.js';
+import { estimateJob } from './estimate.js';
 import { transitionEvents, type EventSink } from './events.js';
 import { paths, readHarnessConfig, readProjectConfig, readTiers } from './files.js';
 import { changedFiles, currentBranch, head, pullFastForward, pushBranch, pushTarget, upstreamOf } from './checkout.js';
@@ -203,6 +205,8 @@ export function openHarness(deps: HarnessDeps) {
     if (written.length > MAX_BRIEF_CHARS) throw briefTooLong(written.length);
     const at = now();
     const id = `${at.toISOString().slice(0, 10).replaceAll('-', '')}-${slugify(input.title)}-${randomBytes(2).toString('hex')}`;
+    const { jobs: others } = await jobs.list();
+    const estimate = estimateJob(others, { type: input.type ?? 'feature', project, repo });
     await jobs.create({
       id,
       type: input.type ?? 'feature',
@@ -219,6 +223,7 @@ export function openHarness(deps: HarnessDeps) {
       repo,
       baseRef,
       ...(checkout === undefined ? {} : { checkout }),
+      estimate: { costUsd: estimate.costUsd.median, minutes: estimate.minutes.median, tokens: estimate.tokens.median, basis: estimate.basis },
       createdAt: at.toISOString(),
       updatedAt: at.toISOString(),
       agents: [],
@@ -613,7 +618,7 @@ export function openHarness(deps: HarnessDeps) {
     const tiers = await readTiers(home);
     const jobDir = p.jobDir(id);
 
-    const breach = jobBreach(job, ctx.cfg.budgets);
+    const breach = jobBreach(job, ctx.cfg.budgets, spendSince((await jobs.list()).jobs, localDayStart(now()).getTime()));
     if (breach !== undefined) return (await commit(id, { type: 'budget_exceeded', ...breach })) ?? (await jobs.read(id));
 
     if (phase === 'build' && job.checkout !== undefined) {

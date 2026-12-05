@@ -1,5 +1,5 @@
-import { isActive, jobCost, type AgentRecord, type Job } from '@openclaw-mind/contracts';
-import { openAlerts, openJobs } from '@openclaw-mind/harness';
+import { isActive, jobCost, type Job } from '@openclaw-mind/contracts';
+import { openAlerts, openJobs, spentAt } from '@openclaw-mind/harness';
 import { z } from 'zod';
 
 /** Parses a tool's input at the boundary. The message names every bad field so the model can fix its call. */
@@ -26,9 +26,6 @@ export interface CostRow {
   inputTokens: number;
   outputTokens: number;
 }
-
-/** When an agent's spend happened: when it ended, else when it started, else when its job last changed. */
-const spentAt = (job: Job, a: AgentRecord): string => a.endedAt ?? a.startedAt ?? job.updatedAt;
 
 /**
  * Cost and tokens, grouped by job, by agent or by UTC day. Spend is dated by the agent that made it, so a job that

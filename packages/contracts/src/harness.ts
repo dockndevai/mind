@@ -44,6 +44,15 @@ export const budgetsConfigSchema = z.object({
   jobTurns: z.number().int().positive().default(400),
   /** Minutes agents of the job spent running, summed. Time parked or queued does not count. */
   jobMinutes: z.number().positive().default(240),
+  /**
+   * A job parks when it has spent this multiple of its own estimate (`job.estimate.costUsd`), before the next phase.
+   * 0 turns the check off. A job with no usable estimate (no history to go on) is never checked.
+   */
+  overEstimateFactor: z.number().nonnegative().default(1.5),
+  /** Dollars spent across every job in one local calendar day. A job that starts a phase past it parks; the cap resets at local midnight. */
+  dailyCostUsd: z.number().positive().default(30),
+  /** The local hour (0 to 23) at or after which the watcher sends the day's spend summary, once a day. `null` turns the summary off. */
+  dailySummaryHour: z.number().int().min(0).max(23).nullable().default(21),
 });
 export type BudgetsConfig = z.infer<typeof budgetsConfigSchema>;
 
