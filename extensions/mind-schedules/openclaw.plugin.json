@@ -2,7 +2,7 @@
   "id": "mind-schedules",
   "name": "MIND schedules",
   "description": "Lets an orchestrator list, add, pause, resume, change, remove and run now the recurring jobs, agent check-ins and maintenance commands MIND runs on a cadence.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "configSchema": {
     "type": "object",
     "required": [

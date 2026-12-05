@@ -1,3 +1,4 @@
+import { graphSimilarJobs } from '@openclaw-mind/graph';
 import { defaultRunners, openHarness, withWorkers } from '@openclaw-mind/harness';
 import { ghCli, harnessJobs } from '@openclaw-mind/triage';
 import { defineToolPlugin } from 'openclaw/plugin-sdk/tool-plugin';
@@ -40,7 +41,7 @@ const open = (config: { mindHome: string; mindCli: string }): Triage => ({
   home: config.mindHome,
   mindCli: config.mindCli,
   github: ghCli(),
-  jobs: (orchestrator) => harnessJobs({ harness: withWorkers(openHarness({ home: config.mindHome, runners: defaultRunners() }), { home: config.mindHome }), launch: launchJob(config), orchestrator }),
+  jobs: (orchestrator) => harnessJobs({ harness: withWorkers(openHarness({ home: config.mindHome, runners: defaultRunners(), similarJobs: graphSimilarJobs(config.mindHome) }), { home: config.mindHome }), launch: launchJob(config), orchestrator }),
   start: detachedStarter({ mindCli: config.mindCli }),
 });
 

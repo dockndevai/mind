@@ -1,3 +1,4 @@
+import { graphSimilarJobs } from '@openclaw-mind/graph';
 import { CADENCE_GRAMMAR, JOB_TYPES, MAX_BRIEF_CHARS, SCHEDULE_COMMAND_NAMES } from '@openclaw-mind/contracts';
 import { defaultRunners, detachedScheduleLaunchers, openHarness, openSchedules, withWorkers } from '@openclaw-mind/harness';
 import { defineToolPlugin } from 'openclaw/plugin-sdk/tool-plugin';
@@ -8,7 +9,7 @@ import { scheduleAdd, scheduleRemove, scheduleRunNow, schedulesList, scheduleUpd
 const open = (config: { mindHome: string; mindCli: string }): Scheduling => ({
   schedules: openSchedules({
     home: config.mindHome,
-    harness: withWorkers(openHarness({ home: config.mindHome, runners: defaultRunners() }), { home: config.mindHome }),
+    harness: withWorkers(openHarness({ home: config.mindHome, runners: defaultRunners(), similarJobs: graphSimilarJobs(config.mindHome) }), { home: config.mindHome }),
     launch: detachedScheduleLaunchers({ home: config.mindHome, cli: config.mindCli }),
   }),
   mindCli: config.mindCli,

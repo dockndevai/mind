@@ -1,6 +1,6 @@
 {
   "name": "@openclaw-mind/mind-schedules",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "MIND schedules extension for OpenClaw: list, add, pause, resume, change, remove and run-now the recurring jobs, agent check-ins and maintenance commands the watcher fires, as agent tools",
   "type": "module",
   "license": "Apache-2.0",
@@ -24,6 +24,7 @@
   },
   "devDependencies": {
     "@openclaw-mind/contracts": "workspace:*",
+    "@openclaw-mind/graph": "workspace:*",
     "@openclaw-mind/harness": "workspace:*",
     "@openclaw-mind/policy": "workspace:*",
     "esbuild": "^0.28.2",

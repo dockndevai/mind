@@ -165,6 +165,9 @@ importers:
       '@openclaw-mind/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@openclaw-mind/graph':
+        specifier: workspace:*
+        version: link:../../services/graph
       '@openclaw-mind/harness':
         specifier: workspace:*
         version: link:../../services/harness
@@ -346,6 +349,9 @@ importers:
       '@openclaw-mind/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@openclaw-mind/graph':
+        specifier: workspace:*
+        version: link:../../services/graph
       '@openclaw-mind/harness':
         specifier: workspace:*
         version: link:../../services/harness
@@ -371,6 +377,9 @@ importers:
       '@openclaw-mind/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@openclaw-mind/graph':
+        specifier: workspace:*
+        version: link:../../services/graph
       '@openclaw-mind/harness':
         specifier: workspace:*
         version: link:../../services/harness

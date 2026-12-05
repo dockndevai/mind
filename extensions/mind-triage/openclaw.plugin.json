@@ -2,7 +2,7 @@
   "id": "mind-triage",
   "name": "MIND triage",
   "description": "Lets an orchestrator triage new GitHub issues, read the queue, and turn the user's reply into labels, replies and fix jobs. It writes to GitHub only after the user says yes.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "configSchema": {
     "type": "object",
     "required": [

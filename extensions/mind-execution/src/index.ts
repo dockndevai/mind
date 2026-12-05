@@ -1,3 +1,4 @@
+import { graphSimilarJobs } from '@openclaw-mind/graph';
 import { JOB_TYPES, MAX_BRIEF_CHARS } from '@openclaw-mind/contracts';
 import { defaultRunners, openHarness, withWorkers } from '@openclaw-mind/harness';
 import { defineToolPlugin } from 'openclaw/plugin-sdk/tool-plugin';
@@ -8,7 +9,7 @@ import { approvalAnswer, jobAnswer, jobBrief, jobCancel, jobEstimate, jobNew, jo
 
 const open = (config: { mindHome: string; mindCli: string }): Execution => ({
   home: config.mindHome,
-  harness: withWorkers(openHarness({ home: config.mindHome, runners: defaultRunners() }), { home: config.mindHome }),
+  harness: withWorkers(openHarness({ home: config.mindHome, runners: defaultRunners(), similarJobs: graphSimilarJobs(config.mindHome) }), { home: config.mindHome }),
   runner: detachedRunner({ mindCli: config.mindCli, home: config.mindHome }),
 });
 

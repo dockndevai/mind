@@ -2,7 +2,7 @@
   "id": "mind-execution",
   "name": "MIND execution",
   "description": "Lets an orchestrator estimate, start, follow, brief, answer, recover and cancel MIND jobs, and answer the approval requests policy files for the user.",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "configSchema": {
     "type": "object",
     "required": [
