@@ -27,6 +27,8 @@ export const MIND_EXTENSIONS: readonly MindExtension[] = [
   { name: 'mind-execution', path: join(extensionsDir, 'mind-execution'), configFor: (answers) => ({ mindHome: answers.mindHome, mindCli: runtimeCliFile(answers.mindHome) }) },
   // Reflections run in a detached `mind reflect`, so this one also needs the CLI.
   { name: 'mind-learning', path: join(extensionsDir, 'mind-learning'), configFor: (answers) => ({ mindHome: answers.mindHome, mindCli: runtimeCliFile(answers.mindHome) }) },
+  // `mind_schedule_run_now` starts a schedule's work in a detached `mind` process, so this one also needs the CLI.
+  { name: 'mind-schedules', path: join(extensionsDir, 'mind-schedules'), configFor: (answers) => ({ mindHome: answers.mindHome, mindCli: runtimeCliFile(answers.mindHome) }) },
 ];
 
 const packageSchema = z.object({ version: z.string() });

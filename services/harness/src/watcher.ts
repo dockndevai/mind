@@ -1,4 +1,4 @@
-import { isActive, type Job, type UserEvent, type WatcherConfig } from '@openclaw-mind/contracts';
+import { isActive, type Job, type RunRecord, type UserEvent, type WatcherConfig } from '@openclaw-mind/contracts';
 import { failingRoles, openMemory, readJsonFile, writeJsonAtomic, type Failing } from '@openclaw-mind/memory';
 import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
@@ -8,6 +8,7 @@ import { digestStateSchema, planDigest } from './digest.js';
 import { currentEvents } from './events.js';
 import { paths, readHarnessConfig } from './files.js';
 import type { Harness } from './harness.js';
+import { openSchedules, type ScheduleLaunchers } from './schedules.js';
 
 /** What the sweep saw about one job's agents. Gathered by the adapter, so `detect` stays pure. */
 export interface Observation {
@@ -83,6 +84,8 @@ export interface SweepReport {
   pruned: string[];
   /** Jobs the sweep started a runner for: promoted from the queue, or working with nobody running them. */
   launched: string[];
+  /** Scheduled runs the sweep fired or skipped (ARCHITECTURE: Schedules). */
+  scheduled: RunRecord[];
   /**
    * What the user should hear about after this sweep: jobs parked for them, jobs that just ended, and the stall
    * and dead-agent alerts that are open. It is everything current, not only what is new, so the caller sends each
@@ -106,6 +109,11 @@ export function openWatcher(opts: {
    * Without it the sweep promotes jobs and leaves running them to someone else.
    */
   launch?: (jobId: string) => void | Promise<void>;
+  /**
+   * How a due schedule starts its agent turn or command, detached. Without it the sweep fires no schedules.
+   * A job a schedule creates is started by `launch` in the same sweep, so these need no job launcher.
+   */
+  schedules?: Omit<ScheduleLaunchers, 'job'>;
 }) {
   const { home, harness } = opts;
   const now = opts.now ?? ((): Date => new Date());
@@ -175,6 +183,20 @@ export function openWatcher(opts: {
     const promoted: string[] = [];
     for (const project of new Set(all.filter((j) => j.worker === undefined && (j.phase === 'queued' || j.phase === 'intake')).map((j) => j.project))) promoted.push(...(await harness.promote(project)));
 
+    // Due schedules, before the launch pass below so a job one creates starts in this sweep. A schedule that fails never fails the sweep.
+    const scheduled: RunRecord[] = [];
+    const scheduleEvents: UserEvent[] = [];
+    let scheduleFailed: string | undefined;
+    if (opts.schedules !== undefined) {
+      try {
+        const r = await openSchedules({ home, harness, launch: opts.schedules, now: () => at }).sweep(at);
+        scheduled.push(...r.fired);
+        scheduleEvents.push(...r.events);
+      } catch (e) {
+        scheduleFailed = e instanceof Error ? e.message : String(e);
+      }
+    }
+
     const launched: string[] = [];
     if (opts.launch !== undefined) {
       for (const job of (await harness.jobs.list()).jobs) {
@@ -195,10 +217,10 @@ export function openWatcher(opts: {
 
     const after = (await harness.jobs.list()).jobs;
     const stillOpen = await harness.alerts.active();
-    const text = renderReport({ at, jobs: after, raised, promoted, lost, recovered, launched, pruned, pruneFailed, open: stillOpen });
+    const text = renderReport({ at, jobs: after, raised, promoted, lost, recovered, launched, pruned, pruneFailed, scheduled, scheduleFailed, open: stillOpen });
     await mkdir(dirname(p.report), { recursive: true });
     await writeFile(p.report, text);
-    const events = await currentEvents(home, after, stillOpen, at);
+    const events = [...(await currentEvents(home, after, stillOpen, at)), ...scheduleEvents];
     // The digest keeps the user posted while work runs. `quiet` leaves it out, and its clock stands still.
     if (harnessConfig.notify.progress === 'checkpoints') {
       const digest = await planDigest({ home, jobs: after, last: (await readJsonFile(p.digest, digestStateSchema.nullable(), null)) ?? undefined, now: at, config: harnessConfig.notify });
@@ -213,14 +235,14 @@ export function openWatcher(opts: {
       events.push(...summary.events);
       await writeJsonAtomic(p.dailySummary, summary.state);
     }
-    return { at: at.toISOString(), raised, promoted, lost, recovered, pruned, launched, events, text };
+    return { at: at.toISOString(), raised, promoted, lost, recovered, pruned, launched, scheduled, events, text };
   }
 
   return { sweep };
 }
 export type Watcher = ReturnType<typeof openWatcher>;
 
-function renderReport(r: { at: Date; jobs: readonly Job[]; raised: readonly Finding[]; promoted: readonly string[]; lost: readonly string[]; recovered: readonly string[]; launched: readonly string[]; pruned: readonly string[]; pruneFailed: string | undefined; open: readonly { subject: string; kind: string; message: string }[] }): string {
+function renderReport(r: { at: Date; jobs: readonly Job[]; raised: readonly Finding[]; promoted: readonly string[]; lost: readonly string[]; recovered: readonly string[]; launched: readonly string[]; pruned: readonly string[]; pruneFailed: string | undefined; scheduled: readonly RunRecord[]; scheduleFailed: string | undefined; open: readonly { subject: string; kind: string; message: string }[] }): string {
   const count = (f: (j: Job) => boolean): number => r.jobs.filter(f).length;
   const lines = [
     `MIND watcher sweep at ${r.at.toISOString()}`,
@@ -234,6 +256,8 @@ function renderReport(r: { at: Date; jobs: readonly Job[]; raised: readonly Find
   if (r.lost.length > 0) lines.push('', `Marked lost: ${r.lost.join(', ')}`);
   if (r.pruned.length > 0) lines.push('', `Removed the worktrees of finished jobs: ${r.pruned.join(', ')}`);
   if (r.pruneFailed !== undefined) lines.push('', `Could not remove old worktrees: ${r.pruneFailed}`);
+  if (r.scheduled.length > 0) lines.push('', 'Scheduled runs:', ...r.scheduled.map((x) => `  ${x.scheduleId} (${x.slot}): ${x.outcome}, ${x.detail}`));
+  if (r.scheduleFailed !== undefined) lines.push('', `Could not check the schedules: ${r.scheduleFailed}`);
   lines.push('', r.raised.length === 0 ? 'No new alerts.' : 'New alerts:', ...r.raised.map((a) => `  [${a.kind}] ${a.message}`));
   const known = r.open.filter((o) => !r.raised.some((n) => n.subject === o.subject && n.kind === o.kind));
   if (known.length > 0) lines.push('', 'Still open:', ...known.map((a) => `  [${a.kind}] ${a.message}`));

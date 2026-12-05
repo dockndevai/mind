@@ -3,6 +3,8 @@ import { duration, estimateSentence, type AgentPhase, type CheckoutWork, type Di
 /** A list longer than this is cut and ends with "and N more". */
 export const MAX_LIST_ITEMS = 5;
 const MAX_QUOTE = 300;
+/** A schedule's notice may be a resident's whole report, so it is cut well above a one-line quote. */
+const MAX_NOTICE_CHARS = 3500;
 
 const isControl = (ch: string): boolean => {
   const code = ch.charCodeAt(0);
@@ -122,6 +124,8 @@ export function formatForUser(event: UserEvent): string {
         ...(event.parkedOnBudget.length === 0 ? [] : [`Waiting on a budget: ${event.parkedOnBudget.map((p) => `${p.job} (${oneLine(p.reason, 100)})`).join('; ')}. Reply: approve <job> to raise its budget and carry on, or cancel <job>.`]),
       ].join('\n');
     }
+    case 'schedule_notice':
+      return event.text.trim().slice(0, MAX_NOTICE_CHARS);
     case 'done': {
       const where = event.checkout === undefined ? `The work is on branch ${event.branch}, which is not pushed.` : kept(event.checkout);
       return `${about(event)} is done. ${sentence(event.outcome)} ${where}${event.costUsd > 0 ? ` It cost ${dollars(event.costUsd)}.` : ''}`;

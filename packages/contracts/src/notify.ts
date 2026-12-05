@@ -89,6 +89,8 @@ export type UserEvent =
   | ({ type: 'digest'; job: string; jobs: DigestEntry[] } & About)
   /** Once a local day: what MIND spent, job by job, which jobs wait on a budget, and the week so far. `job` routes it to an orchestrator. Informational. */
   | ({ type: 'daily_summary'; job: string; date: string; todayUsd: number; capUsd: number; weekUsd: number; jobs: DailySummaryJob[]; parkedOnBudget: { job: string; title: string; reason: string }[] } & About)
+  /** Something a schedule has to say: a resident's reply to a scheduled prompt, or why scheduled work was skipped. `owner` is the orchestrator that speaks it; `key` makes it say-once. Informational. */
+  | ({ type: 'schedule_notice'; schedule: string; owner: string; title: string; text: string; key: string } & About)
   /** `mind notify test`: proves a message reaches the user. Nothing is waiting on it. */
   | ({ type: 'test' } & About);
 
@@ -108,6 +110,8 @@ export function eventKey(e: UserEvent): string {
       return `dead_agent:${e.job}:${e.agent}:${e.at}`;
     case 'daily_summary':
       return `daily_summary:${e.date}`;
+    case 'schedule_notice':
+      return `schedule_notice:${e.key}`;
     case 'done':
     case 'cancelled':
       return `${e.type}:${e.job}`;

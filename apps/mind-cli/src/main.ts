@@ -14,10 +14,12 @@ import { runNotify } from './commands/notify.js';
 import { runOrchestrator } from './commands/orchestrator.js';
 import { runProject, runProjects } from './commands/project.js';
 import { runReflect } from './commands/reflect.js';
+import { runSchedule } from './commands/schedule.js';
 import { installService } from './commands/service.js';
 import { runWatch } from './commands/watch.js';
 import { runWorkerCommand } from './commands/worker.js';
-import { defaultRunners, holdAwake, openHarness, triggerReflection, withWorkers } from '@openclaw-mind/harness';
+import { answersOf } from '@openclaw-mind/contracts';
+import { defaultRunners, detachedScheduleLaunchers, holdAwake, openHarness, triggerReflection, withWorkers } from '@openclaw-mind/harness';
 import { createDispatcher } from '@openclaw-mind/notify';
 import { runLearn, runLessons } from './commands/learn.js';
 import { runLedger } from './commands/ledger.js';
@@ -33,6 +35,8 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { MIND_EXTENSIONS } from './extensions.js';
 import { defaultMindHome, expandHome, mcpPolicyFile, mindCliFile, presetsDir, rolesDir, templatesDir } from './paths.js';
+import { readConfig } from './config-io.js';
+import { openclawAgentTurn } from './openclaw/agent-turn.js';
 import { resolveNotifier } from './notify/resolve.js';
 import { probeClaudeCode } from './probe.js';
 import { bundleRuntime, runtimeCliFile } from './runtime.js';
@@ -69,6 +73,7 @@ const USAGE = `Usage:
   mind project add <name> --repo <path> [--max-active <n>] [--policy <file>] [--worker <id>] [--home <dir>]
   mind projects [--home <dir>]
   mind notify test [--dry-run] [--channel whatsapp|telegram] [--account id] [--profile <name>] [--home <dir>]
+  mind schedule list [--json] | add --cadence "daily 09:00" --title "..." <action> | pause|resume|remove|run <id>   recurring jobs, agent check-ins and maintenance (mind schedule for details)
   mind machine scan [--root <dir>]... [--home <dir>]   look at this Mac and tell the orchestrators what is on it and where every git repository lives
   mind machine live   print free disk, memory, CPU load, busiest programs and battery right now
   mind watch [--once] [--home <dir>]   sweep running jobs for stalls, dead agents and free queue slots, and message you
@@ -163,6 +168,12 @@ async function main(argv: string[]): Promise<number> {
       'tls-key': { type: 'string' },
       'any-interface': { type: 'boolean', default: false },
       worker: { type: 'string' },
+      cadence: { type: 'string' },
+      agent: { type: 'string' },
+      prompt: { type: 'string' },
+      command: { type: 'string' },
+      'max-cost': { type: 'string' },
+      slot: { type: 'string' },
       'max-active': { type: 'string' },
       policy: { type: 'string' },
       channel: { type: 'string' },
@@ -245,6 +256,22 @@ async function main(argv: string[]): Promise<number> {
         makeHarness,
       );
     }
+    case 'schedule': {
+      const [action, ...args] = positionals;
+      const read = await readConfig(home);
+      const profile = values.profile ?? (read.kind === 'ok' ? answersOf(read.config).profile : undefined);
+      const cli = serviceCli(home);
+      return runSchedule(
+        { home, action, args, json: values.json, cadence: values.cadence, title: values.title, owner: values.orchestrator, repo: values.repo, project: values.project, type: values.type, text: values.text, briefFile: values['brief-file'], agent: values.agent, prompt: values.prompt, command: values.command, maxCost: values['max-cost'], slot: values.slot },
+        deps.print,
+        {
+          harness: () => withWorkers(openHarness({ home, runners: defaultRunners(), rolesDir }), { home }),
+          launch: detachedScheduleLaunchers({ home, cli }),
+          turn: openclawAgentTurn({ profile }),
+          notifier: () => resolveNotifier(home, deps),
+        },
+      );
+    }
     case 'budget': {
       const [action, ...args] = positionals;
       return runBudget({ home, action, args, json: values.json }, deps.print);
@@ -281,7 +308,7 @@ async function main(argv: string[]): Promise<number> {
       const stop = new AbortController();
       process.once('SIGINT', () => stop.abort());
       process.once('SIGTERM', () => stop.abort());
-      return runWatch({ home, once: values.once, signal: stop.signal, notifier: await resolveNotifier(home, deps), launch: detachedJobRunner(home), rescan: (h) => rescanIfStale({ home: h }), reflect: (h, now) => triggerReflection(h, detachedReflector(h, serviceCli(h)), now) }, deps.print);
+      return runWatch({ home, once: values.once, signal: stop.signal, notifier: await resolveNotifier(home, deps), launch: detachedJobRunner(home), schedules: detachedScheduleLaunchers({ home, cli: serviceCli(home), job: false }), rescan: (h) => rescanIfStale({ home: h }), reflect: (h, now) => triggerReflection(h, detachedReflector(h, serviceCli(h)), now) }, deps.print);
     }
     case 'worker': {
       const [action, ...args] = positionals;

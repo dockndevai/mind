@@ -73,7 +73,7 @@ export interface OrchestratorNotifierOptions {
 
 /** The route a notice takes: the one of the orchestrator that started the job, else the first. */
 export async function chooseRoute(routes: readonly Route[], jobOrchestrator: (job: string) => Promise<string | undefined>, about?: NoticeAbout): Promise<Route> {
-  const wanted = about?.job === undefined ? undefined : await jobOrchestrator(about.job);
+  const wanted = about?.orchestrator ?? (about?.job === undefined ? undefined : await jobOrchestrator(about.job));
   const route = routes.find((r) => r.orchestrator.id === wanted) ?? routes[0];
   if (route === undefined) throw new Error('No orchestrator has a chat channel, so there is nowhere to send this.');
   return route;
