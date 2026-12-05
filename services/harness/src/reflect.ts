@@ -9,6 +9,7 @@ import { estimateJob, workedMs } from './estimate.js';
 import { readHarnessConfig, readTiers } from './files.js';
 import { lessonId, MAX_DRAFT_BYTES, mergeLessons, parseDraft, parseLessons, renderLessons, scrub, type ReflectedLesson } from './learning-lessons.js';
 import type { AgentRun, AgentRunner } from './runner.js';
+import { localDate } from './spend.js';
 import { openJobs } from './store.js';
 
 const DAY_MS = 86_400_000;
@@ -34,12 +35,6 @@ export const learningPaths = (home: string) => ({
 
 /** An orchestrator id is a path part: letters, digits, dashes and underscores. Anything else is not one. */
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
-
-/** `YYYY-MM-DD` in the machine's local time, the day the reflection belongs to. */
-export function localDate(d: Date): string {
-  const p = (n: number): string => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
 
 export interface ReflectionLine {
   ts: string;
