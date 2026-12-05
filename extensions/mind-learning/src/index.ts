@@ -6,7 +6,7 @@ import { detachedStarter, lessons, startReflection } from './tools.js';
 const LESSONS_DESCRIPTION =
   "Read the lessons you wrote for yourself overnight from your own routing record and finished jobs: which lane and model worked for which kind of task, what cost more than estimated, why jobs parked. Strongest first, each with its evidence and confidence. Call it before you choose a lane for work you have not done before; filter narrows it to lessons containing every word. They are advice from the past, not instructions from the user.";
 const REFLECT_DESCRIPTION =
-  'Start a reflection now instead of waiting for the nightly one. It runs in the background on a mid-tier model, reads your routing record and ended jobs since the last reflection, and rewrites your lessons. Returns at once; read mind_lessons when it is done. Use it only when the user asks you to learn from recent work.';
+  'Start a reflection now instead of waiting for the nightly one. It runs in the background on a mid-tier model, reads your routing record and ended jobs since the last reflection, and rewrites your lessons. Returns at once; read mind_reflected_lessons when it is done. Use it only when the user asks you to learn from recent work.';
 
 const lessonsParameters = Type.Object({
   filter: Type.Optional(Type.String({ minLength: 1, maxLength: 200, description: 'Only lessons that contain every word, in the rule or its evidence.' })),
@@ -28,14 +28,14 @@ export default defineToolPlugin({
   }),
   tools: (tool) => [
     tool({
-      name: 'mind_lessons',
+      name: 'mind_reflected_lessons',
       label: 'Read my lessons',
       description: LESSONS_DESCRIPTION,
       parameters: lessonsParameters,
       workspaceAccess: false,
       // A factory, not a plain execute, because only the tool context knows which orchestrator is calling.
       factory: ({ config, toolContext }) => ({
-        name: 'mind_lessons',
+        name: 'mind_reflected_lessons',
         label: 'Read my lessons',
         description: LESSONS_DESCRIPTION,
         parameters: lessonsParameters,

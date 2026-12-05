@@ -38,20 +38,20 @@ async function home(): Promise<string> {
 describe('the plugin as OpenClaw loads it', () => {
   it('registers both tools, each built per call from the tool context', async () => {
     const { factories, plain } = load({ mindHome: '/h', mindCli: '/h/runtime/main.js' });
-    expect(factories.map((f) => f.name).sort()).toEqual(['mind_lessons', 'mind_reflect']);
+    expect(factories.map((f) => f.name).sort()).toEqual(['mind_reflect', 'mind_reflected_lessons']);
     expect(plain).toEqual([]);
   });
 
-  it('answers mind_lessons from the calling orchestrator\'s own file', async () => {
+  it('answers mind_reflected_lessons from the calling orchestrator\'s own file', async () => {
     const h = await home();
     const { factories } = load({ mindHome: h, mindCli: '/nowhere' });
-    const tool = factories.find((f) => f.name === 'mind_lessons')!.factory({ agentId: 'banner' });
+    const tool = factories.find((f) => f.name === 'mind_reflected_lessons')!.factory({ agentId: 'banner' });
     const result = (await tool.execute('c1', {})).details as { lessons: { rule: string }[] };
     expect(result.lessons.map((l) => l.rule)).toEqual(['Use an advisor for billing plans']);
   });
 });
 
-describe('mind_lessons', () => {
+describe('mind_reflected_lessons', () => {
   it('filters by words and says when nothing matches', async () => {
     const h = await home();
     expect((await lessons(h, { filter: 'BILLING' }, 'banner')).lessons).toHaveLength(1);

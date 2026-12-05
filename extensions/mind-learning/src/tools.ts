@@ -54,7 +54,7 @@ export const detachedStarter =
 
 /**
  * Starts a reflection for the calling orchestrator now and returns at once. It takes minutes and a few cents of the
- * mid tier, and writes to `memory/lessons.md` when it ends: say so, and read `mind_lessons` later.
+ * mid tier, and writes to `memory/lessons.md` when it ends: say so, and read `mind_reflected_lessons` later.
  */
 export async function startReflection(opts: { home: string; mindCli: string; agentId?: string | undefined; start: ReflectStarter }, input: unknown) {
   parseInput(noInput, input);
@@ -64,5 +64,5 @@ export async function startReflection(opts: { home: string; mindCli: string; age
   const dir = join(opts.home, 'state', 'learning');
   mkdirSync(dir, { recursive: true });
   opts.start(['reflect', '--home', opts.home, ...(opts.agentId === undefined ? [] : ['--orchestrator', opts.agentId])], join(dir, 'reflect.log'));
-  return { started: true, message: 'A reflection is running in the background. It reads your routing record and finished jobs since the last one and rewrites memory/lessons.md when it ends, usually within a few minutes. Call mind_lessons then.' };
+  return { started: true, message: 'A reflection is running in the background. It reads your routing record and finished jobs since the last one and rewrites memory/lessons.md when it ends, usually within a few minutes. Call mind_reflected_lessons then.' };
 }
