@@ -1,3 +1,4 @@
+import { graphSimilarJobs } from '@openclaw-mind/graph';
 import { approvalEvent, defaultRunners, openHarness, openWatcher, readHarnessConfig, type Harness, type ScheduleLaunchers, type SweepReport } from '@openclaw-mind/harness';
 import type { UserEvent } from '@openclaw-mind/contracts';
 import { createDispatcher, type Delivery, type Notifier } from '@openclaw-mind/notify';
@@ -27,6 +28,8 @@ export interface WatchOptions {
   reflect?: (home: string, now: Date) => Promise<unknown>;
   /** Carries out the GitHub writes the user has said yes to, wherever they said it. Without it the watcher leaves triage alone. */
   settleTriage?: (home: string) => Promise<unknown>;
+  /** Rebuilds the knowledge graph when it is due. It is told every sweep and decides itself; a sweep never waits on it. Without it the watcher leaves the graph alone. */
+  graph?: (home: string, now: Date) => Promise<unknown>;
   /** The system steward's turn: runs the health checks when they are due and sends the alerts and the morning report through `send`. Without it the watcher leaves system health alone. */
   ops?: (home: string, now: Date, send: ((event: UserEvent) => Promise<Delivery>) | undefined) => Promise<unknown>;
 }
@@ -55,7 +58,7 @@ export async function speak(opts: { home: string; report: SweepReport; notifier:
 export async function runWatch(
   opts: WatchOptions,
   print: Print,
-  makeHarness: (home: string) => Harness = (home) => openHarness({ home, runners: defaultRunners(), rolesDir }),
+  makeHarness: (home: string) => Harness = (home) => openHarness({ home, runners: defaultRunners(), rolesDir, similarJobs: graphSimilarJobs(home) }),
 ): Promise<number> {
   const watcher = openWatcher({ home: opts.home, harness: makeHarness(opts.home), ...(opts.now === undefined ? {} : { now: opts.now }), ...(opts.isAlive === undefined ? {} : { isAlive: opts.isAlive }), ...(opts.launch === undefined ? {} : { launch: opts.launch }), ...(opts.schedules === undefined ? {} : { schedules: opts.schedules }) });
   // The checks take seconds (they ask OpenClaw), so a sweep never waits on them and one runs at a time. A failure is the steward's to record, never the sweep's.
@@ -79,6 +82,7 @@ export async function runWatch(
   const sweepAndSpeak = async (quiet: boolean): Promise<void> => {
     // Not awaited: a scan takes tens of seconds and must never hold up a sweep or fail it.
     if (opts.rescan !== undefined) void opts.rescan(opts.home).catch(() => undefined);
+    if (opts.graph !== undefined) void opts.graph(opts.home, (opts.now ?? (() => new Date()))()).catch(() => undefined);
     if (opts.reflect !== undefined) await opts.reflect(opts.home, (opts.now ?? (() => new Date()))()).catch(() => undefined);
     if (opts.settleTriage !== undefined) await opts.settleTriage(opts.home).catch(() => undefined);
     const report = await watcher.sweep();

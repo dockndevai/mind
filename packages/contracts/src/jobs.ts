@@ -265,7 +265,7 @@ export const jobEstimateSchema = z.object({
   costUsd: z.number().nonnegative(),
   minutes: z.number().nonnegative(),
   tokens: z.number().nonnegative(),
-  basis: z.enum(['project', 'type', 'defaults']),
+  basis: z.enum(['similar', 'project', 'type', 'defaults']),
 });
 export type StoredEstimate = z.infer<typeof jobEstimateSchema>;
 

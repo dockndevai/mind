@@ -1,0 +1,28 @@
+{
+  "name": "@openclaw-mind/graph",
+  "version": "0.1.0",
+  "description": "MIND's knowledge graph: one typed vocabulary of entities and relations, derived from the state MIND already keeps, with queries and a memory-wiki rendering",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@openclaw-mind/agents": "workspace:*",
+    "@openclaw-mind/contracts": "workspace:*",
+    "@openclaw-mind/harness": "workspace:*",
+    "@openclaw-mind/memory": "workspace:*",
+    "@openclaw-mind/triage": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}

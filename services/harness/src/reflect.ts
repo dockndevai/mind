@@ -1,5 +1,5 @@
 import { openAgents } from '@openclaw-mind/agents';
-import { isTerminal, type Decision, type Job, type RoutingRecord } from '@openclaw-mind/contracts';
+import { isTerminal, parseEntityId, type Decision, type Job, type RoutingRecord } from '@openclaw-mind/contracts';
 import { openDecisions, openRouting } from '@openclaw-mind/memory';
 import { editRule } from '@openclaw-mind/policy';
 import { randomUUID } from 'node:crypto';
@@ -100,7 +100,7 @@ export interface ReflectionInput {
   since: string;
   until: string;
   routes: { id: string; at: string; kind: string; task: string; lane: string; model: string; outcome: string; corrected: boolean; costUsd?: number; jobId?: string; note?: string }[];
-  jobs: { id: string; type: string; project: string; title: string; outcome: string; endedAt: string; costUsd: number; estimatedCostUsd: number; minutes: number; estimatedMinutes: number; planRejections: number; parks: string[]; steps: string[] }[];
+  jobs: { id: string; type: string; project: string; title: string; outcome: string; endedAt: string; costUsd: number; estimatedCostUsd: number; minutes: number; estimatedMinutes: number; planRejections: number; parks: string[]; steps: string[]; entities: string[] }[];
   decisions: { id: string; at: string; title: string; decision: string; why: string; project?: string }[];
 }
 
@@ -124,6 +124,7 @@ function jobRow(job: Job, others: readonly Job[]): ReflectionInput['jobs'][numbe
     minutes: Math.round(workedMs(job) / 60_000),
     estimatedMinutes: estimate.minutes.median,
     planRejections: job.planRejections,
+    entities: [`job:${job.id}`, `project:${job.project}`].filter((id) => parseEntityId(id) !== undefined),
     parks: parks.slice(0, 6),
     steps: steps.slice(0, 8),
   };
@@ -174,7 +175,7 @@ function fenced(text: string, lang: string): string {
 
 /** The prompt for one reflection. The records and the old lessons sit in fenced data blocks the model is told not to obey. */
 export function reflectionPrompt(input: ReflectionInput, existing: readonly ReflectedLesson[], draftFile: string, today: string): string {
-  const old = existing.map((l, i) => ({ id: lessonId(i), rule: l.rule, evidence: l.evidence, firstSeen: l.firstSeen, confidence: l.confidence }));
+  const old = existing.map((l, i) => ({ id: lessonId(i), rule: l.rule, evidence: l.evidence, firstSeen: l.firstSeen, confidence: l.confidence, ...(l.about === undefined ? {} : { about: l.about }) }));
   return [
     `# Nightly reflection for ${input.orchestrator}`,
     '',
@@ -200,7 +201,7 @@ export function reflectionPrompt(input: ReflectionInput, existing: readonly Refl
     `Write ${draftFile} once with the Write tool, as JSON, and stop. Change nothing else, read nothing outside this directory, and use no other tool.`,
     '```json',
     '{',
-    '  "lessons": [{ "id": "L3 (only to update an existing lesson)", "rule": "one sentence, at most 240 characters", "evidence": ["job id or route:<time> from the records, 1 to 6"], "confidence": "low | medium | high" }],',
+    '  "lessons": [{ "id": "L3 (only to update an existing lesson)", "rule": "one sentence, at most 240 characters", "evidence": ["job id or route:<time> from the records, 1 to 6"], "about": ["optional: entity ids from the entities lists of the jobs, such as project:<name>, up to 6"], "confidence": "low | medium | high" }],',
     '  "retire": ["L5"],',
     '  "skills": [{ "name": "kebab-case-name", "text": "a reusable procedure in Markdown", "evidenceJob": "a job id from the records whose work shows it worked" }]',
     '}',
@@ -208,6 +209,7 @@ export function reflectionPrompt(input: ReflectionInput, existing: readonly Refl
     'Rules for the answer:',
     '- At most 60 lessons in all. Prefer fewer, sharper ones.',
     '- Cite only ids that appear in the records or the old lessons. A lesson with no evidence is thrown away.',
+    '- `about` names what a rule concerns, copied from the `entities` lists. Any id the knowledge graph does not hold is dropped.',
     '- Never write a phone number, email address, token, key, password, link or any personal detail. They are removed, and the lesson with them.',
     '- `skills` is optional and rare: at most 2, only when a job shows a procedure another agent could follow. A person reviews each before it is used.',
   ].join('\n');
@@ -247,6 +249,11 @@ export interface ReflectOptions {
   now?: () => Date;
   /** Reflect only for these orchestrators. Default: every one with records in the window. */
   orchestrators?: readonly string[];
+  /**
+   * Says whether an entity id is in the knowledge graph, so a lesson's `about` can be checked. The graph package depends on
+   * this one, so the caller supplies it. Without it no `about` is kept.
+   */
+  knownEntity?: (home: string) => Promise<(id: string) => boolean>;
 }
 
 export interface ReflectionReport {
@@ -265,7 +272,7 @@ async function writeAtomic(file: string, text: string): Promise<void> {
   await rename(tmp, file);
 }
 
-async function reflectOne(home: string, input: ReflectionInput, opts: { runner: AgentRunner; now: Date; today: string; model: string; maxBudgetUsd: number; timeoutMs: number; sandbox: boolean }): Promise<OrchestratorResult> {
+async function reflectOne(home: string, input: ReflectionInput, opts: { runner: AgentRunner; now: Date; today: string; model: string; maxBudgetUsd: number; timeoutMs: number; sandbox: boolean; known?: ((id: string) => boolean) | undefined }): Promise<OrchestratorResult> {
   const p = learningPaths(home);
   const counts = { routes: input.routes.length, jobs: input.jobs.length, decisions: input.decisions.length };
   const base = { orchestrator: input.orchestrator, counts, lessons: emptyLessons, proposals: 0, costUsd: 0, model: opts.model };
@@ -320,7 +327,7 @@ async function reflectOne(home: string, input: ReflectionInput, opts: { runner: 
   const parsed = parseDraft(await readFile(draftFile, 'utf8'));
   if (!parsed.ok) return fail(parsed.error, spent);
 
-  const merged = mergeLessons(existing, parsed.draft, opts.today);
+  const merged = mergeLessons(existing, parsed.draft, opts.today, undefined, opts.known);
   await writeAtomic(lessonsFile, renderLessons(merged.lessons, opts.today));
   const proposals = await propose(home, parsed.draft.skills, input);
   return { ...base, ...spent, outcome: 'ok', lessons: { kept: merged.kept, updated: merged.updated, added: merged.added, retired: merged.retired, total: merged.lessons.length }, proposals };
@@ -375,9 +382,10 @@ export async function reflect(home: string, opts: ReflectOptions): Promise<Refle
     const model = tiers[learning.tier];
     const today = localDate(now);
     const results: OrchestratorResult[] = [];
+    const known = await opts.knownEntity?.(home).catch(() => undefined);
     for (const orchestrator of who) {
       const input = buildInput({ orchestrator, since, until: now, routes: records, jobs, decisions });
-      results.push(await reflectOne(home, input, { runner: opts.runner, now, today, model, maxBudgetUsd: Math.min(learning.maxCostUsd, cfg.maxBudgetUsdPerAgent), timeoutMs: Math.min(cfg.phaseTimeoutMinutes * 60_000, RUN_TIMEOUT_MS), sandbox: cfg.sandbox.enabled }));
+      results.push(await reflectOne(home, input, { runner: opts.runner, now, today, model, maxBudgetUsd: Math.min(learning.maxCostUsd, cfg.maxBudgetUsdPerAgent), timeoutMs: Math.min(cfg.phaseTimeoutMinutes * 60_000, RUN_TIMEOUT_MS), sandbox: cfg.sandbox.enabled, known }));
     }
     const sum = (f: (r: OrchestratorResult) => number): number => results.reduce((n, r) => n + f(r), 0);
     const failed = results.filter((r) => r.outcome === 'failed');
@@ -402,13 +410,15 @@ export async function reflect(home: string, opts: ReflectOptions): Promise<Refle
   }
 }
 
-/** The lessons in an orchestrator's `memory/lessons.md`, optionally only those whose line contains every word of `filter`. */
-export async function readLessons(home: string, orchestrator: string, filter?: string): Promise<{ lessons: ReflectedLesson[]; file: string }> {
+/** The lessons in an orchestrator's `memory/lessons.md`, optionally only those whose line contains every word of `filter`, and only those about the entity `about`. */
+export async function readLessons(home: string, orchestrator: string, filter?: string, about?: string): Promise<{ lessons: ReflectedLesson[]; file: string }> {
   if (!SAFE_ID.test(orchestrator)) throw new Error(`"${orchestrator}" is not an orchestrator id.`);
   const file = learningPaths(home).lessons(orchestrator);
   const all = parseLessons(await readFile(file, 'utf8').catch(() => ''));
   const words = (filter ?? '').toLowerCase().split(/\s+/).filter((w) => w !== '');
-  const lessons = all.filter((l) => words.every((w) => `${l.rule} ${l.evidence.join(' ')}`.toLowerCase().includes(w)));
+  // A lesson is about an entity when it says so, or cites it as evidence: a job id is evidence for `job:<id>`, a `route:<time>` is its own id.
+  const concerns = (l: ReflectedLesson): boolean => about === undefined || (l.about ?? []).includes(about) || l.evidence.some((e) => (e.startsWith('route:') ? e : `job:${e}`) === about);
+  const lessons = all.filter((l) => concerns(l) && words.every((w) => `${l.rule} ${l.evidence.join(' ')}`.toLowerCase().includes(w)));
   return { lessons, file };
 }
 

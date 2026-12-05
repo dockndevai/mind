@@ -60,6 +60,20 @@ describe('mind_reflected_lessons', () => {
     expect(none.message).toContain('No lessons matching "zebra"');
   });
 
+  it('filters by the entity a lesson is about, or the job it cites, and refuses an id that is not one', async () => {
+    const h = await home();
+    await writeFile(learningPaths(h).lessons('banner'), renderLessons([
+      { rule: 'Use an advisor for billing plans', evidence: ['job-1'], firstSeen: '2026-12-01', confidence: 'high', about: ['project:shop'] },
+      { rule: 'Run tests before saying done', evidence: ['job-5'], firstSeen: '2026-12-01', confidence: 'low' },
+    ], '2026-12-02'));
+    expect((await lessons(h, { about: 'project:shop' }, 'banner')).lessons.map((l) => l.rule)).toEqual(['Use an advisor for billing plans']);
+    expect((await lessons(h, { about: 'job:job-5' }, 'banner')).lessons.map((l) => l.rule)).toEqual(['Run tests before saying done']);
+    expect((await lessons(h, { about: 'project:shop' }, 'banner')).lessons[0]).toMatchObject({ about: ['project:shop'] });
+    const none = await lessons(h, { about: 'project:other' }, 'banner');
+    expect(none.message).toContain('No lessons about project:other');
+    await expect(lessons(h, { about: 'the shop' }, 'banner')).rejects.toThrow(/not an entity id/);
+  });
+
   it('reads every orchestrator\'s file when no one is calling, naming whose each is', async () => {
     const h = await home();
     expect((await lessons(h, {})).lessons.map((l) => (l as { orchestrator?: string }).orchestrator).sort()).toEqual(['banner', 'other']);

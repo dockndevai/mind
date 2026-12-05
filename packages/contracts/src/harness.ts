@@ -95,6 +95,15 @@ export const learningConfigSchema = z.object({
 });
 export type LearningConfig = z.infer<typeof learningConfigSchema>;
 
+/**
+ * The knowledge graph derived from MIND's own files (ARCHITECTURE: Ontology and graph). The watcher rebuilds it at most
+ * every `rebuildEveryMinutes`, without waiting for it.
+ */
+export const graphConfigSchema = z.object({
+  rebuildEveryMinutes: z.number().positive().default(15),
+});
+export type GraphConfig = z.infer<typeof graphConfigSchema>;
+
 /** `owner/name` of a GitHub repository. The first character is never `-`, so it cannot be read as a flag. */
 export const GITHUB_REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/(?!\.+$)[A-Za-z0-9_.-]+$/;
 
@@ -163,6 +172,7 @@ export const harnessConfigSchema = z.object({
   recovery: recoveryConfigSchema.default(recoveryConfigSchema.parse({})),
   triage: triageConfigSchema.default(triageConfigSchema.parse({})),
   ops: opsConfigSchema.default(opsConfigSchema.parse({})),
+  graph: graphConfigSchema.default(graphConfigSchema.parse({})),
   verify: verifyConfigSchema.default(verifyConfigSchema.parse({})),
   secrets: secretsConfigSchema.default(secretsConfigSchema.parse({})),
 });

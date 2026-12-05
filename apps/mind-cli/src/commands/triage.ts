@@ -1,3 +1,4 @@
+import { graphSimilarJobs } from '@openclaw-mind/graph';
 import { defaultRunners, openHarness, withWorkers, type AgentRunner, type Harness } from '@openclaw-mind/harness';
 import { actOn, ACTIONS, ghCli, harnessJobs, itemLine, readQueue, runTriage, settleTriage, type Action, type GitHub, type TriageDeps } from '@openclaw-mind/triage';
 import type { UserEvent } from '@openclaw-mind/contracts';
@@ -31,7 +32,7 @@ export interface TriageOptions {
   all?: boolean | undefined;
 }
 
-export const defaultHarness = (home: string): Harness => withWorkers(openHarness({ home, runners: defaultRunners(), rolesDir }), { home });
+export const defaultHarness = (home: string): Harness => withWorkers(openHarness({ home, runners: defaultRunners(), rolesDir, similarJobs: graphSimilarJobs(home) }), { home });
 
 /** Writes the user has said yes to, carried out. Prints one line each. */
 export async function settleAndPrint(home: string, deps: TriageCommandDeps, print: Print): Promise<void> {

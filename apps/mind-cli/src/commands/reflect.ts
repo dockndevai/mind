@@ -1,3 +1,4 @@
+import { graphEntityCheck } from '@openclaw-mind/graph';
 import { defaultRunners, orchestratorsWithLessons, readLessons, reflect, type AgentRunner, type ReflectionReport } from '@openclaw-mind/harness';
 
 type Print = (line: string) => void;
@@ -19,7 +20,7 @@ export async function runReflect(
   print: Print,
   runner: AgentRunner = defaultRunners().claude,
 ): Promise<number> {
-  const report = await reflect(opts.home, { runner, ...(opts.now === undefined ? {} : { now: opts.now }), ...(opts.orchestrator === undefined ? {} : { orchestrators: [opts.orchestrator] }) });
+  const report = await reflect(opts.home, { runner, knownEntity: graphEntityCheck, ...(opts.now === undefined ? {} : { now: opts.now }), ...(opts.orchestrator === undefined ? {} : { orchestrators: [opts.orchestrator] }) });
   if (!report.ran) {
     print('Another reflection is running. Try again when it ends.');
     return 0;
@@ -34,6 +35,6 @@ export async function printReflectedLessons(home: string, print: Print): Promise
   for (const id of await orchestratorsWithLessons(home)) {
     const { lessons } = await readLessons(home, id);
     print(`${id} (reflected):`);
-    lessons.forEach((l, i) => print(`${String(i + 1).padStart(2)}. ${l.rule}  [${l.confidence}, since ${l.firstSeen}, ${l.evidence.join(' ')}]`));
+    lessons.forEach((l, i) => print(`${String(i + 1).padStart(2)}. ${l.rule}  [${l.confidence}, since ${l.firstSeen}, ${l.evidence.join(' ')}${l.about === undefined ? '' : `, about ${l.about.join(' ')}`}]`));
   }
 }

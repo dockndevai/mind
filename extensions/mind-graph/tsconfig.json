@@ -1,0 +1,19 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "baseUrl": ".",
+    "paths": {
+      "@openclaw-mind/agents": ["../../services/agents/src/index.ts"],
+      "@openclaw-mind/contracts": ["../../packages/contracts/src/index.ts"],
+      "@openclaw-mind/graph": ["../../services/graph/src/index.ts"],
+      "@openclaw-mind/harness": ["../../services/harness/src/index.ts"],
+      "@openclaw-mind/inventory": ["../../services/inventory/src/index.ts"],
+      "@openclaw-mind/memory": ["../../services/memory/src/index.ts"],
+      "@openclaw-mind/notify": ["../../services/notify/src/index.ts"],
+      "@openclaw-mind/policy": ["../../services/policy/src/index.ts"],
+      "@openclaw-mind/triage": ["../../services/triage/src/index.ts"]
+    }
+  },
+  "include": ["src", "test"]
+}

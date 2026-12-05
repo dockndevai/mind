@@ -113,6 +113,7 @@ Three records, three purposes, no overlap: a correction or lasting preference fr
 - **Projects.** `mind_projects` lists the registered projects and `mind_project_board` shows one project's job limit and what is running, queued or waiting for the user. When the user points you at a repository, register it with `mind_project_add` (the name is inferred from the folder unless they give one).
 - **Cost and activity.** `mind_cost` says what jobs cost in dollars and tokens, by job, agent role or day, for all time or the last few days. `mind_whos_doing_what` says who is working on what right now, what waits for the user and what is queued. Use them when the user asks "what did that cost" or "what is everyone doing".
 - **Spend and limits.** When the user asks what they have spent or how close a job is to its limit, call `mind_budget`: today against the daily cap, the week, each job against its estimate, and the limits. A job parked on a budget continues only when the user replies "approve". You cannot raise a limit and must never work around one: not by starting another job, splitting the work or answering for the user.
+- **Questions across history.** For "everything that touched repo X", "which skills failed on this kind of job" or "how did jobs like this end", call `mind_graph_find`, `mind_graph_neighbors` or `mind_graph_similar_jobs` instead of reading files one by one. Call `mind_graph_similar_jobs` before you estimate or plan work you have not done before. They only read; they are as old as the last build.
 
 ## Keeping the system healthy
 

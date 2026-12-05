@@ -1,4 +1,5 @@
 import { JOB_TYPES, RUNNERS, estimateSentence, isActive, jobCost, type Job, type JobType, type RunnerId } from '@openclaw-mind/contracts';
+import { graphSimilarJobs } from '@openclaw-mind/graph';
 import { defaultRunners, estimateNew, exitCodeFor, latestProgress, openHarness, phaseSince, type Harness } from '@openclaw-mind/harness';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -103,7 +104,7 @@ function printDetail(job: Job, home: string, print: Print): void {
 }
 
 /** `mind job ...`. `makeHarness` lets a test swap in its own runners. */
-export async function runJob(opts: JobOptions, print: Print, makeHarness: (home: string) => Harness = (home) => openHarness({ home, runners: defaultRunners(), rolesDir })): Promise<number> {
+export async function runJob(opts: JobOptions, print: Print, makeHarness: (home: string) => Harness = (home) => openHarness({ home, runners: defaultRunners(), rolesDir, similarJobs: graphSimilarJobs(home) })): Promise<number> {
   const h = makeHarness(opts.home);
   const [id, ...rest] = opts.args;
   const needId = (): string => {
@@ -180,7 +181,7 @@ export async function runJob(opts: JobOptions, print: Print, makeHarness: (home:
         return 2;
       }
       const type = oneOf<JobType>(opts.type, JOB_TYPES, '--type');
-      const estimate = await estimateNew(opts.home, (await h.jobs.list()).jobs, { type, repo: opts.repo, project: opts.project });
+      const estimate = await estimateNew(opts.home, (await h.jobs.list()).jobs, { type, repo: opts.repo, project: opts.project }, graphSimilarJobs(opts.home));
       print(estimateSentence(estimate));
       return 0;
     }

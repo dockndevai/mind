@@ -1,0 +1,29 @@
+{
+  "id": "mind-graph",
+  "name": "MIND graph",
+  "description": "Lets the persona ask what MIND knows across its jobs, repositories, projects, agents, skills, lessons and decisions, and which past jobs were like a new one. Read-only.",
+  "version": "0.1.0",
+  "configSchema": {
+    "type": "object",
+    "required": [
+      "mindHome"
+    ],
+    "properties": {
+      "mindHome": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Absolute path of the MIND home directory."
+      }
+    }
+  },
+  "activation": {
+    "onStartup": true
+  },
+  "contracts": {
+    "tools": [
+      "mind_graph_find",
+      "mind_graph_neighbors",
+      "mind_graph_similar_jobs"
+    ]
+  }
+}
