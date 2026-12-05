@@ -64,6 +64,18 @@ export interface PluginInfo {
   health: PluginHealth;
 }
 
+/** How one chat channel is doing in the running Gateway (`channels status`). */
+export interface ChannelStatus {
+  configured: boolean;
+  linked: boolean;
+  running: boolean;
+  connected: boolean;
+  /** OpenClaw's health word for it, such as `healthy`. */
+  health: string | undefined;
+  /** The channel's last error, as one line. */
+  lastError: string | undefined;
+}
+
 export interface OpenClaw {
   /** The installed version, or null when the `openclaw` command is not found. */
   version(): Promise<string | null>;
@@ -100,6 +112,8 @@ export interface OpenClaw {
    * none is configured. Read-only.
    */
   chatOwner(channel: string, accountId: string): Promise<string | undefined>;
+  /** Read-only. The channel's live status from the Gateway, or null when OpenClaw does not list the channel. Throws when the Gateway cannot be asked. */
+  channelStatus(channel: string): Promise<ChannelStatus | null>;
   /** Account ids configured for a chat channel, for example `['default']` for a linked WhatsApp. */
   chatAccounts(channel: string): Promise<string[]>;
 

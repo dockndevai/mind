@@ -10,6 +10,7 @@ export default defineConfig({
       '@openclaw-mind/policy': fileURLToPath(new URL('./services/policy/src/index.ts', import.meta.url)),
       '@openclaw-mind/notify': fileURLToPath(new URL('./services/notify/src/index.ts', import.meta.url)),
       '@openclaw-mind/inventory': fileURLToPath(new URL('./services/inventory/src/index.ts', import.meta.url)),
+      '@openclaw-mind/ops': fileURLToPath(new URL('./services/ops/src/index.ts', import.meta.url)),
       '@openclaw-mind/memory': fileURLToPath(new URL('./services/memory/src/index.ts', import.meta.url)),
     },
   },

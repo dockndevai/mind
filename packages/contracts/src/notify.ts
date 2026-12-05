@@ -89,6 +89,12 @@ export type UserEvent =
   | ({ type: 'digest'; job: string; jobs: DigestEntry[] } & About)
   /** Once a local day: what MIND spent, job by job, which jobs wait on a budget, and the week so far. `job` routes it to an orchestrator. Informational. */
   | ({ type: 'daily_summary'; job: string; date: string; todayUsd: number; capUsd: number; weekUsd: number; jobs: DailySummaryJob[]; parkedOnBudget: { job: string; title: string; reason: string }[] } & About)
+  /** A system health check turned warn or fail. Raised once; `fix` is the exact command the user can run, when there is one. Nothing is waiting on a reply. */
+  | ({ type: 'ops_alert'; check: string; title: string; status: 'warn' | 'fail'; detail: string; fix?: string } & About)
+  /** A check that raised an alert is ok again. Informational. */
+  | ({ type: 'ops_recovered'; check: string; title: string } & About)
+  /** The morning system report, once a local day: `sections` are headed lists of lines. Informational. */
+  | ({ type: 'ops_report'; date: string; sections: { heading: string; lines: string[] }[] } & About)
   /** `mind notify test`: proves a message reaches the user. Nothing is waiting on it. */
   | ({ type: 'test' } & About);
 
@@ -108,6 +114,11 @@ export function eventKey(e: UserEvent): string {
       return `dead_agent:${e.job}:${e.agent}:${e.at}`;
     case 'daily_summary':
       return `daily_summary:${e.date}`;
+    case 'ops_alert':
+    case 'ops_recovered':
+      return `${e.type}:${e.check}:${e.at}`;
+    case 'ops_report':
+      return `ops_report:${e.date}`;
     case 'done':
     case 'cancelled':
       return `${e.type}:${e.job}`;

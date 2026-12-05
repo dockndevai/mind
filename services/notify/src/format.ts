@@ -122,6 +122,12 @@ export function formatForUser(event: UserEvent): string {
         ...(event.parkedOnBudget.length === 0 ? [] : [`Waiting on a budget: ${event.parkedOnBudget.map((p) => `${p.job} (${oneLine(p.reason, 100)})`).join('; ')}. Reply: approve <job> to raise its budget and carry on, or cancel <job>.`]),
       ].join('\n');
     }
+    case 'ops_alert':
+      return [`MIND system check: ${event.title} is ${event.status === 'fail' ? 'failing' : 'worth a look'}. ${sentence(event.detail)}`, event.fix === undefined ? 'MIND has no safe fix for it.' : `To fix it, run: ${oneLine(event.fix, 200)}`].join('\n');
+    case 'ops_recovered':
+      return `MIND system check: ${event.title} is fine again. Nothing to do.`;
+    case 'ops_report':
+      return [`MIND system report for ${event.date}.`, ...event.sections.flatMap((s) => [`${s.heading}:`, ...listLines(s.lines, 200)])].join('\n');
     case 'done': {
       const where = event.checkout === undefined ? `The work is on branch ${event.branch}, which is not pushed.` : kept(event.checkout);
       return `${about(event)} is done. ${sentence(event.outcome)} ${where}${event.costUsd > 0 ? ` It cost ${dollars(event.costUsd)}.` : ''}`;

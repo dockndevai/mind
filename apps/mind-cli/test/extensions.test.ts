@@ -44,7 +44,7 @@ const parsedAnswers = (home = '/h/mind-home') => {
 
 describe('the extension registry', () => {
   it('lists every extension with the config its plugin needs', async () => {
-    expect(MIND_EXTENSIONS.map((e) => e.name)).toEqual(['mind-core', 'mind-memory', 'mind-agents', 'mind-projects', 'mind-observability', 'mind-budget', 'mind-execution', 'mind-learning']);
+    expect(MIND_EXTENSIONS.map((e) => e.name)).toEqual(['mind-core', 'mind-memory', 'mind-agents', 'mind-projects', 'mind-observability', 'mind-budget', 'mind-execution', 'mind-learning', 'mind-ops']);
     const configs = Object.fromEntries(MIND_EXTENSIONS.map((e) => [e.name, e.configFor(parsedAnswers())]));
     expect(configs['mind-core']).toEqual({ mindHome: '/h/mind-home' });
     expect(configs['mind-memory']).toEqual({ mindHome: '/h/mind-home' });
@@ -54,6 +54,7 @@ describe('the extension registry', () => {
     // The CLI the extensions spawn is the copy setup installs in MIND home, never the checkout.
     expect(configs['mind-execution']).toEqual({ mindHome: '/h/mind-home', mindCli: '/h/mind-home/runtime/main.js' });
     expect(configs['mind-learning']).toEqual({ mindHome: '/h/mind-home', mindCli: '/h/mind-home/runtime/main.js' });
+    expect(configs['mind-ops']).toEqual({ mindHome: '/h/mind-home', mindCli: '/h/mind-home/runtime/main.js' });
   });
 
   it.each(MIND_EXTENSIONS.map((e) => [e.name, e] as const))('%s points at a package whose manifest matches the registry', async (_name, ext) => {

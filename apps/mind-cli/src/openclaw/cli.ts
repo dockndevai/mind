@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { extractOpenClawVersion } from '@openclaw-mind/contracts';
 import { execCapture, type ExecResult } from '../exec.js';
-import type { AgentInfo, AgentModel, Binding, ConfigOp, ExecPolicy, OpenClaw, PluginInfo, SessionInfo } from './port.js';
+import type { AgentInfo, AgentModel, Binding, ChannelStatus, ConfigOp, ExecPolicy, OpenClaw, PluginInfo, SessionInfo } from './port.js';
 
 const agentsSchema = z.array(
   z.object({ id: z.string(), name: z.string().optional(), identityName: z.string().optional(), workspace: z.string() }),
@@ -35,6 +35,21 @@ const allBindingsSchema = z.array(
   z.object({ agentId: z.string(), match: z.object({ channel: z.string(), accountId: z.string().optional() }) }),
 );
 const channelsSchema = z.object({ chat: z.record(z.string(), z.object({ accounts: z.array(z.string()).default([]) })).default({}) });
+const channelStatusSchema = z.object({
+  channels: z
+    .record(
+      z.string(),
+      z.object({
+        configured: z.boolean().optional(),
+        linked: z.boolean().optional(),
+        running: z.boolean().optional(),
+        connected: z.boolean().optional(),
+        healthState: z.string().optional(),
+        lastError: z.unknown().optional(),
+      }),
+    )
+    .default({}),
+});
 const bindingsSchema = z.array(z.object({ match: z.object({ channel: z.string(), accountId: z.string().optional() }) }));
 const agentEntrySchema = z.object({
   model: z.string().optional(),
@@ -189,6 +204,14 @@ export class OpenClawCli implements OpenClaw {
   async allBindings(): Promise<Array<Binding & { agentId: string }>> {
     const list = allBindingsSchema.parse(parseJsonOutput(await this.run(['agents', 'bindings', '--json'])));
     return list.map((b) => ({ agentId: b.agentId, channel: b.match.channel, accountId: b.match.accountId }));
+  }
+
+  async channelStatus(channel: string): Promise<ChannelStatus | null> {
+    const c = channelStatusSchema.parse(parseJsonOutput(await this.run(['channels', 'status', '--json']))).channels[channel];
+    if (c === undefined) return null;
+    const err = c.lastError;
+    const lastError = typeof err === 'string' ? err : typeof err === 'object' && err !== null && 'message' in err && typeof err.message === 'string' ? err.message : undefined;
+    return { configured: c.configured ?? false, linked: c.linked ?? false, running: c.running ?? false, connected: c.connected ?? false, health: c.healthState, lastError };
   }
 
   async chatAccounts(channel: string): Promise<string[]> {
