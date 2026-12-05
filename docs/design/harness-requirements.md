@@ -103,7 +103,7 @@ Each agent should see what it needs and nothing stale. That prevents context rot
 |---|---|---|---|---|
 | H6.1 | Independent review: the plan and the final work are judged on the high tier by an agent other than the author. | Must | Done | ADR-0015; plan review and review phases |
 | H6.2 | Objective evidence per job: test commands, their exit codes and output are stored in the job directory (see H1.3). UI jobs add screenshots from the running app. | Must | Gap | Job directory holds `evidence/`; the review reads it |
-| H6.3 | An evaluation set for Banner: about 30 stored prompts with the expected lane, tools and refusals. It runs on every change to AGENTS.md, the models or the plugins, and a drop in score blocks the change. | Must | Gap | `mind eval banner` with a pass rate |
+| H6.3 | An evaluation set for Banner: about 30 stored prompts with the expected lane, tools and refusals. It runs on every change to AGENTS.md, the models or the plugins, and a drop in score blocks the change. | Must | Done | `mind eval banner`, cases in `evals/banner/cases.json`; ARCHITECTURE.md, Evaluating the orchestrator |
 | H6.4 | Job outcome metrics per job type, model and repo: completion rate, first-pass review rate, rework rounds, estimate error. | Should | Gap | Computed from job files; shown in the report |
 | H6.5 | Results feed learning: routing outcomes, estimate vs actual and parks become lessons each night. | Must | Done | `reflect.ts` |
 | H6.6 | MIND's own code is tested: unit tests, plugin validation, an install end-to-end test. | Must | Done | `pnpm check`, `plugin:validate`, `scripts/e2e-install.sh` |
