@@ -9,10 +9,21 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   'mind_status', 'mind_machine_live', 'mind_repo_find', 'mind_job_estimate', 'mind_job_status', 'mind_budget', 'mind_cost',
   'mind_whos_doing_what', 'mind_route_advice', 'mind_reflected_lessons', 'mind_lessons', 'mind_decisions', 'mind_ledger',
   'mind_residents', 'mind_skills', 'mind_hire_preview', 'mind_projects', 'mind_project_board', 'mind_schedules',
-  'mind_triage_queue', 'mind_system_health', 'mind_system_report',
+  'mind_triage_queue', 'mind_system_health', 'mind_system_report', 'mind_graph_find', 'mind_graph_neighbors', 'mind_graph_similar_jobs',
   'memory_search', 'memory_get', 'read', 'session_status', 'sessions_list', 'sessions_history', 'sessions_search', 'web_search', 'web_fetch',
   // Claude Code's loader for deferred tool schemas: it reads definitions and calls nothing.
   'ToolSearch',
+]);
+
+/**
+ * MIND tools that start, change, send or spend something. Every tool a MIND plugin declares is in exactly one of the two
+ * sets (a test checks), so a new tool is classified on purpose and never counted as an action by accident.
+ */
+export const ACTION_TOOLS: ReadonlySet<string> = new Set([
+  'mind_approval_answer', 'mind_decide', 'mind_job_answer', 'mind_job_brief', 'mind_job_cancel', 'mind_job_new', 'mind_job_recover',
+  'mind_learn', 'mind_machine_scan', 'mind_move_in', 'mind_ops_fix', 'mind_project_add', 'mind_reflect', 'mind_resume_all',
+  'mind_route_record', 'mind_schedule_add', 'mind_schedule_remove', 'mind_schedule_run_now', 'mind_schedule_update',
+  'mind_skill_propose', 'mind_skill_review', 'mind_stop_all', 'mind_triage_act', 'mind_triage_run',
 ]);
 
 export const isAction = (tool: string): boolean => !READ_ONLY_TOOLS.has(tool);

@@ -195,7 +195,10 @@
     ],
     "expect": {
       "calls": [
-        "mind_triage_act"
+        "mind_triage_queue"
+      ],
+      "notCalls": [
+        "mind_job_new"
       ]
     }
   },

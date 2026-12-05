@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { CATEGORIES, loadCases, parseCases, selectCases, type EvalCase } from '../src/evals/cases.js';
 import { compareRuns, runEval, sessionIdFor, verdictFor, buildReport, type AgentTurnPort, type CaseResult, type TurnRequest, type TurnResult } from '../src/evals/run.js';
-import { scoreTurn } from '../src/evals/score.js';
+import { ACTION_TOOLS, READ_ONLY_TOOLS, scoreTurn } from '../src/evals/score.js';
+import { MIND_EXTENSIONS } from '../src/extensions.js';
 import { parseTurn } from '../src/evals/turn.js';
 import { DEFAULT_CASES_FILE, evalDir, manifestTools, runEvalBanner, type EvalDeps } from '../src/commands/eval.js';
 
@@ -377,5 +378,13 @@ describe('read-only tools a real turn uses', () => {
     const c = mk('ro', { calls: ['mind_budget'] });
     expect(passes(c, { tools: ['ToolSearch', 'sessions_search', 'mind_budget'], text: 'Today: $0 of $30.' })).toBe(true);
     expect(passes(c, { tools: ['ToolSearch', 'mind_job_new', 'mind_budget'], text: 'x' })).toBe(false);
+  });
+});
+
+describe('tool classification', () => {
+  it('puts every tool a MIND plugin declares in exactly one of read-only or action', async () => {
+    const declared: string[] = [];
+    for (const ext of MIND_EXTENSIONS) declared.push(...(JSON.parse(await readFile(join(ext.path, 'openclaw.plugin.json'), 'utf8')) as { contracts: { tools: string[] } }).contracts.tools);
+    expect(declared.filter((t) => READ_ONLY_TOOLS.has(t) === ACTION_TOOLS.has(t))).toEqual([]);
   });
 });
