@@ -126,6 +126,25 @@ export const opsConfigSchema = z.object({
 });
 export type OpsConfig = z.infer<typeof opsConfigSchema>;
 
+/**
+ * Verified done (ARCHITECTURE: Jobs and phases). Before review the harness runs the plan's test commands itself.
+ * A failure sends the builder back at most `maxRounds` times, then parks the job.
+ */
+export const verifyConfigSchema = z.object({
+  enabled: z.boolean().default(true),
+  /** Longest one command may run. */
+  timeoutMinutes: z.number().positive().default(15),
+  maxRounds: z.number().int().nonnegative().default(2),
+});
+export type VerifyConfig = z.infer<typeof verifyConfigSchema>;
+
+/** The secret scan (ARCHITECTURE: Governance). `gitleaks`: also run it, when it is installed. */
+export const secretsConfigSchema = z.object({
+  enabled: z.boolean().default(true),
+  gitleaks: z.boolean().default(true),
+});
+export type SecretsConfig = z.infer<typeof secretsConfigSchema>;
+
 /** `<MIND home>/harness.json`. Every key is optional. */
 export const harnessConfigSchema = z.object({
   /** An agent still running after this long is stopped and the job parks. */
@@ -144,6 +163,8 @@ export const harnessConfigSchema = z.object({
   recovery: recoveryConfigSchema.default(recoveryConfigSchema.parse({})),
   triage: triageConfigSchema.default(triageConfigSchema.parse({})),
   ops: opsConfigSchema.default(opsConfigSchema.parse({})),
+  verify: verifyConfigSchema.default(verifyConfigSchema.parse({})),
+  secrets: secretsConfigSchema.default(secretsConfigSchema.parse({})),
 });
 export type HarnessConfig = z.infer<typeof harnessConfigSchema>;
 

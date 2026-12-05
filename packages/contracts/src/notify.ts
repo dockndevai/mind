@@ -90,7 +90,7 @@ export type UserEvent =
   | ({ type: 'dead_agent'; agent: string } & AboutJob)
   /** The watcher restarted a job whose agent had died. Informational: nothing to answer. */
   | ({ type: 'recovered'; agent: string; phase: string; attempt: number; max: number } & AboutJob)
-  | ({ type: 'done'; outcome: string; branch: string; costUsd: number; checkout?: CheckoutWork } & AboutJob)
+  | ({ type: 'done'; outcome: string; branch: string; costUsd: number; checkout?: CheckoutWork; unverified?: string } & AboutJob)
   | ({ type: 'cancelled'; checkout?: CheckoutWork } & AboutJob)
   /** A job moved from one phase to the next. `milestone` says what finished. Informational: nothing to answer. */
   | ({ type: 'checkpoint'; milestone: string; from: string; to: string; elapsedMinutes: number; costUsd: number } & AboutJob)

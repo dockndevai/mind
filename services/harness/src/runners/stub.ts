@@ -1,6 +1,6 @@
 import { openBus } from '@openclaw-mind/agents';
 import { PLAN_REVIEW_VERDICTS, PHASE_SPECS, PROGRESS_STATUSES, type Verdict } from '@openclaw-mind/contracts';
-import { appendFile, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { z } from 'zod';
 import { exactBashRule } from '@openclaw-mind/policy';
@@ -24,6 +24,8 @@ const behaviorSchema = z.object({
    * the run goes through. A resumed run that was refused finishes without it.
    */
   needs: z.string().optional(),
+  /** Files, path to content, the builder commits on its first attempt and removes on a later one, as when it is told to take a secret out. */
+  files: z.record(z.string(), z.string()).optional(),
   /** Stop with the run's own spending cap reached, once. */
   hitBudget: z.boolean().optional(),
   /** Progress lines this agent posts to the harness while it works, as an agent on a team would. */
@@ -38,6 +40,8 @@ export const stubConfigSchema = z.object({
   helpers: z.array(z.object({ id: z.string(), skills: z.array(z.string()), feeds: z.literal('builder').optional(), scope: z.enum(['phase', 'job']).optional() })).default([]),
   /** What the stub planner lists under "Files likely touched", one path a line. Unset lists free text that names no file. */
   planFiles: z.array(z.string()).optional(),
+  /** What the stub planner lists under "Test commands", one a line. The default runs in any checkout and passes. */
+  testCommands: z.array(z.string()).default(['git status --short']),
   /** The plan reviewer's verdict for each round, then `pass`. */
   planReviewVerdicts: z.array(z.enum(PLAN_REVIEW_VERDICTS)).default([]),
   reviewVerdict: z.enum(PLAN_REVIEW_VERDICTS).default('pass'),
@@ -96,6 +100,7 @@ async function produce(run: AgentRun, config: StubConfig): Promise<void> {
         document(`Plan: ${run.title}`, PHASE_SPECS.plan.sections, omit, {
           'Agents needed': agentsNeeded(config),
           Goal: run.title,
+          'Test commands': config.testCommands.map((c) => `- ${c}`).join('\n'),
           ...(config.planFiles === undefined ? {} : { 'Files likely touched': config.planFiles.map((f) => `- ${f}`).join('\n') }),
         }),
       );
@@ -110,6 +115,10 @@ async function produce(run: AgentRun, config: StubConfig): Promise<void> {
         await openBus(dirname(dirname(dirname(run.jobDir))), basename(run.jobDir)).send({ type: 'NeedHuman', from: run.agentId, to: 'harness', payload: { question } });
       }
       await writeFile(join(run.cwd, `stub-${basename(run.jobDir)}-${run.attempt}.txt`), `built by the stub for ${run.title}\n`);
+      for (const [file, content] of Object.entries((config.behavior[run.agentId] ?? config.behavior[run.role])?.files ?? {})) {
+        if (run.attempt === 1) await writeFile(join(run.cwd, file), content);
+        else await rm(join(run.cwd, file), { force: true });
+      }
       await git(run.cwd, ['add', '-A']);
       await git(run.cwd, [...HARNESS_IDENTITY, 'commit', '-m', `stub: ${run.title}`]);
       return;

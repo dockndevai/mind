@@ -410,6 +410,8 @@ stateDiagram-v2
     Cancelled --> [*]
 ```
 
+Before the review the harness runs two gates of its own (see Verified done and Secret scan). A failed gate sends the job back to the builder or parks it.
+
 Any phase can also move to `NeedHuman` when its output is missing, when it exceeds its time limit (90 minutes by default), when an agent asks, when an agent needs an approval, or when a budget runs out.
 
 ### What each phase must produce
@@ -422,10 +424,23 @@ After an agent exits, the harness checks its deliverable before the job can adva
 | Plan review | plan reviewer | high | `plan-review.md` | First line is `verdict: pass`, `fail` or `need-human` |
 | Build | builder and helpers | low | A pull request, `helpers/<id>.md` | One non-empty file per helper |
 | Test | test author | mid | `qa.md` | Smoke, Regression, Manual, Automation |
+| Verify | the harness | none | `evidence/verify-<n>.json`, `evidence/verify.json` | Every plan test command that policy allows exits 0 |
 | Review | reviewer | high | Review comments | A verdict |
 | Execute | executor | high | `result.md` | Summary, Actions |
 
 This check proves shape, not quality. Quality is the job of the plan reviewer and the reviewer, which is why both run on the high tier.
+
+### Verified done
+
+An agent's word that the tests pass is not evidence. After the build, and after the test phase when the job has one, the harness itself runs the commands under the plan's `Test commands` section, before the reviewer starts (`verify.ts`, `gates.ts`; `harness.json` `verify`).
+
+- **What runs.** Each bullet, numbered line, fenced line or backticked span of the section is one literal command, run through `/bin/sh -c` in the checkout of the agent whose branch holds the work (the project's own checkout in direct mode). The environment has every credential-looking variable removed, each command has `verify.timeoutMinutes` (15) before its process group is killed, and output is kept as a scrubbed tail.
+- **Policy decides first.** Each command goes to the policy service as role `builder`. Only an `allow` at level 1 or below runs. Anything else is recorded as `skipped: policy` in the audit trail and the evidence and is never run, never asked about and never escalated. A chain such as `a && b` is judged part by part, as for any agent.
+- **Evidence.** `evidence/verify-<n>.json` holds `{ command, exitCode, durationMs, stdoutTail, stderrTail, skipped? }`, and `evidence/verify.json` holds `{ passed, ran, failed, skipped, at, head }`. A run replaces the earlier one. The same commit is not tested twice. The reviewer's instructions carry the summary.
+- **Failure.** Any command that ran and did not exit 0 sends the job back to the builder, in its own session, with the command and the tail of its output. After `verify.maxRounds` (2) such rounds the job parks as `verification_failed`, naming the command. The user replies `accept` to go on to review unverified, or says what to do differently and the builder tries again with a fresh set of rounds.
+- **Nothing to run.** A plan with no commands, or none that policy lets the harness run, goes on, but the job is marked `unverified` with the reason. The reviewer is told, and so is the user in the done notice.
+- **Not covered.** Screenshots of a running app (H6.2) are not collected.
+
 
 ### Plan review
 
@@ -486,7 +501,7 @@ stub.json                 optional script for the stub runner
 The harness lives in `services/harness` (`@openclaw-mind/harness`) and depends on the memory and agents services. Its data shapes are in `packages/contracts/src/jobs.ts`.
 
 - **State machine.** `next(job, event)` in `machine.ts` is the only code that reacts to events, as a table of handlers keyed by event: `slot`, `agent_started`, `agent_exited`, `agent_lost`, `outputs_ok`, `outputs_missing`, `verdict`, `question`, `timeout`, `human_answer`, `cancel`, and for direct mode `checkout_blocked`, `base_moved` and `push_result`. It returns the new job or an error naming why the event does not fit, and never touches a file or a clock. `store.ts` applies one event under a per-job lock, writes `job.json` atomically and appends the timeline. Job types, the phase table and the reasons a job parks (`PARK_KINDS`) are data in contracts.
-- **Parking.** A job in `need_human` records why: `missing_outputs`, `no_verdict`, `agent_failed`, `timeout`, `agent_question`, `plan_hold`, `rounds_exhausted`, `verdict_need_human`, `parallel_overlap`, `review_question`, `review_blocked`, `awaiting_approval`, `budget_exceeded`, or in direct mode `dirty_checkout`, `checkout_blocked` and `push_approval`. `awaiting_approval` and `budget_exceeded` are described under Approvals that wait and Budgets, the direct-mode kinds under Worktrees. Retry kinds re-run the phase when the user answers, with the answer as feedback. Approval kinds read the answer: `approve`, `yes`, `go`, `lgtm`, `ok` or `build`, and nothing else, approves; anything else is feedback for the earlier phase. A plan that ran out of rounds gets a fresh budget when the user answers. A review that failed (`review_blocked`) and is approved ends the job; otherwise it goes back to build with the answer. A reviewer that asks a question with `need-human` is re-run with the answer.
+- **Parking.** A job in `need_human` records why: `missing_outputs`, `no_verdict`, `agent_failed`, `timeout`, `agent_question`, `plan_hold`, `rounds_exhausted`, `verdict_need_human`, `parallel_overlap`, `review_question`, `review_blocked`, `awaiting_approval`, `budget_exceeded`, `verification_failed`, `secret_detected`, or in direct mode `dirty_checkout`, `checkout_blocked` and `push_approval`. `awaiting_approval` and `budget_exceeded` are described under Approvals that wait and Budgets, the direct-mode kinds under Worktrees. Retry kinds re-run the phase when the user answers, with the answer as feedback. Approval kinds read the answer: `approve`, `yes`, `go`, `lgtm`, `ok` or `build`, and nothing else, approves; anything else is feedback for the earlier phase. A plan that ran out of rounds gets a fresh budget when the user answers. A review that failed (`review_blocked`) and is approved ends the job; otherwise it goes back to build with the answer. A reviewer that asks a question with `need-human` is re-run with the answer.
 - **Deliverable checks.** `check(jobDir, phase)` verifies that required sections exist and have text, that the first line of a review is `verdict: pass|fail|need-human`, that a plan's `Agents needed` parses, that every hired helper left a non-empty `helpers/<id>.md`, and that the builder's branch has a commit beyond the base. The harness commits whatever a builder, test author, executor or helper leaves uncommitted, so work is never lost on an unnamed branch. The review phase's deliverable is `review.md`; a verdict is what the table's "review comments" amounts to while no pull request exists to comment on.
 - **Work modes.** `workMode` in `harness.json`, overridden by a project's `project.json`, picks where a new local job's agents work. `direct` is the default; `worktree` keeps the older isolation. A job records its mode when it is created: a direct-mode job has a `checkout` with the branch, an older job without one is a worktree job. A job on a remote worker is always a worktree job.
 - **Worktrees.** In worktree mode every agent gets `git worktree add` from the job's repository on branch `mind/<job>/<agent id>`, under `<MIND home>/projects/<project>/worktrees/<job>/<agent id>`. Planner, plan reviewer, builder, helpers and executor start at the job's base commit. The test author and reviewer start at the builder's branch, so they can run the code they judge.
@@ -613,6 +628,14 @@ A job agent cannot ask the user mid-run, so its `ask` is a deny at the time. The
 A command already answered for that agent is not asked again. `mind job answer` on an `awaiting_approval` job answers every waiting request with the same words.
 
 A direct-mode job that passed review asks one more question when its branch has commits the upstream lacks: `push_approval`, answered with `mind job answer <id> push|done` or `mind_job_answer`. It is not a policy request, because no agent asked: the harness pushes, the job's agents never do. Any other answer is refused with the two choices.
+
+### Secret scan
+
+Secrets never enter a commit the harness sends anywhere (`secrets.ts`, `gates.ts`; `harness.json` `secrets`). `scanDiff` is a pure function over a unified diff. It reads added lines only, against a rule table: AWS access keys, GitHub tokens, Anthropic and OpenAI keys, Slack tokens, Stripe live keys, Google API keys, private key blocks, JWTs, and a `password|secret|token|api_key = "<value>"` rule that wants a random-looking value of 16 or more characters and skips UUIDs, hashes, paths and placeholders. When `gitleaks` is on the PATH the harness runs it too, through an injected port, and merges its findings.
+
+- **Where.** At the start of the phase after the build, and of the review, over the work's diff against the job's base. And again, over the commits the push would send, just before the harness pushes in direct mode: a hit refuses the push.
+- **What a hit does.** The job parks as `secret_detected` with each finding as `file:line rule preview`, where the preview is the first four characters and `***`. The full value is never logged, noted, audited or sent in a notice. Each hit is a line in `state/audit.jsonl`.
+- **What the user can do.** Reply `allow` and the harness records each finding's fingerprint, a hash of the rule, the file and the matched value, as allowed for this job, and writes an audit line; at the push it then pushes. Any other reply goes to the builder, in its own session, to take the secret out, and the scan runs again.
 
 ### Budgets
 

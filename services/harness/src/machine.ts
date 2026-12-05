@@ -19,6 +19,7 @@ import {
   type ParkKind,
   type Phase,
   type PushTarget,
+  type SecretFinding,
   type Verdict,
 } from '@openclaw-mind/contracts';
 
@@ -67,7 +68,7 @@ const touched = (job: Job, event: JobEvent, agents: AgentRecord[], patch: Partia
 const withAgent = (agents: readonly AgentRecord[], id: string, change: (a: AgentRecord) => AgentRecord): AgentRecord[] | undefined =>
   agents.some((a) => a.id === id) ? agents.map((a) => (a.id === id ? change(a) : a)) : undefined;
 
-type ParkExtra = Partial<Pick<Park, 'missing' | 'asker' | 'messageId' | 'lost' | 'approvals' | 'budget' | 'session'>>;
+type ParkExtra = Partial<Pick<Park, 'missing' | 'asker' | 'messageId' | 'lost' | 'approvals' | 'budget' | 'session' | 'findings' | 'atPush'>>;
 
 function park(job: Job, event: JobEvent, kind: ParkKind, reason: string, extra: ParkExtra = {}, agents: AgentRecord[] = [...job.agents], patch: Partial<Job> = {}): Job {
   // A job parked again keeps the phase it first stopped in.
@@ -139,6 +140,14 @@ function recordExit(job: Job, event: AgentExit & { at: string }, status?: AgentR
     };
   });
 }
+
+/** Resumes the builder's session with `note`, when it has one, so a fix round keeps what the builder already knows. */
+const toBuilder = (job: Job, note: string): Partial<Job> => {
+  const builder = job.agents.find((a) => a.role === 'builder');
+  return { feedback: note, ...(builder?.sessionId === undefined ? {} : { resume: { agentId: builder.id, sessionId: builder.sessionId, note } }) };
+};
+
+const maskedFinding = (f: SecretFinding): string => `${f.file}:${f.line} ${f.rule} ${f.preview}`;
 
 const money = (n: number): string => `$${n.toFixed(2)}`;
 const BUDGET_UNITS: Record<string, (n: number) => string> = { agent_cost: money, job_cost: money, over_estimate: money, daily_cost: money, job_turns: (n) => `${Math.round(n)} turns`, job_minutes: (n) => `${Math.round(n)} minutes` };
@@ -332,6 +341,22 @@ const HANDLERS: { [T in JobEventType]: Handler<T> } = {
       // Building on top of the user's changes needs their yes. Any other answer checks the checkout again.
       return resumed(from, undefined, approves(event.answer) && job.checkout !== undefined ? { checkout: { ...job.checkout, dirtyApproved: true } } : {});
     }
+    if (kind === 'verification_failed') {
+      if (answerWord(event.answer) === 'accept') return resumed('review', undefined, { unverified: `the user accepted the job although ${job.park.reason}` });
+      const note = `${job.park.reason}. The output is in evidence/ in the job directory. ${event.answer}`;
+      return resumed('build', note, { verifyRounds: 0, ...toBuilder(job, note) });
+    }
+    if (kind === 'secret_detected') {
+      const found = job.park.findings ?? [];
+      if (answerWord(event.answer) === 'allow') {
+        const allowedSecrets = [...new Set([...(job.allowedSecrets ?? []), ...found.map((f) => f.fingerprint)])];
+        return job.park.atPush === true
+          ? park(job, event, 'push_approval', 'the findings were allowed, so the commits are ready to push', {}, [...job.agents], { allowedSecrets })
+          : resumed(from, undefined, { allowedSecrets });
+      }
+      const note = `${job.park.reason}: ${found.map(maskedFinding).join('; ')}. Remove them, or say why they are not secrets. ${event.answer}`;
+      return resumed('build', note, toBuilder(job, note));
+    }
     if (kind === 'push_approval') {
       // "push" is the harness's to carry out: it runs the push and reports it as push_result.
       if (answerWord(event.answer) !== 'done') return refuse(job, event, 'reply push to push the commits, or done to finish without pushing');
@@ -384,6 +409,35 @@ const HANDLERS: { [T in JobEventType]: Handler<T> } = {
     const { from, session } = job.park;
     const resume = session === undefined ? {} : { resume: { ...session, note: STOPPED_NOTE } };
     return moved(job, event, 'queued', { park: undefined, resumeAt: from, feedback: undefined, ...resume }, 'stopped: resumed');
+  },
+
+  verify_failed(job, event) {
+    const bad = needsAgentPhase(job, event);
+    if (bad) return bad;
+    if (job.phase !== 'review') return refuse(job, event, 'only a job about to be reviewed is verified');
+    const rounds = job.verifyRounds ?? 0;
+    const what = `"${event.command}" ${event.exitCode === null ? 'did not finish' : `exited with code ${event.exitCode}`}`;
+    if (rounds >= event.maxRounds) return park(job, event, 'verification_failed', `${what}, after ${rounds} round${rounds === 1 ? '' : 's'} with the builder`, { missing: [event.command] });
+    const note = `The harness ran the plan's test command ${what}. Fix the cause, commit, and stop. Its output:\n${event.tail}`;
+    return moved(job, event, 'build', { verifyRounds: rounds + 1, ...toBuilder(job, note) }, `verify round ${rounds + 1}: ${what}`);
+  },
+
+  verify_done(job, event) {
+    const bad = needsAgentPhase(job, event);
+    if (bad) return bad;
+    return { ...job, unverified: event.unverified, updatedAt: event.at };
+  },
+
+  secrets_found(job, event) {
+    const where = event.atPush === true ? 'the commits about to be pushed' : 'the work';
+    const reason = `the secret scan found ${event.findings.length} possible secret${event.findings.length === 1 ? '' : 's'} in ${where}`;
+    const extra = { findings: event.findings, missing: event.findings.map(maskedFinding), ...(event.atPush === true ? { atPush: true } : {}) };
+    if (event.atPush === true) {
+      if (job.phase !== 'need_human' || job.park?.kind !== 'push_approval') return refuse(job, event, 'the job is not waiting to push');
+      return park(job, event, 'secret_detected', reason, extra);
+    }
+    const bad = needsAgentPhase(job, event);
+    return bad ?? park(job, event, 'secret_detected', reason, extra);
   },
 
   cancel(job, event) {
