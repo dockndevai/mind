@@ -2,6 +2,7 @@ import { isActive, type Job, type UserEvent, type WatcherConfig } from '@opencla
 import { failingRoles, openMemory, readJsonFile, writeJsonAtomic, type Failing } from '@openclaw-mind/memory';
 import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { dailySummaryStateSchema, planDailySummary } from './daily-summary.js';
 import { digestStateSchema, planDigest } from './digest.js';
 import { currentEvents } from './events.js';
 import { paths, readHarnessConfig } from './files.js';
@@ -182,6 +183,12 @@ export function openWatcher(opts: {
         events.push(...digest.events);
         await writeJsonAtomic(p.digest, digest.state);
       }
+    }
+    // Once a local day, at or after `dailySummaryHour`, what was spent. Independent of `notify.progress`: it is the user's cost view, not a progress report.
+    const summary = planDailySummary({ jobs: after, last: (await readJsonFile(p.dailySummary, dailySummaryStateSchema.nullable(), null)) ?? undefined, now: at, config: harnessConfig.budgets });
+    if (summary !== undefined) {
+      events.push(...summary.events);
+      await writeJsonAtomic(p.dailySummary, summary.state);
     }
     return { at: at.toISOString(), raised, promoted, lost, pruned, launched, events, text };
   }

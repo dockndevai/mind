@@ -41,6 +41,7 @@ flowchart TD
         EXE[mind-execution]
         PRJ[mind-projects]
         OBS[mind-observability]
+        BUD[mind-budget]
     end
 
     subgraph SVC[MIND services, independent of OpenClaw]
@@ -103,7 +104,7 @@ mind/
 │   └── contracts/          shared types and schemas
 ├── extensions/             OpenClaw plugins
 │   ├── mind-core/          the mind_status, mind_machine_scan and mind_repo_find tools, and the template for new extensions
-│   └── mind-memory/, mind-agents/, mind-execution/, mind-projects/, mind-observability/
+│   └── mind-memory/, mind-agents/, mind-execution/, mind-projects/, mind-observability/, mind-budget/
 ├── services/               memory, agents, harness, policy, notify, inventory
 ├── skills/                 specialist role definitions (from M3)
 ├── templates/
@@ -123,7 +124,7 @@ An extension is an OpenClaw plugin under `extensions/<name>/`: TypeScript, built
 
 Setup owns the install. The `mind-extensions` step walks a registry in `apps/mind-cli/src/extensions.ts` (`{ name, path, configFor }`) and, for each row, installs the built package, sets its config for this MIND home and enables it. It records what it installed so `mind uninstall` removes only that. `mind doctor` runs the same check, which also loads each extension and fails with the load error and a fix.
 
-Seven extensions exist. `mind-core` has `mind_status`, `mind_machine_scan` and `mind_repo_find`. `mind-memory` has the lesson, decision, ledger and routing tools. `mind-agents` has the roster, skill and hiring tools, `mind_skill_review` among them. `mind-execution` has the job tools, `mind_job_estimate` and `mind_approval_answer`. `mind-projects` has `mind_projects`, `mind_project_add` and `mind_project_board`. `mind-observability` has `mind_cost` and `mind_whos_doing_what`. `mind-learning` has `mind_lessons` and `mind_reflect`. There is no separate `mind-policy` extension. The office view (`mind office`) reads each OpenClaw agent's session store directly, read-only, once a second. It falls back to the `openclaw` command, about 2 seconds a call, when the store cannot be read, and checks the Gateway every 10 seconds. `mind-execution` spawns the `mind` CLI that setup installs in `<MIND home>/runtime`.
+Eight extensions exist. `mind-core` has `mind_status`, `mind_machine_scan` and `mind_repo_find`. `mind-memory` has the lesson, decision, ledger and routing tools. `mind-agents` has the roster, skill and hiring tools, `mind_skill_review` among them. `mind-execution` has the job tools, `mind_job_estimate` and `mind_approval_answer`. `mind-projects` has `mind_projects`, `mind_project_add` and `mind_project_board`. `mind-observability` has `mind_cost` and `mind_whos_doing_what`. `mind-budget` has the read-only `mind_budget`. `mind-learning` has `mind_lessons` and `mind_reflect`. There is no separate `mind-policy` extension. The office view (`mind office`) reads each OpenClaw agent's session store directly, read-only, once a second. It falls back to the `openclaw` command, about 2 seconds a call, when the store cannot be read, and checks the Gateway every 10 seconds. `mind-execution` spawns the `mind` CLI that setup installs in `<MIND home>/runtime`.
 
 ## Where things live on a machine
 
@@ -589,7 +590,11 @@ A direct-mode job that passed review asks one more question when its branch has 
 
 `harness.json` sets three ceilings for a whole job under `budgets`: `jobCostUsd` (20 by default), `jobTurns` (400) and `jobMinutes` (240). They sum every agent and attempt. Minutes count only time agents ran, not time parked or queued. The harness checks them before each phase starts, so a running phase is never cut off. A single run is still capped by `--max-budget-usd` (`maxBudgetUsdPerAgent`, 5 by default) and the phase timeout. A run that hits its cap also parks.
 
-A budget that runs out parks the job in `budget_exceeded` and names the budget, the ceiling and what was spent. `approve` raises every ceiling by one more multiple of its configured value and resumes the agent's session with a note. The only other way out is cancelling.
+Two more budgets sit beside them, checked at the same point. `over_estimate` holds a job to its own estimate: `estimateJob`'s figures are stored on the job as `estimate: { costUsd, minutes, tokens, basis }` when it is created, and the job parks once it has spent `overEstimateFactor` (1.5 by default, 0 turns it off) times that cost. A job whose estimate rests on no history (`basis: defaults`) or that has none (made before this existed) is never checked. `daily_cost` holds all jobs together: the spend dated today in the local timezone, summed over every job's agents (dated as `mind_cost` dates it, by when the agent ended), may not reach `dailyCostUsd` (30). It resets at local midnight because the sum starts again. Both ceilings scale with the job's raises like the others, so an approval lets that job past the daily cap while another job still parks and needs its own approval.
+
+A budget that runs out parks the job in `budget_exceeded` and names what was spent and what held it: the ceiling, or the estimate and the factor, or the daily cap. `approve` raises every ceiling by one more multiple of its configured value and resumes the agent's session with a note. The only other way out is cancelling. The persona cannot raise a limit: `mind_budget` (extension `mind-budget`) and `mind budget` only read, and `mind budget set <key> <value>` writes `harness.json`, validated by its schema, and is a command for the user.
+
+Once per local day, at or after `dailySummaryHour` (21; `null` turns it off), the sweep sends a `daily_summary` notice: today's spend against the cap, each job's spend today and in all against its estimate, the jobs parked on a budget and the week to date (Monday on). `state/watcher/daily-summary.json` holds the date it was last offered, so it goes out once per date, and a day with no spend and nothing parked is recorded and sent nothing. Like a digest it is recorded when offered, so a send that fails is not retried that day.
 
 ## Talking to the user
 
@@ -617,6 +622,7 @@ A request for a decision names the job, gives the context, then asks. The user's
 | `dead_agent` | The sweep found an agent's process gone | yes |
 | `checkpoint` | A job finished a milestone: plan passed review, build done, testing done. `progress: quiet` leaves it out | no |
 | `digest` | The sweep found jobs running or parked and a digest is due. `progress: quiet` leaves it out | no |
+| `daily_summary` | Once a local day after `dailySummaryHour`: spend, per job against its estimate, jobs parked on a budget, the week | no |
 | `done` | A job ended well: one line with the outcome, the branch (not pushed) and the cost | no |
 | `cancelled` | A job was cancelled | no |
 

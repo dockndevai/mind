@@ -263,3 +263,19 @@ describe('listLines', () => {
     expect(text.split('\n').slice(1, 7)).toEqual(['- plan.md: Goal', '- plan.md: Acceptance', '- plan.md: Files likely touched', '- plan.md: Test commands', '- plan.md: Out of scope', 'and 1 more']);
   });
 });
+
+describe('formatForUser: the daily spend summary', () => {
+  it('gives today against the cap, each job against its estimate, who waits on a budget, and how to reply', () => {
+    const text = formatForUser({
+      type: 'daily_summary', job: J, date: '2026-12-02', todayUsd: 6, capUsd: 30, weekUsd: 11, at: base.at,
+      jobs: [{ job: J, title: 'Add a thing', todayUsd: 4, totalUsd: 4, estimateUsd: 6 }, { job: 'b', title: 'Other', todayUsd: 2, totalUsd: 2 }],
+      parkedOnBudget: [{ job: 'b', title: 'Other', reason: 'over its cap' }],
+    });
+    expect(text.split('\n')).toEqual([
+      'MIND spend for 2026-12-02: $6.00 of the $30.00 daily cap. This week so far: $11.00.',
+      `- ${J} (Add a thing): $4.00 today, $4.00 in all, estimated $6.00`,
+      '- b (Other): $2.00 today, $2.00 in all, no estimate',
+      'Waiting on a budget: b (over its cap). Reply: approve <job> to raise its budget and carry on, or cancel <job>.',
+    ]);
+  });
+});

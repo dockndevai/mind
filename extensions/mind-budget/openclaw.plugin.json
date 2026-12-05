@@ -1,0 +1,27 @@
+{
+  "id": "mind-budget",
+  "name": "MIND budget",
+  "description": "Lets the persona answer what has been spent today and this week, and how close each job is to its estimate and limits. Read-only.",
+  "version": "0.1.0",
+  "configSchema": {
+    "type": "object",
+    "required": [
+      "mindHome"
+    ],
+    "properties": {
+      "mindHome": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Absolute path of the MIND home directory."
+      }
+    }
+  },
+  "activation": {
+    "onStartup": true
+  },
+  "contracts": {
+    "tools": [
+      "mind_budget"
+    ]
+  }
+}

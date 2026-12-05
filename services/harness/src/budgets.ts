@@ -19,17 +19,29 @@ export function jobSpent(job: Pick<Job, 'agents'>): Record<'job_cost' | 'job_tur
   };
 }
 
+/** The most the job's own spend may reach relative to its estimate, or undefined when the check does not apply: it is off, or the job has no estimate worth comparing with. */
+export function overEstimateLimit(job: Pick<Job, 'estimate' | 'budgetRaises'>, config: Pick<BudgetsConfig, 'overEstimateFactor'>): number | undefined {
+  const e = job.estimate;
+  if (e === undefined || e.basis === 'defaults' || e.costUsd <= 0 || config.overEstimateFactor <= 0) return undefined;
+  return Math.round(e.costUsd * config.overEstimateFactor * budgetScale(job) * 1e6) / 1e6;
+}
+
 /**
- * The first whole-job budget that is used up, or undefined. Checked before a phase starts, so a phase that is
- * already running is never cut off by it: a run's own spending is capped by `--max-budget-usd` and its time by the
- * phase timeout.
+ * The first budget that is used up, or undefined. Checked before a phase starts, so a phase that is already running
+ * is never cut off by it: a run's own spending is capped by `--max-budget-usd` and its time by the phase timeout.
+ * `dailySpentUsd` is what every job spent today; the daily cap is shared, but each job's own approvals raise only its
+ * own allowance.
  */
-export function jobBreach(job: Pick<Job, 'agents' | 'budgetRaises'>, config: BudgetsConfig): Breach | undefined {
+export function jobBreach(job: Pick<Job, 'agents' | 'budgetRaises' | 'estimate'>, config: BudgetsConfig, dailySpentUsd = 0): Breach | undefined {
   const scale = budgetScale(job);
   const spent = jobSpent(job);
   const limits = { job_cost: config.jobCostUsd * scale, job_turns: config.jobTurns * scale, job_minutes: config.jobMinutes * scale } as const;
   for (const budget of ['job_cost', 'job_turns', 'job_minutes'] as const) {
     if (spent[budget] >= limits[budget]) return { budget, limit: limits[budget], spent: spent[budget] };
   }
+  const overEstimate = overEstimateLimit(job, config);
+  if (overEstimate !== undefined && spent.job_cost >= overEstimate) return { budget: 'over_estimate', limit: overEstimate, spent: spent.job_cost };
+  const daily = config.dailyCostUsd * scale;
+  if (dailySpentUsd >= daily) return { budget: 'daily_cost', limit: daily, spent: dailySpentUsd };
   return undefined;
 }

@@ -112,6 +112,14 @@ export function formatForUser(event: UserEvent): string {
         ...listLines(event.jobs.map(digestLine), 220),
         event.jobs.some((j) => j.needsUser) ? 'Some wait on you: answer their notices to move them on.' : 'Nothing needs you right now.',
       ].join('\n');
+    case 'daily_summary': {
+      const over = event.todayUsd >= event.capUsd ? ' That is at the daily cap.' : '';
+      return [
+        `MIND spend for ${event.date}: ${dollars(event.todayUsd)} of the ${dollars(event.capUsd)} daily cap.${over} This week so far: ${dollars(event.weekUsd)}.`,
+        ...listLines(event.jobs.map((j) => `${j.job} (${oneLine(j.title, 40)}): ${dollars(j.todayUsd)} today, ${dollars(j.totalUsd)} in all${j.estimateUsd === undefined ? ', no estimate' : `, estimated ${dollars(j.estimateUsd)}`}`), 160),
+        ...(event.parkedOnBudget.length === 0 ? [] : [`Waiting on a budget: ${event.parkedOnBudget.map((p) => `${p.job} (${oneLine(p.reason, 100)})`).join('; ')}. Reply: approve <job> to raise its budget and carry on, or cancel <job>.`]),
+      ].join('\n');
+    }
     case 'done': {
       const where = event.checkout === undefined ? `The work is on branch ${event.branch}, which is not pushed.` : kept(event.checkout);
       return `${about(event)} is done. ${sentence(event.outcome)} ${where}${event.costUsd > 0 ? ` It cost ${dollars(event.costUsd)}.` : ''}`;
