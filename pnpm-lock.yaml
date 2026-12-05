@@ -50,6 +50,9 @@ importers:
       '@openclaw-mind/policy':
         specifier: workspace:*
         version: link:../../services/policy
+      '@openclaw-mind/triage':
+        specifier: workspace:*
+        version: link:../../services/triage
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -266,6 +269,34 @@ importers:
         specifier: 2026.11.13
         version: 2026.11.13(@opentelemetry/api@1.10.0)(google-auth-library@10.9.1)
 
+  extensions/mind-triage:
+    dependencies:
+      typebox:
+        specifier: 1.4.3
+        version: 1.4.3
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@openclaw-mind/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@openclaw-mind/harness':
+        specifier: workspace:*
+        version: link:../../services/harness
+      '@openclaw-mind/policy':
+        specifier: workspace:*
+        version: link:../../services/policy
+      '@openclaw-mind/triage':
+        specifier: workspace:*
+        version: link:../../services/triage
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      openclaw:
+        specifier: 2026.11.13
+        version: 2026.11.13(@opentelemetry/api@1.10.0)(google-auth-library@10.9.1)
+
   packages/contracts:
     dependencies:
       zod:
@@ -352,6 +383,34 @@ importers:
       zod:
         specifier: ^4.6.7
         version: 4.6.7
+
+  services/triage:
+    dependencies:
+      '@openclaw-mind/agents':
+        specifier: workspace:*
+        version: link:../agents
+      '@openclaw-mind/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@openclaw-mind/harness':
+        specifier: workspace:*
+        version: link:../harness
+      '@openclaw-mind/inventory':
+        specifier: workspace:*
+        version: link:../inventory
+      '@openclaw-mind/memory':
+        specifier: workspace:*
+        version: link:../memory
+      '@openclaw-mind/policy':
+        specifier: workspace:*
+        version: link:../policy
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@openclaw-mind/notify':
+        specifier: workspace:*
+        version: link:../notify
 
 packages:
 

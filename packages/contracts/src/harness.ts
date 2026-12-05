@@ -95,6 +95,22 @@ export const learningConfigSchema = z.object({
 });
 export type LearningConfig = z.infer<typeof learningConfigSchema>;
 
+/** `owner/name` of a GitHub repository. The first character is never `-`, so it cannot be read as a flag. */
+export const GITHUB_REPO = /^[A-Za-z0-9][A-Za-z0-9-]*\/(?!\.+$)[A-Za-z0-9_.-]+$/;
+
+/**
+ * Issue triage (ARCHITECTURE: Issue triage). `repos` are GitHub repositories to read, on top of the repositories of
+ * registered projects whose origin is on GitHub. One run classifies at most `maxIssuesPerRun` new or updated issues in
+ * one `claude` run on `tier` that may spend up to `maxCostUsdPerRun`. Nothing is ever written to GitHub without the user's yes.
+ */
+export const triageConfigSchema = z.object({
+  repos: z.array(z.string().regex(GITHUB_REPO, 'must look like owner/name')).default([]),
+  maxIssuesPerRun: z.number().int().min(1).max(100).default(20),
+  tier: z.enum(TIERS).default('low'),
+  maxCostUsdPerRun: z.number().positive().default(1),
+});
+export type TriageConfig = z.infer<typeof triageConfigSchema>;
+
 /** `<MIND home>/harness.json`. Every key is optional. */
 export const harnessConfigSchema = z.object({
   /** An agent still running after this long is stopped and the job parks. */
@@ -111,6 +127,7 @@ export const harnessConfigSchema = z.object({
   notify: notifyConfigSchema.default(notifyConfigSchema.parse({})),
   learning: learningConfigSchema.default(learningConfigSchema.parse({})),
   recovery: recoveryConfigSchema.default(recoveryConfigSchema.parse({})),
+  triage: triageConfigSchema.default(triageConfigSchema.parse({})),
 });
 export type HarnessConfig = z.infer<typeof harnessConfigSchema>;
 

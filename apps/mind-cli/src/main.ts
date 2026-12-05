@@ -14,11 +14,13 @@ import { runNotify } from './commands/notify.js';
 import { runOrchestrator } from './commands/orchestrator.js';
 import { runProject, runProjects } from './commands/project.js';
 import { runReflect } from './commands/reflect.js';
+import { notifyVia, runTriageCommand, settleAndPrint } from './commands/triage.js';
 import { installService } from './commands/service.js';
 import { runWatch } from './commands/watch.js';
 import { runWorkerCommand } from './commands/worker.js';
 import { defaultRunners, holdAwake, openHarness, triggerReflection, withWorkers } from '@openclaw-mind/harness';
 import { createDispatcher } from '@openclaw-mind/notify';
+import { ghCli, settleTriage } from '@openclaw-mind/triage';
 import { runLearn, runLessons } from './commands/learn.js';
 import { runLedger } from './commands/ledger.js';
 import { runRoutes } from './commands/routes.js';
@@ -59,6 +61,7 @@ const USAGE = `Usage:
   mind skill propose|review|approve|accept|equip ...   (mind skill for details)
   mind hire --plan <plan.md> [--job <id>] [--home <dir>]   dry run
   mind budget [--json] | set <key> <value> [--home <dir>]   spend against the daily cap and each job's estimate; change a limit
+  mind triage run [--repo owner/name] | list [--all] | act <id> <label|reply|fix|dismiss> [--home <dir>]   triage new GitHub issues; nothing is written to GitHub without your yes
   mind job new|advance|run|status|estimate|answer|brief|cancel|prune ...   (mind job for details)
   mind policy check "<command>" [--role r] [--project p] [--cwd dir] [--worktree dir] [--branch b] [--home <dir>]
   mind policy show [--project p] [--home <dir>]
@@ -144,6 +147,7 @@ async function main(argv: string[]): Promise<number> {
       'older-than': { type: 'string' },
       apply: { type: 'boolean', default: false },
       once: { type: 'boolean', default: false },
+      all: { type: 'boolean', default: false },
       source: { type: 'string' },
       cwd: { type: 'string' },
       worktree: { type: 'string' },
@@ -245,6 +249,15 @@ async function main(argv: string[]): Promise<number> {
         makeHarness,
       );
     }
+    case 'triage': {
+      const [action, ...args] = positionals;
+      const notifier = action === 'run' ? await resolveNotifier(home, deps) : undefined;
+      return runTriageCommand(
+        { home, action, args, repo: values.repo, all: values.all },
+        deps.print,
+        { launch: detachedJobRunner(home), ...(notifier === undefined ? {} : { notify: notifyVia(createDispatcher({ home, notifier })) }) },
+      );
+    }
     case 'budget': {
       const [action, ...args] = positionals;
       return runBudget({ home, action, args, json: values.json }, deps.print);
@@ -269,8 +282,12 @@ async function main(argv: string[]): Promise<number> {
     case 'approvals':
       return runApprovals({ home }, deps.print);
     case 'approve':
-    case 'deny':
-      return runAnswer({ home, id: positionals[0], answer: command }, deps.print, { harness: openHarness({ home, runners: defaultRunners(), rolesDir }), launch: detachedJobRunner(home) });
+    case 'deny': {
+      const code = await runAnswer({ home, id: positionals[0], answer: command }, deps.print, { harness: openHarness({ home, runners: defaultRunners(), rolesDir }), launch: detachedJobRunner(home) });
+      // An answer to a GitHub write that triage asked about is carried out now, not at the watcher's next sweep.
+      await settleAndPrint(home, {}, deps.print).catch(() => undefined);
+      return code;
+    }
     case 'audit':
       return runAudit({ home, job: values.job, since: values.since, actor: values.actor, effect: values.effect }, deps.print);
     case 'watch': {
@@ -281,7 +298,7 @@ async function main(argv: string[]): Promise<number> {
       const stop = new AbortController();
       process.once('SIGINT', () => stop.abort());
       process.once('SIGTERM', () => stop.abort());
-      return runWatch({ home, once: values.once, signal: stop.signal, notifier: await resolveNotifier(home, deps), launch: detachedJobRunner(home), rescan: (h) => rescanIfStale({ home: h }), reflect: (h, now) => triggerReflection(h, detachedReflector(h, serviceCli(h)), now) }, deps.print);
+      return runWatch({ home, once: values.once, signal: stop.signal, notifier: await resolveNotifier(home, deps), launch: detachedJobRunner(home), rescan: (h) => rescanIfStale({ home: h }), reflect: (h, now) => triggerReflection(h, detachedReflector(h, serviceCli(h)), now), settleTriage: (h) => settleTriage(h, { github: ghCli() }) }, deps.print);
     }
     case 'worker': {
       const [action, ...args] = positionals;

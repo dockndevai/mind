@@ -24,6 +24,7 @@
     "@openclaw-mind/memory": "workspace:*",
     "@openclaw-mind/notify": "workspace:*",
     "@openclaw-mind/policy": "workspace:*",
+    "@openclaw-mind/triage": "workspace:*",
     "esbuild": "^0.28.2",
     "zod": "^4.6.7"
   }

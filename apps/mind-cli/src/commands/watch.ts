@@ -22,6 +22,8 @@ export interface WatchOptions {
   rescan?: (home: string) => Promise<unknown>;
   /** Starts the nightly reflection when it is due. It only hands the work to a detached process, so a sweep does not wait on a reflection. Without it the watcher leaves learning alone. */
   reflect?: (home: string, now: Date) => Promise<unknown>;
+  /** Carries out the GitHub writes the user has said yes to, wherever they said it. Without it the watcher leaves triage alone. */
+  settleTriage?: (home: string) => Promise<unknown>;
 }
 
 /**
@@ -55,6 +57,7 @@ export async function runWatch(
     // Not awaited: a scan takes tens of seconds and must never hold up a sweep or fail it.
     if (opts.rescan !== undefined) void opts.rescan(opts.home).catch(() => undefined);
     if (opts.reflect !== undefined) await opts.reflect(opts.home, (opts.now ?? (() => new Date()))()).catch(() => undefined);
+    if (opts.settleTriage !== undefined) await opts.settleTriage(opts.home).catch(() => undefined);
     const report = await watcher.sweep();
     const told = opts.notifier === undefined ? [] : await speak({ home: opts.home, report, notifier: opts.notifier, ...(opts.now === undefined ? {} : { now: opts.now }) });
     const news = report.raised.length > 0 || report.promoted.length > 0 || report.lost.length > 0 || report.launched.length > 0;

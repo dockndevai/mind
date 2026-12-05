@@ -1,0 +1,32 @@
+{
+  "name": "@openclaw-mind/triage",
+  "version": "0.1.0",
+  "description": "MIND issue triage: reads new and updated GitHub issues through gh, classifies them in one restricted run, and turns the user's yes into labels, replies and fix jobs",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@openclaw-mind/agents": "workspace:*",
+    "@openclaw-mind/contracts": "workspace:*",
+    "@openclaw-mind/harness": "workspace:*",
+    "@openclaw-mind/inventory": "workspace:*",
+    "@openclaw-mind/memory": "workspace:*",
+    "@openclaw-mind/policy": "workspace:*",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@openclaw-mind/notify": "workspace:*"
+  }
+}
