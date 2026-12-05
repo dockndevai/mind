@@ -7,6 +7,11 @@ import { applySettings, type Setting, undoSettings, unmet } from './settings.js'
 export const HELPER_MODEL = 'anthropic/claude-haiku-5-5';
 /** The stronger model the orchestrator consults for a plan or a decision that matters. */
 export const ADVISOR_MODEL = 'anthropic/claude-opus-5-5';
+/**
+ * The most characters OpenClaw injects from each of the orchestrator's workspace files. Its default, 20000, cut the end
+ * off AGENTS.md (the boundaries, schedules and evaluation rules) without any error. A test keeps the template well under this.
+ */
+export const BOOTSTRAP_MAX_CHARS = 32000;
 
 const RECORD = 'orchestrator-delegation';
 const claudeCode = { agentRuntime: { id: 'claude-cli' } };
@@ -18,6 +23,7 @@ const claudeCode = { agentRuntime: { id: 'claude-cli' } };
  *   name only some other model.
  * - Helpers default to the helper model. OpenClaw takes sub-agent limits (depth, children, run timeout, archiving) only
  *   for every agent at once, so they keep its defaults, and the orchestrator passes a run timeout on each spawn.
+ * - The orchestrator's workspace files reach its prompt whole, up to `BOOTSTRAP_MAX_CHARS` each.
  * - Active memory may recall the orchestrator's other private conversations.
  * - The conversation on the orchestrator's chat channel starts fresh at 4 am each day. OpenClaw sets resets for all
  *   agents or per channel, not per agent, so this is per channel.
@@ -32,6 +38,7 @@ export function delegationSettings(o: Orchestrator, owner?: string): Setting[] {
     { path: `${entry}.modelPolicy`, value: { allow: [o.model, HELPER_MODEL, ADVISOR_MODEL] } },
     { path: `${entry}.subagents`, value: { model: HELPER_MODEL } },
     { path: `${entry}.memory`, value: { search: { rememberAcrossConversations: true } } },
+    { path: `${entry}.bootstrapMaxChars`, value: BOOTSTRAP_MAX_CHARS },
     ...(o.channel === 'none' ? [] : [{ path: 'session.resetByChannel', value: { [o.channel]: { mode: 'daily', atHour: 4 } } }]),
     ...(o.channel === 'none' || owner === undefined ? [] : [{ path: 'commands.ownerAllowFrom', value: [`${o.channel}:${owner}`] }]),
   ];

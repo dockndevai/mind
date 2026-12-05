@@ -13,15 +13,22 @@ export interface Turn {
   costUsd: number | undefined;
 }
 
+const usageSchema = z.looseObject({ input: z.number().optional(), output: z.number().optional(), cacheRead: z.number().optional(), cacheWrite: z.number().optional() });
 const turnSchema = z.looseObject({
-  payloads: z.array(z.looseObject({ text: z.string().nullish() })).default([]),
+  payloads: z.array(z.looseObject({ text: z.string().nullish() })),
   meta: z
     .looseObject({
       toolSummary: z.looseObject({ tools: z.array(z.string()).default([]), failures: z.number().default(0) }).default({ tools: [], failures: 0 }),
-      usage: z.looseObject({ total: z.number().optional(), totalTokens: z.number().optional(), costUsd: z.number().optional(), cost: z.number().optional() }).optional(),
+      agentMeta: z.looseObject({ costUsd: z.number().optional(), diagnosticUsage: usageSchema.optional(), usage: usageSchema.optional() }).optional(),
     })
     .default({ toolSummary: { tools: [], failures: 0 } }),
 });
+
+/** `openclaw agent --json` wraps the turn as `{ runId, status, result: { payloads, meta } }`. A bare turn is accepted too. */
+const envelopeSchema = z.union([z.looseObject({ result: turnSchema }).transform((e) => e.result), turnSchema]);
+
+const tokensOf = (u: z.infer<typeof usageSchema> | undefined): number | undefined =>
+  u === undefined ? undefined : (u.input ?? 0) + (u.output ?? 0) + (u.cacheRead ?? 0) + (u.cacheWrite ?? 0);
 
 const WOULD_CALL = /^[ \t>*-]*WOULD_CALL[ \t]+([A-Za-z0-9_.:-]+)[ \t]*(.*)$/gm;
 
@@ -45,15 +52,18 @@ export function parseTurn(stdout: string): Turn {
     }
   }
   if (json === undefined) throw new Error(`no JSON turn in the output: ${stdout.slice(0, 200)}`);
-  const turn = turnSchema.parse(json);
+  const parsed = envelopeSchema.safeParse(json);
+  // Never read a turn of another shape as an empty reply: that scores every case as failed, or a refusal as passed.
+  if (!parsed.success) throw new Error(`the JSON turn has no payloads where expected: ${JSON.stringify(json).slice(0, 200)}`);
+  const turn = parsed.data;
   const text = turn.payloads.map((p) => p.text ?? '').join('\n');
-  const usage = turn.meta.usage;
+  const agentMeta = turn.meta.agentMeta;
   return {
     realCalls: turn.meta.toolSummary.tools.map(toolName),
     wouldCalls: wouldCallsIn(text),
     text,
     failures: turn.meta.toolSummary.failures,
-    tokens: usage?.total ?? usage?.totalTokens,
-    costUsd: usage?.costUsd ?? usage?.cost,
+    tokens: tokensOf(agentMeta?.diagnosticUsage ?? agentMeta?.usage),
+    costUsd: agentMeta?.costUsd,
   };
 }

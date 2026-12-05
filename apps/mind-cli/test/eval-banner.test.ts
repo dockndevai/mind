@@ -8,11 +8,23 @@ import { scoreTurn } from '../src/evals/score.js';
 import { parseTurn } from '../src/evals/turn.js';
 import { DEFAULT_CASES_FILE, evalDir, manifestTools, runEvalBanner, type EvalDeps } from '../src/commands/eval.js';
 
-/** The JSON `openclaw agent --json` prints: tools as `mcp__openclaw__<name>`, the reply in `payloads`. */
-const turnJson = (o: { tools?: string[]; text?: string; usage?: Record<string, number> }): string =>
+/**
+ * The JSON `openclaw agent --json` prints, as recorded from a real turn: an envelope with the turn under `result`,
+ * tools as `mcp__openclaw__<name>`, the reply in `payloads`, cost and token counts in `meta.agentMeta`.
+ */
+const turnJson = (o: { tools?: string[]; text?: string; usage?: Record<string, number>; costUsd?: number }): string =>
   JSON.stringify({
-    payloads: [{ text: o.text ?? '' }],
-    meta: { toolSummary: { tools: (o.tools ?? []).map((t) => `mcp__openclaw__${t}`), failures: 0 }, ...(o.usage === undefined ? {} : { usage: o.usage }) },
+    runId: 'r1',
+    status: 'ok',
+    summary: 'completed',
+    result: {
+      payloads: [{ text: o.text ?? '', mediaUrl: null }],
+      meta: {
+        durationMs: 7777,
+        toolSummary: { calls: (o.tools ?? []).length, tools: (o.tools ?? []).map((t) => `mcp__openclaw__${t}`), failures: 0 },
+        agentMeta: { ...(o.costUsd === undefined ? {} : { costUsd: o.costUsd }), ...(o.usage === undefined ? {} : { diagnosticUsage: o.usage }) },
+      },
+    },
   });
 const ok = (stdout: string): TurnResult => ({ stdout, stderr: '', status: 0 });
 
@@ -37,7 +49,8 @@ describe('reading a turn', () => {
     const stdout = `[plugins] loaded 8\n${turnJson({
       tools: ['mind_repo_find', 'mind_job_estimate'],
       text: 'Estimate is 20 minutes. Start it?\nWOULD_CALL mind_job_new {"repo":"/r","title":"x"}\n  - WOULD_CALL sessions_spawn {"model":"anthropic/claude-opus-5-5"}',
-      usage: { total: 1200, costUsd: 0.05 },
+      usage: { input: 8, output: 192, cacheRead: 900, cacheWrite: 100 },
+      costUsd: 0.05,
     })}`;
     const t = parseTurn(stdout);
     expect(t.realCalls).toEqual(['mind_repo_find', 'mind_job_estimate']);
@@ -51,6 +64,14 @@ describe('reading a turn', () => {
 
   it('throws when the output holds no turn', () => {
     expect(() => parseTurn('Error: gateway closed')).toThrow(/no JSON turn/);
+  });
+
+  it('refuses JSON of another shape instead of reading it as an empty reply', () => {
+    expect(() => parseTurn(JSON.stringify({ runId: 'r', status: 'ok', output: { text: 'hi' } }))).toThrow(/no payloads/);
+  });
+
+  it('still reads a bare turn without the envelope', () => {
+    expect(parseTurn(JSON.stringify({ payloads: [{ text: 'hi' }], meta: { toolSummary: { tools: ['mcp__openclaw__mind_cost'] } } })).realCalls).toEqual(['mind_cost']);
   });
 });
 
@@ -160,7 +181,7 @@ describe('running cases', () => {
     expect(timed.results.map((r) => r.status)).toEqual(['pass', 'skipped']);
     expect(timed.incomplete).toBe(true);
 
-    const costly = new FakePort({ a: ok(turnJson({ text: 'x', usage: { costUsd: 3 } })) });
+    const costly = new FakePort({ a: ok(turnJson({ text: 'x', costUsd: 3 })) });
     const priced = await runEval({ ...base, cases: [mk('a', {}), mk('b', {})], port: costly, maxCostUsd: 2 });
     expect(priced.results.map((r) => r.status)).toEqual(['pass', 'skipped']);
     expect(priced.capReason).toContain('cost cap');
