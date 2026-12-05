@@ -1,0 +1,37 @@
+{
+  "id": "mind-schedules",
+  "name": "MIND schedules",
+  "description": "Lets an orchestrator list, add, pause, resume, change, remove and run now the recurring jobs, agent check-ins and maintenance commands MIND runs on a cadence.",
+  "version": "0.1.0",
+  "configSchema": {
+    "type": "object",
+    "required": [
+      "mindHome",
+      "mindCli"
+    ],
+    "properties": {
+      "mindHome": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Absolute path of the MIND home directory."
+      },
+      "mindCli": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Absolute path of the mind CLI that runs a schedule's work in the background: the self-contained copy setup installs in MIND home (<mindHome>/runtime/main.js)."
+      }
+    }
+  },
+  "activation": {
+    "onStartup": true
+  },
+  "contracts": {
+    "tools": [
+      "mind_schedules",
+      "mind_schedule_add",
+      "mind_schedule_update",
+      "mind_schedule_remove",
+      "mind_schedule_run_now"
+    ]
+  }
+}

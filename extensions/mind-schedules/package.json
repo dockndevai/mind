@@ -1,0 +1,44 @@
+{
+  "name": "@openclaw-mind/mind-schedules",
+  "version": "0.1.0",
+  "description": "MIND schedules extension for OpenClaw: list, add, pause, resume, change, remove and run-now the recurring jobs, agent check-ins and maintenance commands the watcher fires, as agent tools",
+  "type": "module",
+  "license": "Apache-2.0",
+  "files": [
+    "dist",
+    "openclaw.plugin.json",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json",
+    "plugin:build": "pnpm build && openclaw plugins build --entry ./dist/index.js",
+    "plugin:validate": "pnpm build && openclaw plugins build --entry ./dist/index.js --check && openclaw plugins validate --entry ./dist/index.js"
+  },
+  "dependencies": {
+    "typebox": "1.4.3",
+    "zod": "^4.6.7"
+  },
+  "peerDependencies": {
+    "openclaw": ">=2026.11.13"
+  },
+  "devDependencies": {
+    "@openclaw-mind/contracts": "workspace:*",
+    "@openclaw-mind/harness": "workspace:*",
+    "@openclaw-mind/policy": "workspace:*",
+    "esbuild": "^0.28.2",
+    "openclaw": "2026.11.13"
+  },
+  "openclaw": {
+    "extensions": [
+      "./dist/index.js"
+    ],
+    "compat": {
+      "pluginApi": ">=2026.11.13",
+      "minGatewayVersion": "2026.11.13"
+    },
+    "build": {
+      "openclawVersion": "2026.11.13"
+    }
+  }
+}

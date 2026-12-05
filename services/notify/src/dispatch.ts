@@ -9,7 +9,7 @@ import type { Notifier } from './notifier.js';
 /** At most one message per job per kind in this long. */
 export const RATE_WINDOW_MS = 10 * 60_000;
 /** Kinds the window does not hold back: a checkpoint is one of a series that should all arrive, and a digest keeps its own clock. Each is still sent once. */
-const UNLIMITED: readonly string[] = ['checkpoint', 'digest'];
+const UNLIMITED: readonly string[] = ['checkpoint', 'digest', 'schedule_notice'];
 
 const sentSchema = z.object({ ts: z.iso.datetime({ offset: true }), key: z.string().min(1), job: z.string().min(1), kind: z.string().min(1), text: z.string() });
 export type SentRecord = z.infer<typeof sentSchema>;
@@ -45,7 +45,7 @@ export function createDispatcher(opts: { home: string; notifier: Notifier; now?:
         const since = now().getTime() - RATE_WINDOW_MS;
         if (!UNLIMITED.includes(event.type) && items.some((r) => r.job === job && r.kind === event.type && Date.parse(r.ts) > since)) return { delivery: 'rate_limited', text };
         try {
-          await opts.notifier.send(text, { ...('job' in event && event.job !== undefined ? { job: event.job } : {}), kind: event.type });
+          await opts.notifier.send(text, { ...('job' in event && event.job !== undefined ? { job: event.job } : {}), ...(event.type === 'schedule_notice' ? { orchestrator: event.owner } : {}), kind: event.type });
         } catch (e) {
           return { delivery: 'failed', text, error: e instanceof Error ? e.message : String(e) };
         }

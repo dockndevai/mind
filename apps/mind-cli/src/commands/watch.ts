@@ -1,4 +1,4 @@
-import { approvalEvent, defaultRunners, openHarness, openWatcher, readHarnessConfig, type Harness, type SweepReport } from '@openclaw-mind/harness';
+import { approvalEvent, defaultRunners, openHarness, openWatcher, readHarnessConfig, type Harness, type ScheduleLaunchers, type SweepReport } from '@openclaw-mind/harness';
 import { createDispatcher, type Notifier } from '@openclaw-mind/notify';
 import { openPolicy } from '@openclaw-mind/policy';
 import { rolesDir } from '../paths.js';
@@ -18,6 +18,8 @@ export interface WatchOptions {
   isAlive?: (pid: number) => boolean;
   /** Starts the detached process that runs a job. Without it the watcher promotes queued jobs and leaves them. */
   launch?: (jobId: string) => void | Promise<void>;
+  /** How a due schedule starts its agent turn or command, detached. Without it the watcher fires no schedules. */
+  schedules?: ScheduleLaunchers;
   /** Refreshes the machine inventory when it is stale. Without it the watcher leaves the inventory alone. */
   rescan?: (home: string) => Promise<unknown>;
   /** Starts the nightly reflection when it is due. It only hands the work to a detached process, so a sweep does not wait on a reflection. Without it the watcher leaves learning alone. */
@@ -52,7 +54,7 @@ export async function runWatch(
   print: Print,
   makeHarness: (home: string) => Harness = (home) => openHarness({ home, runners: defaultRunners(), rolesDir }),
 ): Promise<number> {
-  const watcher = openWatcher({ home: opts.home, harness: makeHarness(opts.home), ...(opts.now === undefined ? {} : { now: opts.now }), ...(opts.isAlive === undefined ? {} : { isAlive: opts.isAlive }), ...(opts.launch === undefined ? {} : { launch: opts.launch }) });
+  const watcher = openWatcher({ home: opts.home, harness: makeHarness(opts.home), ...(opts.now === undefined ? {} : { now: opts.now }), ...(opts.isAlive === undefined ? {} : { isAlive: opts.isAlive }), ...(opts.launch === undefined ? {} : { launch: opts.launch }), ...(opts.schedules === undefined ? {} : { schedules: opts.schedules }) });
   const sweepAndSpeak = async (quiet: boolean): Promise<void> => {
     // Not awaited: a scan takes tens of seconds and must never hold up a sweep or fail it.
     if (opts.rescan !== undefined) void opts.rescan(opts.home).catch(() => undefined);
@@ -60,7 +62,7 @@ export async function runWatch(
     if (opts.settleTriage !== undefined) await opts.settleTriage(opts.home).catch(() => undefined);
     const report = await watcher.sweep();
     const told = opts.notifier === undefined ? [] : await speak({ home: opts.home, report, notifier: opts.notifier, ...(opts.now === undefined ? {} : { now: opts.now }) });
-    const news = report.raised.length > 0 || report.promoted.length > 0 || report.lost.length > 0 || report.launched.length > 0;
+    const news = report.raised.length > 0 || report.promoted.length > 0 || report.lost.length > 0 || report.launched.length > 0 || report.scheduled.length > 0;
     if (!quiet || news) print(report.text.trimEnd());
     for (const line of told) print(line);
   };

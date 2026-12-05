@@ -102,6 +102,8 @@ export type UserEvent =
   | ({ type: 'daily_summary'; job: string; date: string; todayUsd: number; capUsd: number; weekUsd: number; jobs: DailySummaryJob[]; parkedOnBudget: { job: string; title: string; reason: string }[] } & About)
   /** Issue triage found new or updated issues. Nothing is written to GitHub until the user answers. */
   | ({ type: 'triage'; items: TriageNoticeItem[] } & About)
+  /** Something a schedule has to say: a resident's reply to a scheduled prompt, or why scheduled work was skipped. `owner` is the orchestrator that speaks it; `key` makes it say-once. Informational. */
+  | ({ type: 'schedule_notice'; schedule: string; owner: string; title: string; text: string; key: string } & About)
   /** `mind notify test`: proves a message reaches the user. Nothing is waiting on it. */
   | ({ type: 'test' } & About);
 
@@ -123,6 +125,8 @@ export function eventKey(e: UserEvent): string {
       return `daily_summary:${e.date}`;
     case 'triage':
       return `triage:${e.at}`;
+    case 'schedule_notice':
+      return `schedule_notice:${e.key}`;
     case 'done':
     case 'cancelled':
       return `${e.type}:${e.job}`;
