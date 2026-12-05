@@ -30,6 +30,27 @@ export interface MindStatus {
   appliedSteps: string[];
 }
 
+/** The kill switch, as `<MIND home>/state/stop.json` holds it. Present means MIND is stopped. */
+export interface StoppedView {
+  stoppedAt: string;
+  by: string;
+  reason?: string;
+}
+
+const stoppedSchema = z.object({ stoppedAt: z.string(), by: z.string(), reason: z.string().optional() });
+
+/** Reads the text of `state/stop.json` (null when absent). A file that cannot be read still means stopped, as the harness treats it. */
+export function readStopped(text: string | null): StoppedView | undefined {
+  if (text === null) return undefined;
+  try {
+    const parsed = stoppedSchema.safeParse(JSON.parse(text));
+    if (parsed.success) return { stoppedAt: parsed.data.stoppedAt, by: parsed.data.by, ...(parsed.data.reason === undefined ? {} : { reason: parsed.data.reason }) };
+  } catch {
+    // fall through: unreadable counts as stopped
+  }
+  return { stoppedAt: new Date(0).toISOString(), by: 'unknown', reason: 'state/stop.json is unreadable' };
+}
+
 export type StatusResult = { kind: 'ok'; status: MindStatus } | { kind: 'error'; message: string };
 
 /**

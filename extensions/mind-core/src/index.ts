@@ -4,7 +4,7 @@ import { defineToolPlugin } from 'openclaw/plugin-sdk/tool-plugin';
 import { Type } from 'typebox';
 import { LIVE_SECTIONS } from '@openclaw-mind/inventory';
 import { machineLive, machineScan, repoFind } from './machine.js';
-import { CONFIG_FILE_NAME, readStatus } from './status.js';
+import { CONFIG_FILE_NAME, readStatus, readStopped } from './status.js';
 
 /**
  * Thin adapter between OpenClaw's plugin interface and the logic in `status.ts` (ADR-0004).
@@ -31,6 +31,7 @@ export default defineToolPlugin({
           persona: Type.Object({ id: Type.String(), name: Type.String() }, { additionalProperties: false }),
           orchestrators: Type.Array(Type.Object({ id: Type.String(), name: Type.String(), channel: Type.Optional(Type.String()) }, { additionalProperties: false })),
           appliedSteps: Type.Array(Type.String()),
+          stopped: Type.Optional(Type.Object({ stoppedAt: Type.String(), by: Type.String(), reason: Type.Optional(Type.String()) }, { additionalProperties: false, description: 'Present when the kill switch is thrown: nothing launches until the user says resume.' })),
         },
         { additionalProperties: false },
       ),
@@ -42,7 +43,12 @@ export default defineToolPlugin({
         });
         const result = readStatus(config.mindHome, text);
         if (result.kind === 'error') throw new Error(result.message);
-        return result.status;
+        const stopText = await readFile(join(config.mindHome, 'state', 'stop.json'), 'utf8').catch((e: NodeJS.ErrnoException) => {
+          if (e.code === 'ENOENT') return null;
+          throw e;
+        });
+        const stopped = readStopped(stopText);
+        return stopped === undefined ? result.status : { ...result.status, stopped };
       },
     }),
     tool({

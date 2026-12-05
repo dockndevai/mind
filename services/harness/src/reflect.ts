@@ -10,6 +10,7 @@ import { readHarnessConfig, readTiers } from './files.js';
 import { lessonId, MAX_DRAFT_BYTES, mergeLessons, parseDraft, parseLessons, renderLessons, scrub, type ReflectedLesson } from './learning-lessons.js';
 import type { AgentRun, AgentRunner } from './runner.js';
 import { localDate } from './spend.js';
+import { isStopped } from './stop.js';
 import { openJobs } from './store.js';
 
 const DAY_MS = 86_400_000;
@@ -84,6 +85,7 @@ export async function reflectionDue(home: string, now: Date): Promise<boolean> {
  * detached process, so this returns at once and a sweep never waits on it. Returns whether it launched.
  */
 export async function triggerReflection(home: string, launch: () => void | Promise<void>, now: Date = new Date()): Promise<boolean> {
+  if (await isStopped(home)) return false;
   if (!(await reflectionDue(home, now))) return false;
   const p = learningPaths(home);
   await mkdir(p.dir, { recursive: true });

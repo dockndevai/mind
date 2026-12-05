@@ -153,7 +153,7 @@ MIND home is laid out by purpose:
 ├── harness.json            time limit, budget per agent, watcher thresholds (M4), job budgets and sandbox (M5), days before old worktrees are pruned, work mode, how much the user hears while jobs run (`notify`)
 ├── projects/
 │   └── <project>/          project.json (the registry entry, M6), policy.json (M5) and, for worktree-mode jobs, worktrees/<job>/<agent>/ (M4)
-└── state/                  ledger, lessons, decisions, routing.jsonl, roster, hire-archive.jsonl, jobs/<id>/, watcher/ (from M2), approvals/, audit.jsonl (M5), notify/ (M6), workers/ and worker-link.json (M7), machine/repos.json
+└── state/                  stop.json (kill switch), ledger, lessons, decisions, routing.jsonl, roster, hire-archive.jsonl, jobs/<id>/, watcher/ (from M2), approvals/, audit.jsonl (M5), notify/ (M6), workers/ and worker-link.json (M7), machine/repos.json
 ```
 
 The runtime exists because, on macOS, a Gateway started by launchd cannot read a checkout under `~/Documents`, `~/Desktop` or `~/Downloads`. On Linux it still keeps jobs independent of the checkout, and it is the only part of MIND a worker machine needs (see Remote workers). The `mind-runtime` setup step bundles the built CLI with esbuild and writes it and the templates into `runtime/`. It reinstalls them when the build changes. The `mind-extensions` step sets `mind-execution`'s `mindCli` to `runtime/main.js`.
@@ -612,6 +612,16 @@ Two more budgets sit beside them, checked at the same point. `over_estimate` hol
 A budget that runs out parks the job in `budget_exceeded` and names what was spent and what held it: the ceiling, or the estimate and the factor, or the daily cap. `approve` raises every ceiling by one more multiple of its configured value and resumes the agent's session with a note. The only other way out is cancelling. The persona cannot raise a limit: `mind_budget` (extension `mind-budget`) and `mind budget` only read, and `mind budget set <key> <value>` writes `harness.json`, validated by its schema, and is a command for the user.
 
 Once per local day, at or after `dailySummaryHour` (21; `null` turns it off), the sweep sends a `daily_summary` notice: today's spend against the cap, each job's spend today and in all against its estimate, the jobs parked on a budget and the week to date (Monday on). `state/watcher/daily-summary.json` holds the date it was last offered, so it goes out once per date, and a day with no spend and nothing parked is recorded and sent nothing. Like a digest it is recorded when offered, so a send that fails is not retried that day.
+
+### Kill switch
+
+One command (`mind stop all [--reason <text>]`) or one word to the orchestrator (`mind_stop_all`) halts all autonomous work. `mind resume` or `mind_resume_all` brings it back. `mind status` shows `STOPPED` prominently, and `mind_status` carries a `stopped` field.
+
+The state is one file, `state/stop.json`: `{ stoppedAt, by: 'user-cli' | 'persona', reason? }`. The file existing means stopped, and a file that cannot be read counts as stopped. `services/harness/src/stop.ts` owns it: `readStop`, `isStopped`, `stopAll`, `resumeAll`. Everything that launches work reads it: a phase start and an agent launch in the harness, queue admission (`promote` grants nothing), the watcher's runner launches, recovery (`recover` declines, manual too), `resumeApproved`, the nightly reflection and, once it lands, schedule firing. An answered approval waits in `state/approvals/` and is applied by the first call after `mind resume`.
+
+`stopAll` writes the flag first, so nothing new starts. Then, for each job with a running agent, it commits a `stop` event, which parks the job `stopped` and keeps the lead agent's Claude session as the park's `session`, and only then ends the agents: it asks the in-process handle to stop and sends SIGTERM to each agent's process group, then SIGKILL after `stopGraceMs` (5 s) to what is left. The event comes first so the runner that reports each exit finds the job parked, keeps the agent `stopped` and never takes it for a crash. Nothing is cancelled and no worktree or branch is touched, so uncommitted builder work is committed by the runner as at any exit. Queued jobs stay queued. A second call changes nothing and announces nothing. One `stopped` notice goes to the owner, listing the jobs halted; the parked jobs send no notice of their own.
+
+`resumeAll` removes the flag, commits `unstop` for each job parked `stopped`, which puts it in the queue at the phase it left with `resume` set to its session, then promotes, applies pending approvals and starts a runner for each resumed job. Budgets and policy apply as for any job, and a job that no longer fits its project's slots waits in the queue. One `resumed` notice goes out. A `stopped` job takes no `answer`: the refusal points to `mind resume`. Jobs on a remote worker are not reached by the switch.
 
 ## Talking to the user
 

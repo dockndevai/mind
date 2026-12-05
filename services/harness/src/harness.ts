@@ -38,6 +38,7 @@ import { answerWord, lastPhaseFinish, phasesOf } from './machine.js';
 import { neighbours, planOverlap, renderOtherWork } from './parallel.js';
 import { openProjects } from './projects.js';
 import { readInitModel } from './runners/claude.js';
+import { isStopped, readStop } from './stop.js';
 import type { AgentRun, Denial, RunHandle, RunnerRegistry, SandboxPlan } from './runner.js';
 import { openJobs, TransitionError, type NewEvent } from './store.js';
 import { ensureWorktree, removeWorktree, repoRoot, resolveCommit } from './worktrees.js';
@@ -62,6 +63,10 @@ export interface HarnessDeps {
   uptimeSeconds?: () => number;
   /** Called with the pid of a process that runs a job, while `recovery.keepAwake` is on, so a caller can hold the Mac awake for it. */
   keepAwake?: (pid: number) => void;
+  /** Signals an agent's process group, as the kill switch does. Defaults to `process.kill(-pid, signal)`. Tests say. */
+  killGroup?: (pid: number, signal: NodeJS.Signals) => void;
+  /** How long the kill switch waits after SIGTERM before it sends SIGKILL. Defaults to 5000. */
+  stopGraceMs?: number;
 }
 
 /** What `recover` did. `idle`: nobody runs the job, and no agent died: starting a runner is all it needs. */
@@ -125,6 +130,9 @@ export function openHarness(deps: HarnessDeps) {
   const community = openAgents(home, now);
   const alerts = openAlerts(home, now);
   const policy = openPolicy(home, { now });
+
+  /** Agents this process started and has not seen end, so the kill switch can stop a runner that has no process group of its own. */
+  const liveHandles = new Map<string, RunHandle>();
 
   /** Applies an event, then does what follows from the new state. Returns undefined when the machine refused it, such as after a cancel. */
   async function commit(id: string, event: NewEvent): Promise<Job | undefined> {
@@ -192,6 +200,8 @@ export function openHarness(deps: HarnessDeps) {
    */
   async function promote(project: string): Promise<string[]> {
     return withLock(p.lock(project), async () => {
+      // While the kill switch is thrown nothing is admitted: new jobs wait in the queue.
+      const stopped = await isStopped(home);
       const { maxActiveJobs } = await readProjectConfig(home, project);
       let all = (await jobs.list()).jobs;
       const mine = all.filter((j) => j.project === project && j.worker === undefined);
@@ -199,7 +209,7 @@ export function openHarness(deps: HarnessDeps) {
       const waiting = mine.filter((j) => j.phase === 'intake' || j.phase === 'queued').sort((a, b) => a.createdAt.localeCompare(b.createdAt));
       const started: string[] = [];
       for (const j of waiting) {
-        const granted = free > 0 && !checkoutTaken(j, all);
+        const granted = !stopped && free > 0 && !checkoutTaken(j, all);
         if (granted) free--;
         if (!granted && j.phase === 'queued') continue;
         const { after } = await jobs.apply(j.id, { type: 'slot', granted });
@@ -372,6 +382,7 @@ export function openHarness(deps: HarnessDeps) {
 
   /** Starts one agent: worktree, saved prompt, the run itself, then the record of it. */
   async function launch(job: Job, spec: AgentSpec, ctx: Context): Promise<Live | undefined> {
+    if (await isStopped(home)) return undefined;
     const jobDir = p.jobDir(job.id);
     if (job.checkout === undefined) await ensureWorktree({ repo: job.repo, path: spec.worktree, branch: spec.branch, base: spec.baseFrom });
     const notes: string[] = [];
@@ -425,6 +436,9 @@ export function openHarness(deps: HarnessDeps) {
       deliverables: spec.deliverables,
     };
     const handle = await runners[job.runner].start(run);
+    const handleKey = `${job.id}/${spec.id}`;
+    liveHandles.set(handleKey, handle);
+    void handle.done.finally(() => liveHandles.delete(handleKey)).catch(() => undefined);
     const record: AgentRecord = {
       id: spec.id,
       role: spec.role,
@@ -448,6 +462,11 @@ export function openHarness(deps: HarnessDeps) {
     };
     if ((await commit(job.id, { type: 'agent_started', agent: record })) === undefined) {
       handle.stop();
+      return undefined;
+    }
+    // The switch may have been thrown between the check above and the start. Halt what just began.
+    if (await isStopped(home)) {
+      await stopJob(job.id, (await readStop(home))?.reason);
       return undefined;
     }
     if (spec.modelNote !== undefined) await jobs.note(job.id, `${spec.id}: ${spec.modelNote}`);
@@ -631,6 +650,8 @@ export function openHarness(deps: HarnessDeps) {
       return jobs.read(id);
     }
     if (!isAgentPhase(job.phase)) return job;
+    // Stopped: no phase starts. The job stays where it is until `mind resume`.
+    if (await isStopped(home)) return job;
     const phase = job.phase;
     const ctx: Context = { residents: await community.roster.list(), cfg: await readHarnessConfig(home) };
     const tiers = await readTiers(home);
@@ -760,6 +781,8 @@ export function openHarness(deps: HarnessDeps) {
    */
   async function resumeApproved(): Promise<string[]> {
     const resumed: string[] = [];
+    // Answers wait while stopped: they are applied by the first call after `mind resume`.
+    if (await isStopped(home)) return resumed;
     for (const job of (await jobs.list()).jobs.filter((j) => j.worker === undefined && j.phase === 'need_human' && j.park?.kind === 'awaiting_approval')) {
       const approvals = await policy.approvals(job.project);
       for (const waiting of (job.park?.approvals ?? []).filter((a) => a.status === 'pending')) {
@@ -787,6 +810,7 @@ export function openHarness(deps: HarnessDeps) {
     const job = await jobs.read(id);
     if (job.worker !== undefined) return { outcome: 'declined', why: `it runs on worker ${job.worker}, which recovers its own jobs` };
     if (!isActive(job.phase) || job.phase === 'intake') return { outcome: 'declined', why: `it is ${job.phase === 'need_human' ? 'waiting for you' : job.phase}, not working` };
+    if (await isStopped(home)) return { outcome: 'declined', why: 'MIND is stopped on purpose. Run "mind resume" first' };
     const config = (await readHarnessConfig(home)).recovery;
     if (opts.manual !== true && !config.autoResume) return { outcome: 'declined', why: 'automatic resume is off' };
     const runner = await runnerOf(id);
@@ -843,6 +867,42 @@ export function openHarness(deps: HarnessDeps) {
     await settle(before, after);
     await promote(after.project);
     return jobs.read(id);
+  }
+
+  /**
+   * The kill switch for one job: parks it `stopped` with its session kept, then ends its agents. The event comes first, so
+   * the runner that reports each exit finds the job already parked and recovery never sees a crash. Returns the job as it was
+   * before, or undefined when it had no running agent to stop. Worktrees and branches are not touched.
+   */
+  async function stopJob(id: string, reason?: string): Promise<Job | undefined> {
+    const before = await jobs.read(id);
+    const running = before.agents.filter((a) => a.status === 'running');
+    const lead = running.find((a) => a.kind === 'phase' && a.phase === before.phase) ?? running[0];
+    if (lead === undefined || before.worker !== undefined) return undefined;
+    // A session exists once Claude Code has logged its init line. A run that never got that far starts over on resume.
+    const log = await readText(join(p.jobDir(id), 'logs', `${lead.id}.log`));
+    const resumable = lead.sessionId !== undefined && (deps.runners[before.runner].id !== 'claude' || (log !== undefined && readInitModel(log) !== undefined));
+    const after = await commit(id, { type: 'stop', ...(reason === undefined ? {} : { reason }), ...(resumable && lead.sessionId !== undefined ? { session: { agentId: lead.id, sessionId: lead.sessionId } } : {}) });
+    if (after === undefined) return undefined;
+    for (const a of running) liveHandles.get(`${id}/${a.id}`)?.stop();
+    await killGroups(running.flatMap((a) => (a.pid === undefined || a.pid === process.pid ? [] : [a.pid])));
+    return before;
+  }
+
+  /** SIGTERM to each process group, then SIGKILL to what is still there after the grace period. */
+  async function killGroups(pids: readonly number[]): Promise<void> {
+    const kill = deps.killGroup ?? ((pid: number, signal: NodeJS.Signals): void => void process.kill(-pid, signal));
+    const send = (pid: number, signal: NodeJS.Signals): void => {
+      try {
+        kill(pid, signal);
+      } catch {
+        // already gone
+      }
+    };
+    for (const pid of pids) send(pid, 'SIGTERM');
+    const deadline = Date.now() + (deps.stopGraceMs ?? 5000);
+    while (pids.some((pid) => alive(pid)) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 50));
+    for (const pid of pids.filter((pid) => alive(pid))) send(pid, 'SIGKILL');
   }
 
   /** Stops a job. Agents the harness started through `claude` are signalled; a stub runs in the caller's process and is left alone. */
@@ -914,7 +974,7 @@ export function openHarness(deps: HarnessDeps) {
     return found;
   }
 
-  return { jobs, alerts, create, promote, advance, run, runnerOf, answer, resumeApproved, recover, cancel, brief, prune, commit };
+  return { jobs, alerts, create, promote, advance, run, runnerOf, answer, resumeApproved, recover, cancel, stopJob, brief, prune, commit };
 }
 export type Harness = ReturnType<typeof openHarness>;
 

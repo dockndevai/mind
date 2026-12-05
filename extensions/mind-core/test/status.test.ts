@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { mindConfigSchema, STEP_IDS } from '@openclaw-mind/contracts';
-import { readStatus } from '../src/status.js';
+import { readStatus, readStopped } from '../src/status.js';
 
 const HOME = '/home/ada/mind-home';
 
@@ -67,5 +67,16 @@ describe('readStatus', () => {
     const written = mindConfigSchema.parse(config({ applied: [...STEP_IDS] }));
     const r = readStatus(HOME, JSON.stringify(written));
     expect(r.kind === 'ok' && r.status.appliedSteps).toEqual([...STEP_IDS]);
+  });
+});
+
+describe('readStopped', () => {
+  it('is undefined when the kill switch is not thrown, and says who threw it when it is', () => {
+    expect(readStopped(null)).toBeUndefined();
+    expect(readStopped(JSON.stringify({ stoppedAt: '2026-12-02T09:00:00.000Z', by: 'persona', reason: 'going to bed' }))).toEqual({ stoppedAt: '2026-12-02T09:00:00.000Z', by: 'persona', reason: 'going to bed' });
+  });
+
+  it('counts an unreadable file as stopped', () => {
+    expect(readStopped('{ nope')).toMatchObject({ by: 'unknown' });
   });
 });

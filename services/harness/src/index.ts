@@ -24,6 +24,7 @@ export * from './runners/claude.js';
 export * from './runners/stub.js';
 export * from './skill-review.js';
 export * from './spend.js';
+export * from './stop.js';
 export * from './store.js';
 export * from './tiers.js';
 export * from './watcher.js';

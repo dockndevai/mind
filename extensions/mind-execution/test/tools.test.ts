@@ -9,7 +9,7 @@ import { buildManifest, openBus } from '@openclaw-mind/agents';
 import { describe, expect, it } from 'vitest';
 import type { JobRunner } from '../src/runner.js';
 import { openPolicy } from '@openclaw-mind/policy';
-import { approvalAnswer, jobAnswer, jobBrief, jobCancel, jobEstimate, jobNew, jobRecover, jobStatus, type Execution } from '../src/tools.js';
+import { approvalAnswer, jobAnswer, jobBrief, jobCancel, jobEstimate, jobNew, jobRecover, jobStatus, resumeAllTool, stopAllTool, type Execution } from '../src/tools.js';
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf8' }).trim();
@@ -348,5 +348,35 @@ describe('mind_job_status with progress lines', () => {
     const r = await jobStatus(ex, { id: made.id });
     expect('agents' in r && r.agents).toEqual([expect.objectContaining({ role: 'builder', progress: { status: 'blocked', text: 'needs the API key', at: expect.any(String) } })]);
     expect(r.message).toBe(`Job ${made.id} (Watched) is working, in the plan phase. Latest from builder (blocked): needs the API key`);
+  });
+});
+
+describe('mind_stop_all and mind_resume_all', () => {
+  const planner = (over = {}) => ({ id: 'planner', role: 'planner', kind: 'phase' as const, phase: 'plan' as const, tier: 'high' as const, model: 'm', scope: 'phase' as const, skills: [], skillsUsed: [], resident: false, status: 'running' as const, attempts: 1, branch: 'b', worktree: '/w', startedAt: new Date().toISOString(), sessionId: 'sess-1', ...over });
+
+  it('stops the working job with its session kept, holds new launches, and resumes it on the same session', async () => {
+    const { ex, repo, started, harness, home } = await fixture();
+    const a = await jobNew(ex, { repo, title: 'Working' });
+    await harness.commit(a.id, { type: 'agent_started', agent: planner() });
+    started.length = 0;
+
+    const r = await stopAllTool(ex, { reason: 'going to bed' });
+    expect(r).toMatchObject({ stopped: true, alreadyStopped: false, halted: [{ job: a.id, phase: 'plan' }] });
+    expect(await harness.jobs.read(a.id)).toMatchObject({ phase: 'need_human', park: { kind: 'stopped', session: { sessionId: 'sess-1' } } });
+    expect(await stopAllTool(ex, {})).toMatchObject({ alreadyStopped: true, halted: [] });
+
+    // A job started now waits, and an answer or recovery does not launch a runner.
+    const b = await jobNew(ex, { repo, title: 'New' });
+    expect(b).toMatchObject({ phase: 'queued' });
+    expect((await jobRecover(ex, { id: a.id })).message).toContain('stopped');
+    expect(started).toEqual([]);
+
+    const back = await resumeAllTool(ex, {});
+    expect(back).toMatchObject({ wasStopped: true, resumed: [{ job: a.id }] });
+    expect(await harness.jobs.read(a.id)).toMatchObject({ phase: 'plan', resume: { sessionId: 'sess-1' } });
+    expect(started.map((s) => s.id)).toEqual([a.id]);
+    expect(await readFile(join(home, 'state', 'jobs', a.id, 'notes.md'), 'utf8')).toContain('stopped');
+    expect(await resumeAllTool(ex, {})).toMatchObject({ wasStopped: false, resumed: [] });
+    await expect(stopAllTool(ex, { nope: 1 })).rejects.toThrow(/Invalid input/);
   });
 });

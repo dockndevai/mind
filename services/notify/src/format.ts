@@ -57,6 +57,8 @@ function parkedAsk(kind: ParkKind, job: string): string {
       return `Build on top of those changes? Reply: answer ${job} go to build on top of them, commit or stash them first and then answer ${job} go, or cancel ${job}.`;
     case 'checkout_blocked':
       return `Try again once the checkout is fixed? Reply: answer ${job} go, or cancel ${job}.`;
+    case 'stopped':
+      return 'Reply: resume, to bring MIND back.';
     case 'push_approval':
       return `Push them? Reply: answer ${job} push to push to the remote, or answer ${job} done to finish without pushing.`;
   }
@@ -128,6 +130,15 @@ export function formatForUser(event: UserEvent): string {
     }
     case 'cancelled':
       return `${about(event)} was cancelled. ${event.checkout === undefined ? 'Its branches and files are kept.' : `${kept(event.checkout)} Nothing was reset or discarded.`}`;
+    case 'stopped': {
+      const n = event.halted.length;
+      const lead = `MIND is stopped${event.reason === undefined ? '.' : `: ${sentence(event.reason)}`}`;
+      const halted = n === 0 ? 'No agent was running.' : `${n} job${n === 1 ? ' was' : 's were'} halted.`;
+      const queued = event.queued === 0 ? '' : ` ${event.queued} queued job${event.queued === 1 ? ' stays' : 's stay'} queued.`;
+      return [`${lead} ${halted}${queued} Nothing launches until you resume, and no work was lost.`, ...listLines(event.halted.map((j) => `${j.job} (${oneLine(j.title, 40)}) in ${phaseName(j.phase)}`), 120), 'Reply: resume, to bring it all back.'].join('\n');
+    }
+    case 'resumed':
+      return event.resumed.length === 0 ? 'MIND is running again. No job was waiting to resume.' : [`MIND is running again. ${event.resumed.length} job${event.resumed.length === 1 ? ' goes' : 's go'} on from where ${event.resumed.length === 1 ? 'it' : 'they'} stopped, in the same session.`, ...listLines(event.resumed.map((j) => `${j.job} (${oneLine(j.title, 40)}) in ${phaseName(j.phase)}`), 120)].join('\n');
     case 'test':
       return 'This is a test message from MIND. If you can read it, job updates will reach you here. There is nothing to answer.';
   }

@@ -89,6 +89,10 @@ export type UserEvent =
   | ({ type: 'digest'; job: string; jobs: DigestEntry[] } & About)
   /** Once a local day: what MIND spent, job by job, which jobs wait on a budget, and the week so far. `job` routes it to an orchestrator. Informational. */
   | ({ type: 'daily_summary'; job: string; date: string; todayUsd: number; capUsd: number; weekUsd: number; jobs: DailySummaryJob[]; parkedOnBudget: { job: string; title: string; reason: string }[] } & About)
+  /** The kill switch was thrown. `halted` are the jobs whose agents were stopped. Informational. */
+  | ({ type: 'stopped'; by: 'user-cli' | 'persona'; reason?: string; halted: { job: string; title: string; phase: string }[]; queued: number } & About)
+  /** The kill switch was lifted. `resumed` are the jobs that go on from where they stopped. Informational. */
+  | ({ type: 'resumed'; resumed: { job: string; title: string; phase: string }[] } & About)
   /** `mind notify test`: proves a message reaches the user. Nothing is waiting on it. */
   | ({ type: 'test' } & About);
 
@@ -108,6 +112,9 @@ export function eventKey(e: UserEvent): string {
       return `dead_agent:${e.job}:${e.agent}:${e.at}`;
     case 'daily_summary':
       return `daily_summary:${e.date}`;
+    case 'stopped':
+    case 'resumed':
+      return `${e.type}:${e.at}`;
     case 'done':
     case 'cancelled':
       return `${e.type}:${e.job}`;

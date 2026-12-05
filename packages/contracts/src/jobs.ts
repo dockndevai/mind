@@ -114,6 +114,8 @@ export const PARK_KINDS = {
   checkout_blocked: { retry: true },
   /** Direct mode: the work passed and its branch has commits its upstream lacks. `push` has the harness push them, `done` ends the job without. */
   push_approval: { retry: false },
+  /** The kill switch (`mind stop all`) halted the job. Only `mind resume` moves it on, in the same Claude session. */
+  stopped: { retry: false },
 } as const satisfies Record<string, ParkRule>;
 export type ParkKind = keyof typeof PARK_KINDS;
 export const PARK_KIND_NAMES = Object.keys(PARK_KINDS) as [ParkKind, ...ParkKind[]];
@@ -356,6 +358,10 @@ export type JobEvent = { at: string } & (
   /** Direct mode: what the push the user asked for did. */
   | { type: 'push_result'; push: Omit<PushRecord, 'at'> }
   | { type: 'cancel' }
+  /** The kill switch halted the job while agents ran. `session`: the lead agent's Claude session, kept so the resume continues it. */
+  | { type: 'stop'; reason?: string; session?: { agentId: string; sessionId: string } }
+  /** The kill switch was lifted: a job parked `stopped` goes back to the queue at the phase it left. */
+  | { type: 'unstop' }
 );
 export type JobEventType = JobEvent['type'];
 

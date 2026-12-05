@@ -61,6 +61,10 @@ const tokensText = (input: number, output: number): string => (input === 0 && ou
 function describePark(job: Job, print: Print): void {
   const park = job.park;
   if (park === undefined) return;
+  if (park.kind === 'stopped') {
+    print(`  Stopped in ${park.from}: ${park.reason}. Its session is kept. Bring it back with: mind resume`);
+    return;
+  }
   print(`  Waiting for you (${park.kind}) in ${park.from}: ${park.reason}`);
   for (const m of park.missing) print(`    missing: ${m}`);
   if (park.kind === 'awaiting_approval') {

@@ -117,7 +117,7 @@ Each agent should see what it needs and nothing stale. That prevents context rot
 | H7.2 | Human in the loop for anything at level 2 or 3: installs, deploys, deletes, publishing, spending. Job agents' refused commands become approvals that wait. | Must | Done | Approvals that wait |
 | H7.3 | Every policy decision and answer is in `state/audit.jsonl`. | Must | Done | `mind audit` |
 | H7.4 | Banner's own consequential tool calls (sends, GitHub writes, schedule changes, browser actions) are also written to the audit log, not only OpenClaw's logs. | Should | Gap | Audit lines for persona actions |
-| H7.5 | Kill switch: one WhatsApp word or one command (`mind stop all`) cancels running agents, pauses schedules and holds new jobs until `mind resume`. | Must | Gap | Test: after stop, no runner, no scheduled fire |
+| H7.5 | Kill switch: one WhatsApp word or one command (`mind stop all`) cancels running agents, pauses schedules and holds new jobs until `mind resume`. | Must | Done | `stop.test.ts`: after stop, no runner, no recovery, no schedule fire; resume continues the session |
 | H7.6 | Nothing leaves the machine without the user: the harness pushes only on the reply "push"; GitHub labels and comments only after approval; agents never merge, force-push or deploy. | Must | Done (push), Building (triage) | Direct-mode push tests; triage approval tests |
 | H7.7 | Secrets never enter a commit: a secret scan runs on the diff before the harness commits or pushes, and a hit parks the job. | Must | Gap | Test with a planted fake key |
 | H7.8 | Only the owner can command Banner over chat (`commands.ownerAllowFrom`). Messages from anyone else are data. | Must | Done | Setup step and tests |

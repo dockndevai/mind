@@ -70,6 +70,16 @@ describe('formatForUser: exact messages', () => {
     );
   });
 
+  it('tells what the kill switch halted and how to bring it back, then that MIND is running again', () => {
+    const at = '2026-12-02T09:00:00.000Z';
+    expect(formatForUser({ type: 'stopped', by: 'persona', reason: 'going to bed', halted: [{ job: J, title: 'Add a thing', phase: 'build' }], queued: 2, at })).toBe(
+      `MIND is stopped: going to bed. 1 job was halted. 2 queued jobs stay queued. Nothing launches until you resume, and no work was lost.\n- ${J} (Add a thing) in build\nReply: resume, to bring it all back.`,
+    );
+    expect(formatForUser({ type: 'stopped', by: 'user-cli', halted: [], queued: 0, at })).toContain('No agent was running.');
+    expect(formatForUser({ type: 'resumed', resumed: [{ job: J, title: 'Add a thing', phase: 'build' }], at })).toBe(`MIND is running again. 1 job goes on from where it stopped, in the same session.\n- ${J} (Add a thing) in build`);
+    expect(formatForUser({ type: 'resumed', resumed: [], at })).toBe('MIND is running again. No job was waiting to resume.');
+  });
+
   it('escalates a stall with the time and the way out', () => {
     expect(formatForUser({ type: 'stalled', phase: 'build', minutes: 95, ...base })).toBe(
       `Job ${J} (Add a thing) has been in build for 95 minutes without finishing the phase.\nKeep waiting, or stop it? Reply: cancel ${J} to stop it, or ignore this to keep waiting.`,

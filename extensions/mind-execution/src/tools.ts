@@ -1,7 +1,7 @@
 import { stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { JOB_TYPES, MAX_BRIEF_CHARS, estimateSentence, isActive, jobId, type Job } from '@openclaw-mind/contracts';
-import { estimateJob, estimateNew, latestProgress, openProjects, type Harness, type ProgressLine } from '@openclaw-mind/harness';
+import { estimateJob, estimateNew, isStopped, latestProgress, openProjects, resumeAll, stopAll, type Harness, type ProgressLine } from '@openclaw-mind/harness';
 import { openPolicy } from '@openclaw-mind/policy';
 import { z } from 'zod';
 import type { JobRunner } from './runner.js';
@@ -37,6 +37,8 @@ export const statusInput = z.object({ id: id.optional() }).strict();
 export const answerInput = z.object({ id, text: text(5000) }).strict();
 export const cancelInput = z.object({ id }).strict();
 export const recoverInput = z.object({ id }).strict();
+export const stopInput = z.object({ reason: text(500).optional() }).strict();
+export const resumeInput = z.object({}).strict();
 export const briefInput = z.object({ id, text: text(MAX_BRIEF_CHARS) }).strict();
 /** Policy request ids look like `ap_1a2b3c4d`. Only the two answers that mean something are accepted. */
 export const approvalAnswerInput = z.object({ id: z.string().regex(/^ap_[0-9a-f]{8}$/, 'must look like ap_1a2b3c4d'), answer: z.enum(['approve', 'deny']) }).strict();
@@ -88,6 +90,8 @@ const summary = (job: Job) => ({
 async function runInBackground(ex: Execution, job: Job): Promise<boolean> {
   // A job on a remote worker is started by the worker. Nothing here runs it.
   if (!working(job) || job.worker !== undefined) return false;
+  // The kill switch holds every launch until `mind resume`.
+  if (await isStopped(ex.home)) return false;
   await ex.runner.start(job.id, join(ex.harness.jobs.dir(job.id), 'run.log'));
   return true;
 }
@@ -186,6 +190,36 @@ export async function jobCancel(ex: Execution, input: unknown) {
   const { id: jobIdArg } = parseInput(cancelInput, input);
   const job = await ex.harness.cancel(jobIdArg);
   return { ...summary(job), message: `Job ${job.id} is ${describe(job)}.` };
+}
+
+/**
+ * The kill switch, on the user's word in chat: every running agent is stopped and every launch, recovery and schedule fire
+ * is held until `mind_resume_all`. Jobs keep their sessions, worktrees and branches. Safe to call twice.
+ */
+export async function stopAllTool(ex: Execution, input: unknown) {
+  const { reason } = parseInput(stopInput, input);
+  const r = await stopAll({ home: ex.home, harness: ex.harness, by: 'persona', reason });
+  const halted = r.halted.map((j) => `${j.job} (${j.title}) in ${j.phase.replace('_', ' ')}`);
+  return {
+    stopped: true,
+    alreadyStopped: r.alreadyStopped,
+    halted: r.halted,
+    queued: r.queued,
+    message: `${r.alreadyStopped ? 'MIND was already stopped.' : 'MIND is stopped.'} ${halted.length === 0 ? 'No agent was running.' : `Halted ${halted.join('; ')}: their sessions are kept.`}${r.queued === 0 ? '' : ` ${plural(r.queued, 'queued job')} stay queued.`} Nothing launches, recovers or fires until the user says resume. Tell the user exactly this.`,
+  };
+}
+
+/** Lifts the kill switch. Call it only when the user explicitly says resume. Stopped jobs go back to work in their old sessions. */
+export async function resumeAllTool(ex: Execution, input: unknown) {
+  parseInput(resumeInput, input);
+  await ex.runner.ensureAvailable();
+  const r = await resumeAll({ home: ex.home, harness: ex.harness, launch: (id) => ex.runner.start(id, join(ex.harness.jobs.dir(id), 'run.log')) });
+  return {
+    stopped: false,
+    wasStopped: r.wasStopped,
+    resumed: r.resumed,
+    message: `${r.wasStopped ? 'MIND is running again.' : 'MIND was not stopped.'}${r.resumed.length === 0 ? '' : ` ${r.resumed.map((j) => `${j.job} (${j.title})`).join('; ')} go on from ${plural(r.resumed.length, 'stopped phase')}, in the same sessions.`}`,
+  };
 }
 
 /**

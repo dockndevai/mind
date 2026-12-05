@@ -15,6 +15,7 @@ import { runOrchestrator } from './commands/orchestrator.js';
 import { runProject, runProjects } from './commands/project.js';
 import { runReflect } from './commands/reflect.js';
 import { installService } from './commands/service.js';
+import { runResume, runStatus, runStop } from './commands/stop.js';
 import { runWatch } from './commands/watch.js';
 import { runWorkerCommand } from './commands/worker.js';
 import { defaultRunners, holdAwake, openHarness, triggerReflection, withWorkers } from '@openclaw-mind/harness';
@@ -59,6 +60,9 @@ const USAGE = `Usage:
   mind skill propose|review|approve|accept|equip ...   (mind skill for details)
   mind hire --plan <plan.md> [--job <id>] [--home <dir>]   dry run
   mind budget [--json] | set <key> <value> [--home <dir>]   spend against the daily cap and each job's estimate; change a limit
+  mind stop all [--reason "<text>"] [--home <dir>]   kill switch: halt every agent and hold all launches, recoveries and schedules; jobs keep their sessions
+  mind resume [--home <dir>]   lift the kill switch: stopped jobs continue where they were
+  mind status [--home <dir>]   whether MIND is stopped, and what is running
   mind job new|advance|run|status|estimate|answer|brief|cancel|prune ...   (mind job for details)
   mind policy check "<command>" [--role r] [--project p] [--cwd dir] [--worktree dir] [--branch b] [--home <dir>]
   mind policy show [--project p] [--home <dir>]
@@ -144,6 +148,7 @@ async function main(argv: string[]): Promise<number> {
       'older-than': { type: 'string' },
       apply: { type: 'boolean', default: false },
       once: { type: 'boolean', default: false },
+      reason: { type: 'string' },
       source: { type: 'string' },
       cwd: { type: 'string' },
       worktree: { type: 'string' },
@@ -244,6 +249,17 @@ async function main(argv: string[]): Promise<number> {
         deps.print,
         makeHarness,
       );
+    }
+    case 'stop':
+    case 'resume':
+    case 'status': {
+      const notifier = command === 'status' ? undefined : await resolveNotifier(home, deps);
+      const dispatcher = notifier === undefined ? undefined : createDispatcher({ home, notifier });
+      const onEvent = dispatcher === undefined ? undefined : async (event: Parameters<typeof dispatcher.notify>[0]): Promise<void> => void (await dispatcher.notify(event));
+      const harness = openHarness({ home, runners: defaultRunners(), rolesDir });
+      if (command === 'stop') return runStop({ home, target: positionals[0], reason: values.reason, harness, onEvent }, deps.print);
+      if (command === 'resume') return runResume({ home, harness, launch: detachedJobRunner(home), onEvent }, deps.print);
+      return runStatus({ home, harness }, deps.print);
     }
     case 'budget': {
       const [action, ...args] = positionals;
