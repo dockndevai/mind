@@ -3,7 +3,7 @@ import { rescanIfStale } from '@openclaw-mind/inventory';
 import { parseArgs } from 'node:util';
 import { OpenClawCli } from './openclaw/cli.js';
 import { DEFAULT_OFFICE_PORT, runOffice } from './commands/office.js';
-import { detachedJobRunner } from './detach.js';
+import { detachedJobRunner, detachedReflector } from './detach.js';
 import { runDecide, runDecisions } from './commands/decide.js';
 import { runDoctor } from './commands/doctor.js';
 import { runHire } from './commands/hire.js';
@@ -12,10 +12,11 @@ import { runMachine } from './commands/machine.js';
 import { runNotify } from './commands/notify.js';
 import { runOrchestrator } from './commands/orchestrator.js';
 import { runProject, runProjects } from './commands/project.js';
+import { runReflect } from './commands/reflect.js';
 import { installService } from './commands/service.js';
 import { runWatch } from './commands/watch.js';
 import { runWorkerCommand } from './commands/worker.js';
-import { defaultRunners, openHarness, withWorkers } from '@openclaw-mind/harness';
+import { defaultRunners, openHarness, triggerReflection, withWorkers } from '@openclaw-mind/harness';
 import { createDispatcher } from '@openclaw-mind/notify';
 import { runLearn, runLessons } from './commands/learn.js';
 import { runLedger } from './commands/ledger.js';
@@ -43,7 +44,8 @@ const USAGE = `Usage:
   mind uninstall [--purge] [--profile <name>] [--home <dir>]
   mind office [--port 4600] [--demo] [--source openclaw|mind] [--no-openclaw] [--profile <name>] [--home <dir>]
   mind learn "<lesson>" [--home <dir>]
-  mind lessons [--home <dir>]
+  mind lessons [--home <dir>]   what you taught it, and what each orchestrator learned from its own record
+  mind reflect [--orchestrator <id>] [--home <dir>]   turn the routing record and ended jobs into lessons now (the watcher does it daily)
   mind decide "<title>" --decision "<text>" --why "<rationale>" [--project <p>] [--home <dir>]
   mind decisions [--project <p>] [--home <dir>]
   mind ledger [--role <r>] [--skills a,b] [--failing] [--home <dir>]
@@ -186,6 +188,8 @@ async function main(argv: string[]): Promise<number> {
       return runLearn({ home, text: positionals.join(' ') }, deps.print);
     case 'lessons':
       return runLessons({ home }, deps.print);
+    case 'reflect':
+      return runReflect({ home, orchestrator: values.orchestrator }, deps.print);
     case 'decide':
       return runDecide({ home, title: positionals.join(' '), decision: values.decision, why: values.why, project: values.project }, deps.print);
     case 'decisions':
@@ -268,7 +272,7 @@ async function main(argv: string[]): Promise<number> {
       const stop = new AbortController();
       process.once('SIGINT', () => stop.abort());
       process.once('SIGTERM', () => stop.abort());
-      return runWatch({ home, once: values.once, signal: stop.signal, notifier: await resolveNotifier(home, deps), launch: detachedJobRunner(home), rescan: (h) => rescanIfStale({ home: h }) }, deps.print);
+      return runWatch({ home, once: values.once, signal: stop.signal, notifier: await resolveNotifier(home, deps), launch: detachedJobRunner(home), rescan: (h) => rescanIfStale({ home: h }), reflect: (h, now) => triggerReflection(h, detachedReflector(h, serviceCli(h)), now) }, deps.print);
     }
     case 'worker': {
       const [action, ...args] = positionals;
