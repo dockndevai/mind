@@ -1,6 +1,6 @@
-import { CADENCE_GRAMMAR, SCHEDULE_COMMAND_NAMES, SCHEDULE_COMMANDS, answersOf, type RunRecord, type ScheduleAction } from '@openclaw-mind/contracts';
+import { CADENCE_GRAMMAR, SCHEDULE_COMMAND_NAMES, SCHEDULE_COMMANDS, answersOf, type RunRecord, type ScheduleAction, type ScheduleNews, type UserEvent } from '@openclaw-mind/contracts';
 import { openSchedules, type ScheduleLaunchers, type ScheduleView, type Harness } from '@openclaw-mind/harness';
-import { createDispatcher } from '@openclaw-mind/notify';
+import { createDispatcher, formatForUser } from '@openclaw-mind/notify';
 import type { Notifier } from '@openclaw-mind/notify';
 import { readFile } from 'node:fs/promises';
 import { readConfig } from '../config-io.js';
@@ -136,11 +136,11 @@ async function execAgent(o: ScheduleOptions, ports: SchedulePorts, print: Print)
     print(`${id}: nothing to report.`);
     return 0;
   }
-  const text = turn.ok ? `Scheduled: ${s.title}\n\n${said}` : `Scheduled check-in "${s.title}" with ${agentId} failed: ${turn.error}`;
+  const news: ScheduleNews = turn.ok ? { news: 'reply', text: said } : { news: 'failed', detail: `the check-in with ${agentId} failed: ${turn.error}` };
   const notifier = await ports.notifier();
-  const event = { type: 'schedule_notice' as const, schedule: s.id, owner: s.owner, title: s.title, text, key: `run:${s.id}:${o.slot}`, at: o.slot };
+  const event: UserEvent = { type: 'schedule_notice', schedule: s.id, owner: s.owner, title: s.title, key: `run:${s.id}:${o.slot}`, ...news, at: o.slot };
   if (notifier === undefined) {
-    print(text);
+    print(formatForUser(event));
     await schedules.finish(id, failed ? `failed: ${turn.ok ? '' : turn.error}` : 'ok: replied, but no channel to tell the owner on');
     return failed ? 1 : 0;
   }

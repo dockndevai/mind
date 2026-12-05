@@ -1,172 +1,233 @@
-import { duration, estimateSentence, type AgentPhase, type CheckoutWork, type DigestEntry, type ParkKind, type UserEvent } from '@openclaw-mind/contracts';
+import type { CheckoutWork, DigestEntry, JobEstimate, OpsReport, ParkKind, UserEvent } from '@openclaw-mind/contracts';
+import { duration, FIRST_LINE_MAX, QUOTE_MAX, joinAnd, joinOr, jobHandle, listLines, lowerFirst, mark, money, oneLine, plural, reply, sentence, shortTitle, words } from './voice.js';
 
-/** A list longer than this is cut and ends with "and N more". */
-export const MAX_LIST_ITEMS = 5;
-const MAX_QUOTE = 300;
-/** A schedule's notice may be a resident's whole report, so it is cut well above a one-line quote. */
+export { listLines, MAX_LIST_ITEMS } from './voice.js';
+
+/** A schedule's reply may be a resident's whole report, so it is cut well above a one-line quote. */
 const MAX_NOTICE_CHARS = 3500;
 
-const isControl = (ch: string): boolean => {
-  const code = ch.charCodeAt(0);
-  return code < 32 || code === 127;
-};
+type Parked = Extract<UserEvent, { type: 'parked' }>;
 
-/** Text an agent or a tool wrote becomes one line, without control characters, no longer than `max`. */
-const oneLine = (text: string, max = MAX_QUOTE): string => {
-  const flat = [...text].map((ch) => (isControl(ch) ? ' ' : ch)).join('').replace(/\s+/g, ' ').trim();
-  return flat.length <= max ? flat : `${flat.slice(0, max - 1).trimEnd()}…`;
-};
-const sentence = (text: string): string => {
-  const t = oneLine(text);
-  return /[.?!…]$/.test(t) ? t : `${t}.`;
-};
-const words = (s: string): string => s.replace(/[-_]+/g, ' ');
-const dollars = (usd: number): string => `$${usd.toFixed(2)}`;
-
-/** Lines for list-shaped data: at most five, then how many more there are. */
-export function listLines(items: readonly string[], width = 120): string[] {
-  const shown = items.slice(0, MAX_LIST_ITEMS).map((i) => `- ${oneLine(i, width)}`);
-  return items.length > MAX_LIST_ITEMS ? [...shown, `and ${items.length - MAX_LIST_ITEMS} more`] : shown;
-}
-
-const about = (e: { job: string; title: string }): string => `Job ${e.job} (${oneLine(e.title, 80)})`;
-
-/** The question that ends a parked job's message, by why it parked. How to reply is part of the question. */
-function parkedAsk(kind: ParkKind, job: string): string {
-  switch (kind) {
+/** How a parked job's message opens, and the ask that ends it, by why it parked. `id` is what the user types. */
+function parkedLines(e: Parked, id: string): { lead: string; ask: string } {
+  const t = shortTitle(e.title);
+  const retry = `Retry? Reply ${reply(`answer ${id} go`)} or tell me what to change. ${reply(`cancel ${id}`)} stops it.`;
+  const buildAnyway = `Build it anyway? Reply ${reply(`approve ${id}`)}, tell me what to change, or ${reply(`cancel ${id}`)}.`;
+  switch (e.kind) {
     case 'missing_outputs':
     case 'no_verdict':
+      return { lead: `${t}: ${words(e.from)} left these out:`, ask: retry };
     case 'agent_failed':
+      return { lead: `${t} hit an error in ${words(e.from)}.`, ask: retry };
     case 'timeout':
-      return `Retry it? Reply: answer ${job} go, answer ${job} <what to do differently>, or cancel ${job}.`;
+      return { lead: `${t} ran out of time in ${words(e.from)}.`, ask: retry };
     case 'rounds_exhausted':
+      return { lead: `The plan for ${t} keeps failing review.`, ask: buildAnyway };
     case 'verdict_need_human':
-      return `Build the plan anyway, or send it back? Reply: approve ${job} to build, say what to change, or cancel ${job}.`;
+      return { lead: `Plan review on ${t} wants your call.`, ask: buildAnyway };
     case 'parallel_overlap':
-      return `Build in parallel anyway, or wait? Reply: answer ${job} go to build in parallel, say what to change in the plan, or cancel ${job} and restart it once the other job ends.`;
+      return { lead: `${t} overlaps another job's files.`, ask: `Build in parallel anyway? Reply ${reply(`answer ${id} go`)}, tell me what to change, or ${reply(`cancel ${id}`)} and restart it later.` };
     case 'review_blocked':
-      return `Accept the change as it is, or send it back to the builder? Reply: approve ${job} to finish, say what to fix, or cancel ${job}.`;
+      return { lead: `${t} didn't pass review.`, ask: `Accept it as is? Reply ${reply(`approve ${id}`)}, tell me what to fix, or ${reply(`cancel ${id}`)}.` };
     case 'review_question':
-      return `What is your call? Reply: answer ${job} <your decision>, or cancel ${job}.`;
+      return { lead: `The reviewer on ${t} needs your call.`, ask: `Reply ${reply(`answer ${id} <your call>`)}, or ${reply(`cancel ${id}`)}.` };
     case 'awaiting_approval':
-      return `Reply: approve ${job}, or deny ${job}.`;
+      return { lead: `${t} is waiting on your OK.`, ask: `Reply ${reply(`approve ${id}`)} or ${reply(`deny ${id}`)}.` };
     case 'budget_exceeded':
-      return `Raise the budget and carry on, or stop? Reply: approve ${job} to raise it, or cancel ${job}.`;
+      return { lead: `${t} hit its budget.`, ask: `Raise it and carry on? Reply ${reply(`approve ${id}`)}, or ${reply(`cancel ${id}`)}.` };
     case 'plan_hold':
     case 'agent_question':
-      return `Reply: answer ${job} <your answer>, or cancel ${job}.`;
+      return { lead: `${t} needs an answer.`, ask: `Reply ${reply(`answer ${id} <your answer>`)}, or ${reply(`cancel ${id}`)}.` };
     case 'dirty_checkout':
-      return `Build on top of those changes? Reply: answer ${job} go to build on top of them, commit or stash them first and then answer ${job} go, or cancel ${job}.`;
+      return { lead: `${t} found uncommitted changes.`, ask: `Build on top of them? Reply ${reply(`answer ${id} go`)} (commit or stash first if you'd rather), or ${reply(`cancel ${id}`)}.` };
     case 'checkout_blocked':
-      return `Try again once the checkout is fixed? Reply: answer ${job} go, or cancel ${job}.`;
+      return { lead: `${t} can't get your checkout ready.`, ask: `Sort it out, then reply ${reply(`answer ${id} go`)}. Or ${reply(`cancel ${id}`)}.` };
     case 'stopped':
-      return 'Reply: resume, to bring MIND back.';
+      return { lead: `${t} is halted by the kill switch.`, ask: `Reply ${reply('resume')} to bring MIND back.` };
     case 'verification_failed':
-      return `Send it back to the builder, or go on to review without passing? Reply: answer ${job} <what to do differently> to retry, answer ${job} accept to review it unverified, or cancel ${job}.`;
+      return { lead: `Tests still fail on ${t}.`, ask: `Tell me what to try and it goes back to the builder, or reply ${reply(`answer ${id} accept`)} to review it unverified. ${reply(`cancel ${id}`)} stops it.` };
     case 'secret_detected':
-      return `Are these real secrets? Reply: answer ${job} allow if they are not, say what to fix and the builder removes them, or cancel ${job}.`;
+      return { lead: `Possible secrets in ${t}.`, ask: `Not real? Reply ${reply(`answer ${id} allow`)}. Otherwise tell me and the builder removes them, or ${reply(`cancel ${id}`)}.` };
     case 'push_approval':
-      return `Push them? Reply: answer ${job} push to push to the remote, or answer ${job} done to finish without pushing.`;
+      return { lead: `${t} is ready to push.`, ask: `Push it? Reply ${reply(`answer ${id} push`)}, or ${reply(`answer ${id} done`)} to finish without pushing.` };
   }
 }
 
-const commitCount = (n: number): string => `${n} commit${n === 1 ? '' : 's'}`;
+const PARK_MARKER: Partial<Record<ParkKind, 'problem' | 'stopped'>> = { secret_detected: 'problem', stopped: 'stopped' };
+
+function parked(e: Parked): string {
+  const { lead, ask } = parkedLines(e, jobHandle(e.job));
+  const missing = e.kind === 'missing_outputs' || e.kind === 'no_verdict';
+  const detail = `${sentence(e.reason)}${e.kind === 'push_approval' ? " Nothing's pushed yet." : e.kind === 'secret_detected' ? ' Values are masked.' : ''}`;
+  return [mark(PARK_MARKER[e.kind] ?? 'ask', lead), ...(missing ? [] : [detail]), ...(missing || e.kind === 'secret_detected' ? listLines(e.missing) : []), ask].join('\n');
+}
+
+/** What jobs like this one have taken, in a few words. */
+function estimateLine(e: JobEstimate): string {
+  const spend = `~${duration(e.minutes.median)} and ${money(e.costUsd.median)}`;
+  if (e.basis === 'defaults') return `No history yet. A ${e.type} job usually takes ${spend}.`;
+  return `Jobs like it take ${spend} (from ${plural(e.basedOn, 'past job')}${e.basis === 'project' ? ' here' : ''}).`;
+}
 
 /** Where a direct-mode job's work is: on the user's own branch, in their checkout. */
-const kept = (c: CheckoutWork): string =>
-  c.commits === 0
-    ? `It made no commits on branch ${c.branch} in ${c.path}.`
-    : c.pushedTo !== undefined
-    ? `Its ${commitCount(c.commits)} on branch ${c.branch} in ${c.path} ${c.commits === 1 ? 'was' : 'were'} pushed to ${c.pushedTo}.`
-    : `Its ${commitCount(c.commits)} ${c.commits === 1 ? 'is' : 'are'} on branch ${c.branch} in ${c.path}, not pushed.`;
+function kept(c: CheckoutWork): string {
+  if (c.commits === 0) return `No commits made on ${c.branch} in ${c.path}.`;
+  const commits = plural(c.commits, 'commit');
+  return c.pushedTo !== undefined ? `${commits} on ${c.branch} in ${c.path}, pushed to ${c.pushedTo}.` : `${commits} on ${c.branch} in ${c.path}, not pushed.`;
+}
 
-const phaseName = (p: AgentPhase | string): string => words(p);
+/** One job of a digest on one line: where it is, how long and how much, and what it waits on or did last. */
+function digestLine(e: DigestEntry): string {
+  const where = `${shortTitle(e.title)}: ${words(e.phase)}, ${duration(e.elapsedMinutes)}${e.costUsd > 0 ? `, ${money(e.costUsd)}` : ''}`;
+  if (e.needsUser) return `${where}. Needs you: ${sentence(e.waitingOn.replace(/^you:\s*/, ''), 80, false)}`;
+  return `${where}. ${e.progress === undefined ? `Waiting on ${e.waitingOn}.` : sentence(e.progress, 80)}`;
+}
 
-/** One job of a digest on one line: where it is, how long and how much, whom it waits on, and its newest progress line. */
-const digestLine = (e: DigestEntry): string =>
-  `${e.job} (${oneLine(e.title, 40)}): ${phaseName(e.phase)}, ${duration(e.elapsedMinutes)} in${e.costUsd > 0 ? `, ${dollars(e.costUsd)}` : ''}, waiting on ${e.waitingOn}.${e.progress === undefined ? '' : ` Latest: ${oneLine(e.progress, 80)}`}`;
+/** Outcomes a schedule's run log uses for a run that went fine. */
+const FINE = /^(ok|success|succeeded|done|completed|ran|started|skipped)\b/i;
+
+/** The morning report: one line when all is quiet, else the headline and only what is not zero or empty. */
+function opsReport(r: OpsReport): string {
+  const spent = `${money(r.spend.yesterdayUsd)} spent${r.spend.weekUsd > r.spend.yesterdayUsd ? ` (${money(r.spend.weekUsd)} this week)` : ''}`;
+  const h = r.health;
+  const problems = h?.problems ?? [];
+  const lines: string[] = [];
+  if (h === undefined) lines.push('- No health check has run yet. Run: mind ops check');
+  for (const p of problems) lines.push(`- ${sentence(p.detail, 160)}${p.fix !== undefined ? ` Fix: ${p.fix}` : p.look !== undefined ? ` See: ${p.look}` : ''}`);
+  for (const f of h?.autoFixed ?? []) lines.push(`- Fixed it myself: ${lowerFirst(oneLine(f, 160))}`);
+  const { done, cancelled, failed } = r.jobs;
+  const ended = [...(done.length === 0 ? [] : [`${done.length} done (${joinAnd(done.slice(0, 3).map((j) => shortTitle(j.title)))}${done.length > 3 ? ' and more' : ''})`]), ...(failed.length === 0 ? [] : [`${failed.length} failed`]), ...(cancelled === 0 ? [] : [`${cancelled} cancelled`])];
+  if (ended.length > 0) lines.push(`Yesterday: ${joinAnd(ended)}.`);
+  for (const j of failed.slice(0, 3)) lines.push(`- ${shortTitle(j.title)}: ${lowerFirst(oneLine(j.reason, 120))}`);
+  if (r.spend.capUsd > 0 && r.spend.yesterdayUsd >= r.spend.capUsd) lines.push(`Yesterday hit the ${money(r.spend.capUsd)} daily cap.`);
+  if (r.learned !== undefined) lines.push('failed' in r.learned ? `Last night's reflection failed: ${lowerFirst(oneLine(r.learned.failed, 120))}` : r.learned.added + r.learned.updated + r.learned.retired === 0 ? '' : `Learned overnight: ${joinAnd([...(r.learned.added > 0 ? [`${plural(r.learned.added, 'new lesson')}`] : []), ...(r.learned.updated > 0 ? [`${r.learned.updated} updated`] : []), ...(r.learned.retired > 0 ? [`${r.learned.retired} retired`] : [])])}.`);
+  const w = r.waiting;
+  const waiting = [...w.jobs.map((j) => `${shortTitle(j.title)} (${oneLine(j.reason, 60)})`), ...w.approvals.map((a) => `an approval (${oneLine(a.question, 60)})`), ...(w.triage.length === 0 ? [] : [plural(w.triage.length, 'triage item')])];
+  if (waiting.length > 0) lines.push(`Waiting on you: ${joinAnd(waiting)}.`);
+  const badRuns = r.schedules.filter((s) => !FINE.test(s.outcome));
+  if (badRuns.length > 0) lines.push(`Schedules that didn't go well: ${joinAnd(badRuns.map((s) => `${oneLine(s.name, 40)} (${oneLine(s.outcome, 40)})`))}.`);
+  const body = lines.filter((l) => l !== '');
+  const checks = h === undefined ? '' : `${h.total - problems.length}/${h.total} checks green, `;
+  if (problems.length > 0) return [mark('problem', `Morning: ${plural(problems.length, 'check')} need${problems.length === 1 ? 's' : ''} attention, ${spent}.`), ...body].join('\n');
+  if (body.length === 0) return `All quiet overnight: ${checks}${spent}.`;
+  return [`Morning: ${checks}${spent}.`, ...body].join('\n');
+}
+
+function scheduleNotice(e: Extract<UserEvent, { type: 'schedule_notice' }>): string {
+  switch (e.news) {
+    case 'reply':
+      return `Scheduled: ${oneLine(e.title, 80)}\n${e.text.trim()}`.slice(0, MAX_NOTICE_CHARS);
+    case 'failed':
+      return [mark('problem', `Scheduled ${shortTitle(e.title)} didn't run.`), sentence(e.detail, 200)].join('\n');
+    case 'capped': {
+      const cap = e.capUsd === undefined ? 'the daily cap' : `the ${money(e.capUsd)} daily cap`;
+      const spent = e.spentUsd === undefined ? '' : ` (${money(e.spentUsd)} spent)`;
+      return [mark('problem', `Skipped ${plural(e.skipped.length, 'scheduled run')}: today hit ${cap}${spent}.`), `${joinAnd(e.skipped.slice(0, 3).map(shortTitle))}${e.skipped.length > 3 ? ' and more' : ''} run at the next slot once there's room.`].join('\n');
+    }
+  }
+}
 
 /**
- * ARCHITECTURE: Talking to the user. The one place a message to the user is written.
- * Two to six short sentences, what happened first. A list only for list-shaped data. When the user must decide,
- * the last line is one concrete question with the options and how to reply: "approve <job>", "cancel <job>"
- * or "answer <job> <text>", which the persona turns into the matching tool call.
+ * ARCHITECTURE: Talking to the user. The one place a message to the user is written, in the voice `voice.ts` sets:
+ * the point first, in a line that fits a phone's preview; a job by its title, never its id; only what is not zero;
+ * and when the user must act, one last line with the exact words to reply. The id appears only there, where it is typed.
  */
 export function formatForUser(event: UserEvent): string {
   switch (event.type) {
-    case 'question':
-      return [`${about(event)} is paused: the ${words(event.asker)} has a question for you.`, `${sentence(event.question)} Reply with your answer, or: answer ${event.job} <your answer>`].join('\n');
-    case 'plan_hold':
-      return [`${about(event)} has a plan that passed review. It is paused before any code is written.`, ...(event.estimate === undefined ? [] : [estimateSentence(event.estimate)]), `Build it as planned, or change the plan? Reply: approve ${event.job}, or say what to change.`].join('\n');
-    case 'parked': {
-      if (event.kind === 'push_approval') return [`${about(event)} is finished and waiting for you: ${sentence(event.reason)}`, parkedAsk(event.kind, event.job)].join('\n');
-      const missingOutput = event.kind === 'missing_outputs' || event.kind === 'no_verdict';
-      if (event.kind === 'secret_detected') return [`${about(event)} is paused in ${phaseName(event.from)}: ${sentence(event.reason)} The values are masked here.`, ...listLines(event.missing), parkedAsk(event.kind, event.job)].join('\n');
-      const lead = missingOutput ? `${about(event)} is paused: the ${phaseName(event.from)} phase ended without what it must produce.` : `${about(event)} is paused in ${phaseName(event.from)}: ${sentence(event.reason)}`;
-      return [lead, ...(missingOutput ? listLines(event.missing) : []), parkedAsk(event.kind, event.job)].join('\n');
+    case 'question': {
+      const id = jobHandle(event.job);
+      return [mark('ask', `The ${words(event.asker)} on ${shortTitle(event.title)} has a question:`), sentence(event.question), `Just reply, or ${reply(`answer ${id} <your answer>`)}.`].join('\n');
     }
+    case 'plan_hold': {
+      const id = jobHandle(event.job);
+      return [mark('ask', `The plan for ${shortTitle(event.title)} passed review.`), `Nothing's built yet.${event.estimate === undefined ? '' : ` ${estimateLine(event.estimate)}`}`, `Build it? Reply ${reply(`approve ${id}`)}, or tell me what to change.`].join('\n');
+    }
+    case 'parked':
+      return parked(event);
     case 'approval':
-      return [sentence(event.context), `${sentence(event.question)} Reply: approve ${event.id}, or deny ${event.id}.`].join('\n');
-    case 'stalled':
-      return [`${about(event)} has been in ${phaseName(event.phase)} for ${event.minutes} minutes without finishing the phase.`, `Keep waiting, or stop it? Reply: cancel ${event.job} to stop it, or ignore this to keep waiting.`].join('\n');
-    case 'dead_agent':
-      return [`The ${words(event.agent)} on ${about(event).replace(/^Job/, 'job')} stopped running: its process is gone.`, 'The job is paused.', `Retry it? Reply: answer ${event.job} go, or cancel ${event.job}.`].join('\n');
+      return [mark('ask', `OK for the ${words(event.role)} to run ${reply(oneLine(event.action, 50))}?`), sentence(event.reason, QUOTE_MAX, false), `Reply ${reply(`approve ${event.id}`)} or ${reply(`deny ${event.id}`)}.`].join('\n');
+    case 'stalled': {
+      const id = jobHandle(event.job);
+      return [mark('problem', `${shortTitle(event.title)} has been in ${words(event.phase)} for ${duration(event.minutes)}.`), `Keep waiting, or reply ${reply(`cancel ${id}`)} to stop it.`].join('\n');
+    }
+    case 'dead_agent': {
+      const id = jobHandle(event.job);
+      return [mark('problem', `The ${words(event.agent)} on ${shortTitle(event.title)} died.`), `The job's paused. Retry? Reply ${reply(`answer ${id} go`)}, or ${reply(`cancel ${id}`)}.`].join('\n');
+    }
     case 'recovered':
-      return `${about(event)} stopped because the Mac slept or restarted. MIND resumed it from the ${phaseName(event.phase)} phase (${event.attempt <= event.max ? `attempt ${event.attempt} of ${event.max}` : `attempt ${event.attempt}`}). Nothing to do.`;
+      return [mark('resumed', `${shortTitle(event.title)} is running again in ${words(event.phase)}.`), `It stopped when the Mac slept or restarted. Auto-resume ${event.attempt <= event.max ? `${event.attempt} of ${event.max}` : event.attempt}.`].join('\n');
     case 'checkpoint':
-      return `${about(event)}: ${event.milestone} It is now in ${phaseName(event.to)}, ${duration(event.elapsedMinutes)} in${event.costUsd > 0 ? ` and ${dollars(event.costUsd)} so far` : ''}.`;
-    case 'blocked':
-      return [`The ${words(event.agent)} on ${about(event).replace(/^Job/, 'job')} says it is blocked: ${sentence(event.text)}`, `Can you unblock it? Say what it should do and it goes in the job's brief, or reply: cancel ${event.job} to stop it.`].join('\n');
-    case 'digest':
-      return [
-        `MIND check-in: ${event.jobs.length} job${event.jobs.length === 1 ? '' : 's'} in flight.`,
-        ...listLines(event.jobs.map(digestLine), 220),
-        event.jobs.some((j) => j.needsUser) ? 'Some wait on you: answer their notices to move them on.' : 'Nothing needs you right now.',
-      ].join('\n');
+      return [`${shortTitle(event.title)}: ${lowerFirst(sentence(event.milestone, 120))}`, `Now in ${words(event.to)}, ${duration(event.elapsedMinutes)}${event.costUsd > 0 ? ` and ${money(event.costUsd)}` : ''} in.`].join('\n');
+    case 'blocked': {
+      const id = jobHandle(event.job);
+      return [mark('ask', `The ${words(event.agent)} on ${shortTitle(event.title)} is blocked.`), sentence(event.text), `Tell me what it should do and it goes in the brief, or reply ${reply(`cancel ${id}`)}.`].join('\n');
+    }
+    case 'digest': {
+      const waiting = event.jobs.filter((j) => j.needsUser).length;
+      return [`${plural(event.jobs.length, 'job')} in flight, ${waiting === 0 ? 'nothing needs you' : `${waiting} need${waiting === 1 ? 's' : ''} you`}.`, ...listLines(event.jobs.map(digestLine), 200)].join('\n');
+    }
     case 'daily_summary': {
-      const over = event.todayUsd >= event.capUsd ? ' That is at the daily cap.' : '';
-      return [
-        `MIND spend for ${event.date}: ${dollars(event.todayUsd)} of the ${dollars(event.capUsd)} daily cap.${over} This week so far: ${dollars(event.weekUsd)}.`,
-        ...listLines(event.jobs.map((j) => `${j.job} (${oneLine(j.title, 40)}): ${dollars(j.todayUsd)} today, ${dollars(j.totalUsd)} in all${j.estimateUsd === undefined ? ', no estimate' : `, estimated ${dollars(j.estimateUsd)}`}`), 160),
-        ...(event.parkedOnBudget.length === 0 ? [] : [`Waiting on a budget: ${event.parkedOnBudget.map((p) => `${p.job} (${oneLine(p.reason, 100)})`).join('; ')}. Reply: approve <job> to raise its budget and carry on, or cancel <job>.`]),
-      ].join('\n');
+      const over = event.capUsd > 0 && event.todayUsd >= event.capUsd;
+      const week = event.weekUsd > event.todayUsd ? `, ${money(event.weekUsd)} this week` : '';
+      const lead = over ? mark('problem', `Hit the ${money(event.capUsd)} daily cap: ${money(event.todayUsd)} spent today${week}.`) : event.todayUsd === 0 ? `Nothing spent today${week}.` : `${money(event.todayUsd)} spent today of your ${money(event.capUsd)} cap${week}.`;
+      const jobs = event.jobs.filter((j) => j.todayUsd > 0).map((j) => `${shortTitle(j.title)}: ${money(j.todayUsd)} today, ${money(j.totalUsd)} total${j.estimateUsd === undefined ? '' : ` of ~${money(j.estimateUsd)} expected`}`);
+      const parkedOn = event.parkedOnBudget;
+      const budget =
+        parkedOn.length === 0
+          ? []
+          : [
+              `Parked on budget: ${joinAnd(parkedOn.map((p) => `${shortTitle(p.title)} (${oneLine(p.reason, 60)})`))}.`,
+              parkedOn.length === 1
+                ? `Raise it and carry on? Reply ${reply(`approve ${jobHandle((parkedOn[0] as { job: string }).job)}`)}, or ${reply(`cancel ${jobHandle((parkedOn[0] as { job: string }).job)}`)}.`
+                : `Raise one and carry on? Reply ${joinOr(parkedOn.map((p) => reply(`approve ${jobHandle(p.job)}`)))}. ${reply('cancel <id>')} stops one.`,
+            ];
+      return [lead, ...listLines(jobs, 160), ...budget].join('\n');
     }
     case 'triage': {
       const order = ['critical', 'high', 'medium', 'low'] as const;
       const ranked = [...event.items].sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity) || a.number - b.number);
       const counts = order.flatMap((s) => (ranked.some((i) => i.severity === s) ? [`${ranked.filter((i) => i.severity === s).length} ${s}`] : []));
-      const first = ranked[0];
+      const first = ranked[0]?.id ?? 'T1';
       return [
-        `Issue triage: ${ranked.length} new or updated issue${ranked.length === 1 ? '' : 's'} (${counts.join(', ')}).`,
+        `${plural(ranked.length, 'issue')} to triage: ${counts.join(', ')}.`,
         ...listLines(ranked.map((i) => `${i.id} [${i.type}/${i.severity}] ${oneLine(i.repo.split('/').pop() ?? i.repo, 40)}#${i.number} ${oneLine(i.summary, 90)}`), 160),
-        `Nothing is written to GitHub until you say so. Reply: label ${first?.id ?? 'T1'}, fix ${first?.id ?? 'T1'}, reply ${first?.id ?? 'T1'}, or dismiss ${first?.id ?? 'T1'}.`,
+        `Nothing goes to GitHub until you say. Reply ${joinOr([`fix ${first}`, `label ${first}`, `reply ${first}`, `dismiss ${first}`].map(reply))}.`,
       ].join('\n');
     }
     case 'schedule_notice':
-      return event.text.trim().slice(0, MAX_NOTICE_CHARS);
-    case 'ops_alert':
-      return [`MIND system check: ${event.title} is ${event.status === 'fail' ? 'failing' : 'worth a look'}. ${sentence(event.detail)}`, event.fix === undefined ? 'MIND has no safe fix for it.' : `To fix it, run: ${oneLine(event.fix, 200)}`].join('\n');
+      return scheduleNotice(event);
+    case 'ops_alert': {
+      const next = event.fix !== undefined ? `Fix: ${oneLine(event.fix, 200)}` : event.look !== undefined ? `To see more: ${oneLine(event.look, 200)}` : undefined;
+      const detail = sentence(event.detail, 400);
+      const first = detail.split(/(?<=[.?!])\s+/)[0] as string;
+      const lines = first.length <= FIRST_LINE_MAX - 3 ? [first, detail.slice(first.length).trim()] : [`Trouble with ${lowerFirst(event.title)}.`, detail];
+      return [mark('problem', lines[0] as string), ...lines.slice(1).filter((l) => l !== ''), ...(next === undefined ? [] : [next])].join('\n');
+    }
     case 'ops_recovered':
-      return `MIND system check: ${event.title} is fine again. Nothing to do.`;
+      return mark('done', `${event.title} is back to normal.`);
     case 'ops_report':
-      return [`MIND system report for ${event.date}.`, ...event.sections.flatMap((s) => [`${s.heading}:`, ...listLines(s.lines, 200)])].join('\n');
+      return opsReport(event);
     case 'done': {
-      const where = event.checkout === undefined ? `The work is on branch ${event.branch}, which is not pushed.` : kept(event.checkout);
-      const unverified = event.unverified === undefined ? '' : ` It is unverified: ${sentence(event.unverified)}`;
-      return `${about(event)} is done. ${sentence(event.outcome)} ${where}${event.costUsd > 0 ? ` It cost ${dollars(event.costUsd)}.` : ''}${unverified}`;
+      const cost = event.costUsd > 0 ? ` Cost ${money(event.costUsd)}.` : '';
+      const unverified = event.unverified === undefined ? '' : ` Not verified: ${lowerFirst(sentence(event.unverified, 200))}`;
+      const outcome = `${sentence(event.outcome, 200)}${cost}${unverified}`;
+      if (event.checkout !== undefined) return [mark('done', `${shortTitle(event.title)} is done.`), `${outcome} ${kept(event.checkout)}`].join('\n');
+      return [mark('done', `${shortTitle(event.title)} is done.`), outcome, `Not pushed. Branch: ${event.branch}`].join('\n');
     }
     case 'cancelled':
-      return `${about(event)} was cancelled. ${event.checkout === undefined ? 'Its branches and files are kept.' : `${kept(event.checkout)} Nothing was reset or discarded.`}`;
+      return [`${shortTitle(event.title)} is cancelled.`, event.checkout === undefined ? 'Its branches and files are kept.' : `${kept(event.checkout)} Nothing was reset or thrown away.`].join('\n');
     case 'stopped': {
       const n = event.halted.length;
-      const lead = `MIND is stopped${event.reason === undefined ? '.' : `: ${sentence(event.reason)}`}`;
-      const halted = n === 0 ? 'No agent was running.' : `${n} job${n === 1 ? ' was' : 's were'} halted.`;
-      const queued = event.queued === 0 ? '' : ` ${event.queued} queued job${event.queued === 1 ? ' stays' : 's stay'} queued.`;
-      return [`${lead} ${halted}${queued} Nothing launches until you resume, and no work was lost.`, ...listLines(event.halted.map((j) => `${j.job} (${oneLine(j.title, 40)}) in ${phaseName(j.phase)}`), 120), 'Reply: resume, to bring it all back.'].join('\n');
+      const lead = mark('stopped', `Stopped everything${event.reason === undefined ? '.' : `: ${lowerFirst(sentence(event.reason, 60))}`}`);
+      const halted = n === 0 ? 'Nothing was running.' : `Halted ${plural(n, 'job')}.`;
+      const queued = event.queued === 0 ? '' : ` ${plural(event.queued, 'queued job')} stay${event.queued === 1 ? 's' : ''} queued.`;
+      return [lead, `${halted}${queued} Nothing starts until you resume, and no work is lost.`, ...listLines(event.halted.map((j) => `${shortTitle(j.title)} (${words(j.phase)})`), 120), `Reply ${reply('resume')} to start again.`].join('\n');
     }
     case 'resumed':
-      return event.resumed.length === 0 ? 'MIND is running again. No job was waiting to resume.' : [`MIND is running again. ${event.resumed.length} job${event.resumed.length === 1 ? ' goes' : 's go'} on from where ${event.resumed.length === 1 ? 'it' : 'they'} stopped, in the same session.`, ...listLines(event.resumed.map((j) => `${j.job} (${oneLine(j.title, 40)}) in ${phaseName(j.phase)}`), 120)].join('\n');
+      return event.resumed.length === 0
+        ? mark('resumed', 'Back on. Nothing was waiting to resume.')
+        : [mark('resumed', `Back on. ${plural(event.resumed.length, 'job')} pick${event.resumed.length === 1 ? 's' : ''} up where ${event.resumed.length === 1 ? 'it' : 'they'} left off.`), ...listLines(event.resumed.map((j) => `${shortTitle(j.title)} (${words(j.phase)})`), 120)].join('\n');
     case 'test':
-      return 'This is a test message from MIND. If you can read it, job updates will reach you here. There is nothing to answer.';
+      return 'Test from MIND. If you can read this, job updates will reach you here. No need to reply.';
   }
 }

@@ -96,10 +96,10 @@ export async function runOpsTick(home: string, deps: OpsDeps, now: Date, send: (
 
 const MARK = { ok: 'ok   ', warn: 'warn ', fail: 'FAIL ' } as const;
 
-/** One check as lines a person reads: its status and what it found, then how to fix it. */
+/** One check as lines a person reads: its status and what it found, then how to fix it or where to see more. */
 export function checkLines(c: HealthFile['checks'][number]): string[] {
-  const how = c.fixId !== undefined ? `mind ops fix ${c.fixId}` : c.command;
-  return [`${MARK[c.status]} ${c.title}: ${c.detail}`, ...(c.status === 'ok' || how === undefined ? [] : [`      Fix: ${how}`])];
+  const how = c.fixId !== undefined ? `Fix: mind ops fix ${c.fixId}` : c.command !== undefined ? `Fix: ${c.command}` : c.look !== undefined ? `See: ${c.look}` : undefined;
+  return [`${MARK[c.status]} ${c.title}: ${c.detail}`, ...(c.status === 'ok' || how === undefined ? [] : [`      ${how}`])];
 }
 
 /** `mind ops check|report|fix`. `ctx` is replaced in tests. */

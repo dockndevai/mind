@@ -48,7 +48,7 @@ describe('the morning report through the watcher turn', () => {
     };
     return { f, notifier, tick, results };
   };
-  const reports = (sent: string[]): string[] => sent.filter((t) => t.startsWith('MIND system report'));
+  const reports = (sent: string[]): string[] => sent.filter((t) => /^(⚠️ )?(Morning:|All quiet overnight:)/.test(t));
 
   it('sends once a day however many sweeps run, with every optional source missing', async () => {
     const { notifier, tick } = await setup();
@@ -87,17 +87,15 @@ describe('what the report says', () => {
     const f = await fixture();
     await runChecks(f.ctx({ now: day(5, 8), probes: fakeProbes({ gatewayRunning: async () => false }) }));
     const report = await buildReport(f.home, day(5, 8, 5), await readHealth(f.home));
-    const health = report.sections.find((s) => s.heading === 'System health');
-    expect(health?.lines).toHaveLength(1);
-    expect(health?.lines[0]).toContain('OpenClaw Gateway (fail)');
-    expect(health?.lines[0]).toContain('openclaw gateway start');
+    expect(report.health?.problems).toEqual([expect.objectContaining({ title: 'OpenClaw Gateway', status: 'fail', fix: 'openclaw gateway start' })]);
+    expect(formatForUser(report)).toContain('Fix: openclaw gateway start');
   });
 
   it('says everything passes, and says so when no check has run', async () => {
     const f = await fixture();
-    expect((await buildReport(f.home, day(5, 8), undefined)).sections[0]?.lines[0]).toContain('No check has run yet');
+    expect(formatForUser(await buildReport(f.home, day(5, 8), undefined))).toContain('No health check has run yet');
     await runChecks(f.ctx({ now: day(5, 8) }));
-    expect((await buildReport(f.home, day(5, 8), await readHealth(f.home))).sections[0]?.lines[0]).toMatch(/^All \d+ checks pass\./);
+    expect(formatForUser(await buildReport(f.home, day(5, 8), await readHealth(f.home)))).toMatch(/^All quiet overnight: (\d+)\/\1 checks green, \$0 spent\.$/);
   });
 
   it('counts yesterday\'s jobs, and spend yesterday and over the week before', async () => {
@@ -108,25 +106,29 @@ describe('what the report says', () => {
     await addJob(f.home, job('earlier', { phase: 'done', history: [{ at: iso(day(1, 10)), from: 'review', to: 'done', event: 'review_passed' }], agents: [agent({ id: 'builder', endedAt: iso(day(1, 9)), costUsd: 2 })] }));
     await addJob(f.home, job('today', { agents: [agent({ id: 'builder', endedAt: iso(day(5, 7)), costUsd: 9 })] }));
     const report = await buildReport(f.home, day(5, 8, 5), undefined);
-    const jobs = report.sections.find((s) => s.heading === 'Yesterday\'s jobs');
-    expect(jobs?.lines[0]).toBe('1 done, 0 cancelled, 1 parked (1 because something failed).');
-    expect(jobs?.lines).toContain('Done: shipped Add login');
-    expect(jobs?.lines.some((l) => l.startsWith('Failed: broke Fix cart (it crashed)'))).toBe(true);
-    expect(report.sections.find((s) => s.heading === 'Spend')?.lines[0]).toBe('Yesterday $5.50 of the $30.00 daily cap. The 7 days before today $7.50.');
+    expect(report.jobs).toEqual({ done: [{ job: 'shipped', title: 'Add login' }], cancelled: 0, failed: [{ job: 'broke', title: 'Fix cart', reason: 'it crashed' }] });
+    expect(report.spend).toEqual({ yesterdayUsd: 5.5, capUsd: 30, weekUsd: 7.5 });
+    const text = formatForUser(report);
+    expect(text).toContain('$5.50 spent ($7.50 this week)');
+    expect(text).toContain('Yesterday: 1 done ("Add login") and 1 failed.');
+    expect(text).toContain('- "Fix cart": it crashed');
+    expect(text).not.toContain('cancelled');
   });
 
   it('includes lessons added overnight from the reflections', async () => {
     const f = await fixture();
     await put(join(f.home, 'state', 'learning', 'reflections.jsonl'), `${JSON.stringify({ ts: iso(day(5, 3)), date: '2026-12-05', window: { since: iso(day(4, 3)), until: iso(day(5, 3)), days: 1 }, counts: { routes: 1, jobs: 1, decisions: 0 }, lessons: { kept: 2, updated: 1, added: 3, retired: 0, total: 6 }, proposals: 0, costUsd: 0.2, model: 'm', outcome: 'ok', orchestrators: ['banner'] })}\n`);
     const report = await buildReport(f.home, day(5, 8), undefined);
-    expect(report.sections.find((s) => s.heading === 'Learned overnight')?.lines).toEqual(['3 lessons added, 1 updated, 0 retired (6 in all).']);
+    expect(report.learned).toEqual({ added: 3, updated: 1, retired: 0 });
+    expect(formatForUser(report)).toContain('Learned overnight: 3 new lessons and 1 updated.');
   });
 
   it('leaves out the sections whose state files do not exist, and builds without them', async () => {
     const f = await fixture();
     const report = await buildReport(f.home, day(5, 8), undefined);
-    expect(report.sections.map((s) => s.heading)).toEqual(['System health', 'Yesterday\'s jobs', 'Spend']);
-    expect(formatForUser(report)).toContain('MIND system report for 2026-12-05.');
+    expect(report).toMatchObject({ waiting: { jobs: [], approvals: [], triage: [] }, schedules: [] });
+    expect(report.learned).toBeUndefined();
+    expect(formatForUser(report).split('\n')).toHaveLength(2);
   });
 
   it('reads triage items and schedule outcomes from the other branches\' files when they exist, in either shape', async () => {
@@ -134,8 +136,12 @@ describe('what the report says', () => {
     await put(join(f.home, 'state', 'triage', 'queue.json'), JSON.stringify({ items: [{ id: 't1', title: 'Invoice from ACME', status: 'new' }, { id: 't2', title: 'Old', status: 'done' }] }));
     await put(join(f.home, 'state', 'schedules', 'runs.jsonl'), `${JSON.stringify({ name: 'weekly-digest', outcome: 'ok', finishedAt: '2026-12-05T06:00:00.000Z' })}\nnot json\n${JSON.stringify({ schedule: 'backup', status: 'failed' })}\n`);
     const report = await buildReport(f.home, day(5, 8), undefined);
-    expect(report.sections.find((s) => s.heading === 'Waiting on you')?.lines).toEqual(['Triage: Invoice from ACME']);
-    expect(report.sections.find((s) => s.heading === 'Schedules')?.lines).toEqual(['backup: failed', 'weekly-digest: ok (2026-12-05T06:00:00.000Z)']);
+    expect(report.waiting.triage).toEqual(['Invoice from ACME']);
+    expect(report.schedules).toEqual([{ name: 'backup', outcome: 'failed' }, { name: 'weekly-digest', outcome: 'ok' }]);
+    const text = formatForUser(report);
+    expect(text).toContain('1 triage item');
+    expect(text).toContain('backup (failed)');
+    expect(text).not.toContain('weekly-digest');
     await put(join(f.home, 'state', 'triage', 'queue.json'), JSON.stringify([{ summary: 'Call dentist', status: 'new' }]));
     expect(await newTriageItems(f.home)).toEqual(['Call dentist']);
   });
@@ -153,7 +159,8 @@ describe('what the report says', () => {
     const f = await fixture();
     await addJob(f.home, job('asks', { phase: 'need_human', title: 'Pick a db', park: { from: 'plan', kind: 'agent_question', reason: 'Postgres or SQLite?', missing: [] }, history: [{ at: iso(day(5, 1)), from: 'plan', to: 'need_human', event: 'agent_blocked' }] }));
     const report = await buildReport(f.home, day(5, 8), undefined);
-    expect(report.sections.find((s) => s.heading === 'Waiting on you')?.lines).toEqual(['Job asks Pick a db: Postgres or SQLite?']);
+    expect(report.waiting.jobs).toEqual([{ job: 'asks', title: 'Pick a db', reason: 'Postgres or SQLite?' }]);
+    expect(formatForUser(report)).toContain('Waiting on you: "Pick a db" (Postgres or SQLite?).');
   });
 
   it('mentions what the steward fixed on its own overnight', async () => {
@@ -163,6 +170,7 @@ describe('what the report says', () => {
     const now = new Date();
     await runChecks(f.ctx({ now }));
     const report = await buildReport(f.home, now, await readHealth(f.home));
-    expect(report.sections[0]?.lines.some((l) => l.startsWith('Fixed on its own: Removed 1 stale lock'))).toBe(true);
+    expect(report.health?.autoFixed.some((d) => d.startsWith('Removed 1 stale lock'))).toBe(true);
+    expect(formatForUser(report)).toContain('Fixed it myself: removed 1 stale lock');
   });
 });

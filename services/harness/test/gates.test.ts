@@ -161,7 +161,7 @@ describe('verified done: the harness runs the plan\'s test commands itself', () 
     expect(builderRuns()).toHaveLength(3);
     const ended = events.at(-1);
     expect(ended).toMatchObject({ type: 'done', unverified: done.unverified });
-    expect(formatForUser(ended as UserEvent)).toContain('It is unverified: the user accepted the job although');
+    expect(formatForUser(ended as UserEvent)).toContain('Not verified: the user accepted the job although');
   });
 
   it('sends the builder back for any other reply, with a fresh set of rounds', async () => {

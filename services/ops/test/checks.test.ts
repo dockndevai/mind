@@ -89,7 +89,8 @@ describe('watcher heartbeat', () => {
     const empty = await fixture();
     await utimes(report, new Date(), new Date());
     const none = await run('watcher', { ...empty.ctx(), home: join(empty.home, 'nowhere') });
-    expect(none).toMatchObject({ status: 'warn', command: 'mind watch --once' });
+    expect(none.status).toBe('warn');
+    expect(none.detail).toContain('mind watch --install-service');
   });
 });
 
@@ -103,14 +104,14 @@ describe('jobs waiting or stuck', () => {
     await addJob(f.home, parked('old', 9));
     const r = await run('jobs', f.ctx({ now: NOON }));
     expect(r.status).toBe('warn');
-    expect(r.detail).toContain('old (9 h)');
+    expect(r.detail).toContain('"Title of old" (9 h)');
     expect(r.detail).not.toContain('recent');
   });
 
   it('warns about an agent phase that has run for more than four hours', async () => {
     const f = await fixture();
     await addJob(f.home, job('slow', { phase: 'build', history: [{ at: hoursAgo(5), from: 'plan', to: 'build', event: 'plan_approved' }] }));
-    expect((await run('jobs', f.ctx({ now: NOON }))).detail).toContain('slow in build');
+    expect((await run('jobs', f.ctx({ now: NOON }))).detail).toContain('"Title of slow" in build');
   });
 });
 
@@ -289,7 +290,7 @@ describe('log and state sizes', () => {
     const r = await run('logs', g.ctx());
     expect(r.status).toBe('warn');
     expect(r.fixId).toBeUndefined();
-    expect(r.command).toContain('sent.jsonl');
+    expect(r.look).toContain('sent.jsonl');
   });
 });
 

@@ -10,14 +10,16 @@ export const CHECK_STATUSES = ['ok', 'warn', 'fail'] as const;
 export type CheckStatus = (typeof CHECK_STATUSES)[number];
 
 /**
- * What one check found. `fixId` names a safe fix in the registry that would put it right. `command` is what the
- * user runs when the steward cannot fix it itself, written out exactly.
+ * What one check found, in words a person reads in a chat message. `fixId` names a safe fix in the registry that
+ * would put it right. `command` is what the user runs to put it right when the steward cannot, written out exactly.
+ * `look` is a read-only command that only shows more, for a finding no command fixes.
  */
 export interface CheckResult {
   status: CheckStatus;
   detail: string;
   fixId?: string;
   command?: string;
+  look?: string;
 }
 
 /** One OpenClaw plugin MIND installed, as far as OpenClaw can say. */
@@ -102,6 +104,7 @@ export const checkRecordSchema = z.object({
   detail: z.string(),
   fixId: z.string().optional(),
   command: z.string().optional(),
+  look: z.string().optional(),
   /** When the check last ran. */
   checkedAt: z.iso.datetime({ offset: true }),
   /** When it first had this status, unbroken. */

@@ -58,7 +58,7 @@ MIND reads the user's GitHub issues, classifies the new and changed ones and mes
 
 ## Job notices
 
-MIND sends you a notice when a job needs the user, a policy approval is waiting, a job stalls or its agent dies, or a job ends. A notice arrives in this session as a message that starts with `[MIND notice`, and your reply to it is sent to the user as it is. It names the job id (or an approval id such as `ap_1a2b3c4d`). Write only the message the user should read, in your own voice.
+MIND sends you a notice when a job needs the user, a policy approval is waiting, a job stalls or its agent dies, or a job ends. A notice arrives in this session as a message that starts with `[MIND notice`, and your reply to it is sent to the user as it is. It names the job id (or an approval id such as `ap_1a2b3c4d`). Write only the message the user should read, in your own voice. The notice is already written in that voice: pass it on as it is unless you have something to add, and keep its reply words exactly.
 
 You never pick who to message: MIND delivers your reply to the user's own chat, the one set up for notices. So when the user asks to be told on a channel when a job ends, just say you will report back; do not ask for a number or send a message yourself.
 

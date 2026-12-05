@@ -83,9 +83,10 @@ describe('mind_system_report', () => {
   it('builds the report from files and sends nothing', async () => {
     const home = await homeWithHealth();
     const r = await systemReport(home, {}, () => new Date(NOW.getTime() + 20 * 3_600_000));
-    expect(r.date).toBe('2026-12-06');
-    expect(r.message).toContain('MIND system report for 2026-12-06.');
-    expect(r.message).toContain('OpenClaw Gateway (fail)');
+    expect(r.report.date).toBe('2026-12-06');
+    expect(r.report.health?.problems.map((p) => p.title)).toContain('OpenClaw Gateway');
+    expect(r.message).toMatch(/^⚠️ Morning: \d+ checks? needs? attention/);
+    expect(r.message).toContain('The Gateway is not running.');
     await expect(systemReport(home, { send: true })).rejects.toThrow(/Invalid input/);
   });
 });

@@ -25,9 +25,12 @@ export const REFLECTION_MAX_DAYS = 2;
 export const SCAN_MAX_HOURS = 72;
 
 const ok = (detail: string): CheckResult => ({ status: 'ok', detail });
-const size = (bytes: number): string => `${(bytes / GIB).toFixed(1)} GB`;
+/** Gigabytes as a person says them: one decimal under 10 GB, whole above. */
+const size = (bytes: number): string => (bytes / GIB < 10 ? `${(bytes / GIB).toFixed(1)} GB` : `${Math.round(bytes / GIB)} GB`);
 const mb = (bytes: number): string => `${Math.round(bytes / 1024 ** 2)} MB`;
 const hours = (ms: number): string => `${Math.round((ms / HOUR_MS) * 10) / 10}`;
+/** A job's title, short enough for a list. */
+const titleOf = (j: Job): string => (j.title.length > 40 ? `${j.title.slice(0, 39).trimEnd()}…` : j.title);
 const list = (items: readonly string[], max = 4): string => (items.length > max ? `${items.slice(0, max).join(', ')} and ${items.length - max} more` : items.join(', '));
 
 /** A section of the live snapshot, or undefined when the machine would not say. */
@@ -68,7 +71,7 @@ export const CHECKS: readonly Check[] = [
     async run(ctx) {
       return (await ctx.probes.gatewayRunning())
         ? ok('The Gateway answers.')
-        : { status: 'fail', detail: 'The Gateway is not running, so Banner cannot receive messages.', command: 'openclaw gateway start' };
+        : { status: 'fail', detail: 'The Gateway is down, so Banner can\'t get messages.', command: 'openclaw gateway start' };
     },
   },
   {
@@ -80,13 +83,13 @@ export const CHECKS: readonly Check[] = [
       try {
         c = await ctx.probes.channel();
       } catch (e) {
-        return { status: 'warn', detail: `Could not read the channel status: ${e instanceof Error ? e.message : String(e)}`, command: 'openclaw channels status' };
+        return { status: 'warn', detail: `Couldn't read the chat channel's status: ${e instanceof Error ? e.message : String(e)}`, look: 'openclaw channels status' };
       }
       if (c === null) return ok('No orchestrator has a chat channel.');
-      if (!c.configured || !c.linked) return { status: 'fail', detail: `${c.channel} is not linked, so MIND cannot message you.`, command: `openclaw channels login --channel ${c.channel}` };
+      if (!c.configured || !c.linked) return { status: 'fail', detail: `${c.channel} isn't linked, so MIND can't message you.`, command: `openclaw channels login --channel ${c.channel}` };
       if (!c.running || !c.connected) {
         const why = c.lastError ?? c.health;
-        return { status: 'fail', detail: `${c.channel} is linked but not connected${why === undefined ? '' : ` (${why})`}.`, command: 'openclaw gateway restart' };
+        return { status: 'fail', detail: `${c.channel} is linked but not connected${why === undefined ? '' : ` (${why})`}, so messages aren't getting through.`, command: 'openclaw gateway restart' };
       }
       return ok(`${c.channel} is connected.`);
     },
@@ -114,7 +117,7 @@ export const CHECKS: readonly Check[] = [
         }
       }
       if (problems.length === 0) return ok(`${states.length} plugins are loaded with all their tools.`);
-      return { status: 'fail', detail: `${list(problems, 3)}.`, command: command ?? 'mind doctor' };
+      return { status: 'fail', detail: `MIND plugin trouble: ${list(problems, 3)}.`, ...(command === undefined ? { look: 'mind doctor' } : { command }) };
     },
   },
   {
@@ -124,10 +127,10 @@ export const CHECKS: readonly Check[] = [
     async run(ctx) {
       const written = await mtime(paths(ctx.home).report);
       const limitMs = Math.max(5 * 60_000, ctx.config.watcher.intervalSeconds * 5_000);
-      if (written === undefined) return { status: 'warn', detail: 'The watcher has never swept.', command: 'mind watch --once' };
+      if (written === undefined) return { status: 'warn', detail: 'The watcher has never swept, so nobody is watching jobs. Start its login service: mind watch --install-service prints how.' };
       const age = ctx.now.getTime() - written;
       return age > limitMs
-        ? { status: 'fail', detail: `The watcher last swept ${Math.round(age / 60_000)} minutes ago, so nobody is watching jobs.`, command: 'mind watch --once' }
+        ? { status: 'fail', detail: `The watcher stopped ${Math.round(age / 60_000)} min ago, so nobody is watching jobs. Restart its login service: mind watch --install-service prints how.` }
         : ok(`The watcher swept ${Math.max(0, Math.round(age / 60_000))} minutes ago.`);
     },
   },
@@ -139,10 +142,10 @@ export const CHECKS: readonly Check[] = [
       const { waiting, stuck } = await parkedAndStuck(ctx);
       const now = ctx.now.getTime();
       const parts = [
-        ...(waiting.length === 0 ? [] : [`${waiting.length} waiting on you for more than ${WAITING_HOURS} hours: ${list(waiting.map((j) => `${j.id} (${hours(now - phaseSince(j))} h)`))}`]),
-        ...(stuck.length === 0 ? [] : [`${stuck.length} in one phase for more than ${STUCK_HOURS} hours: ${list(stuck.map((j) => `${j.id} in ${j.phase}`))}`]),
+        ...(waiting.length === 0 ? [] : [`${waiting.length} waiting on you for over ${WAITING_HOURS} hours: ${list(waiting.map((j) => `"${titleOf(j)}" (${hours(now - phaseSince(j))} h)`))}`]),
+        ...(stuck.length === 0 ? [] : [`${stuck.length} stuck in one phase for over ${STUCK_HOURS} hours: ${list(stuck.map((j) => `"${titleOf(j)}" in ${j.phase.replace(/_/g, ' ')}`))}`]),
       ];
-      return parts.length === 0 ? ok('No job has waited or run too long.') : { status: 'warn', detail: `${parts.join('; ')}.`, command: 'mind job status' };
+      return parts.length === 0 ? ok('No job has waited or run too long.') : { status: 'warn', detail: `Jobs ${parts.join('; ')}.`, look: 'mind job status' };
     },
   },
   {
@@ -153,7 +156,7 @@ export const CHECKS: readonly Check[] = [
       const found = await ctx.probes.prune({ olderThanDays: ctx.config.pruneWorktreesAfterDays, apply: false });
       return found.length === 0
         ? ok('No ended job has worktrees past the retention.')
-        : { status: 'warn', detail: `${found.length} ended job${found.length === 1 ? '' : 's'} still ha${found.length === 1 ? 's' : 've'} worktrees older than ${ctx.config.pruneWorktreesAfterDays} days: ${list(found.map((f) => f.job))}.`, fixId: 'prune-worktrees', command: `mind job prune --older-than ${ctx.config.pruneWorktreesAfterDays} --apply` };
+        : { status: 'warn', detail: `${found.length} ended job${found.length === 1 ? '' : 's'} still ha${found.length === 1 ? 's' : 've'} worktrees older than ${ctx.config.pruneWorktreesAfterDays} days.`, fixId: 'prune-worktrees', command: `mind job prune --older-than ${ctx.config.pruneWorktreesAfterDays} --apply` };
     },
   },
   {
@@ -164,8 +167,8 @@ export const CHECKS: readonly Check[] = [
       const { today } = await readBudgetReport(ctx.home, ctx.now);
       const share = today.spentUsd / today.capUsd;
       const text = `$${today.spentUsd.toFixed(2)} of the $${today.capUsd.toFixed(2)} daily cap is spent.`;
-      if (share >= 1) return { status: 'fail', detail: `${text} Jobs that start a phase now park.`, command: 'mind budget set dailyCostUsd <usd>' };
-      if (share >= BUDGET_WARN_SHARE) return { status: 'warn', detail: `${text} That is ${Math.round(share * 100)}%.`, command: 'mind budget' };
+      if (share >= 1) return { status: 'fail', detail: `${text} Jobs park at their next phase until tomorrow or a higher cap.`, command: 'mind budget set dailyCostUsd <usd>' };
+      if (share >= BUDGET_WARN_SHARE) return { status: 'warn', detail: `${Math.round(share * 100)}% of today's budget is gone: ${text}`, look: 'mind budget' };
       return ok(text);
     },
   },
@@ -180,8 +183,8 @@ export const CHECKS: readonly Check[] = [
       const free = d.freeBytes / GIB;
       const { diskWarnGb, diskFailGb } = ctx.config.ops;
       const text = `${size(d.freeBytes)} free on ${d.mount}.`;
-      if (free < diskFailGb) return { status: 'fail', detail: `${text} Below ${diskFailGb} GB, jobs and git can fail.`, command: 'mind machine live' };
-      if (free < diskWarnGb) return { status: 'warn', detail: `${text} Below ${diskWarnGb} GB.`, command: 'mind machine live' };
+      if (free < diskFailGb) return { status: 'fail', detail: `Disk is nearly full: only ${text} Below ${diskFailGb} GB, jobs and git can fail, so free some space.`, look: 'mind machine live' };
+      if (free < diskWarnGb) return { status: 'warn', detail: `Disk is filling up: ${text} Clear some space before it drops under ${diskFailGb} GB.`, look: 'mind machine live' };
       return ok(text);
     },
   },
@@ -193,9 +196,11 @@ export const CHECKS: readonly Check[] = [
       const m = section(await ctx.probes.live(), 'memory');
       if (m === undefined) return { status: 'warn', detail: 'The machine would not say how its memory is doing.' };
       const swapGb = (m.swapUsedBytes ?? 0) / GIB;
-      if (m.pressure === 'critical') return { status: 'fail', detail: `Memory pressure is critical${m.swapUsedBytes === undefined ? '' : ` and ${size(m.swapUsedBytes)} of swap is in use`}.`, command: 'mind machine live' };
-      if (m.pressure === 'warning') return { status: 'warn', detail: `Memory pressure is at warning${m.swapUsedBytes === undefined ? '' : ` with ${size(m.swapUsedBytes)} of swap in use`}.`, command: 'mind machine live' };
-      if (swapGb > SWAP_WARN_GB) return { status: 'warn', detail: `${size(m.swapUsedBytes ?? 0)} of swap is in use, more than ${SWAP_WARN_GB} GB.`, command: 'mind machine live' };
+      const swap = m.swapUsedBytes === undefined ? '' : `, ${size(m.swapUsedBytes)} of swap in use`;
+      const advice = 'Jobs will run slow until it eases. Quitting big apps helps.';
+      if (m.pressure === 'critical') return { status: 'fail', detail: `Memory is critically short${swap}. ${advice}`, look: 'mind machine live' };
+      if (m.pressure === 'warning') return { status: 'warn', detail: `Memory is tight${swap}. ${advice}`, look: 'mind machine live' };
+      if (swapGb > SWAP_WARN_GB) return { status: 'warn', detail: `Memory is tight: ${size(m.swapUsedBytes ?? 0)} of swap in use. ${advice}`, look: 'mind machine live' };
       return ok(`Memory pressure is ${m.pressure ?? 'normal'}.`);
     },
   },
@@ -226,7 +231,7 @@ export const CHECKS: readonly Check[] = [
       const flagged = await openAgents(ctx.home, () => ctx.now).flagFailingSkills();
       return flagged.length === 0
         ? ok('No library skill is failing.')
-        : { status: 'warn', detail: `${list(flagged.map((f) => `${f.name} (${f.failed} of ${f.total} jobs failed)`))}.`, command: 'mind skills' };
+        : { status: 'warn', detail: `Skills that keep failing: ${list(flagged.map((f) => `${f.name} (${f.failed} of ${f.total} jobs failed)`))}.`, look: 'mind skills' };
     },
   },
   {
@@ -239,7 +244,7 @@ export const CHECKS: readonly Check[] = [
       const poor = failingRoles(entries).filter((f) => ids.has(f.name));
       return poor.length === 0
         ? ok('No resident has a poor recent record.')
-        : { status: 'warn', detail: `${list(poor.map((f) => `${f.name} (${f.failed} of its last ${f.total} jobs failed)`))}.`, command: `mind ledger --role ${poor[0]?.name ?? '<resident>'}` };
+        : { status: 'warn', detail: `Residents doing badly: ${list(poor.map((f) => `${f.name} (${f.failed} of its last ${f.total} jobs failed)`))}.`, look: `mind ledger --role ${poor[0]?.name ?? '<resident>'}` };
     },
   },
   {
@@ -264,10 +269,10 @@ export const CHECKS: readonly Check[] = [
       const logs = big.filter((f) => f.kind === 'log');
       const data = big.filter((f) => f.kind === 'data');
       const rel = (p: string): string => p.replace(join(ctx.home, 'state'), 'state');
-      const detail = `${list(big.map((f) => `${rel(f.path)} (${mb(f.bytes)})`))}.`;
+      const detail = `Big files: ${list(big.map((f) => `${rel(f.path)} (${mb(f.bytes)})`))}.`;
       return logs.length > 0
         ? { status: 'warn', detail: `${detail}${data.length > 0 ? ' The data files are records MIND keeps.' : ''}`, fixId: 'rotate-logs' }
-        : { status: 'warn', detail: `${detail} These are records MIND keeps, so it leaves them.`, command: `ls -lh ${data.slice(0, 3).map((f) => `'${f.path}'`).join(' ')}` };
+        : { status: 'warn', detail: `${detail} These are records MIND keeps, so it leaves them.`, look: `ls -lh ${data.slice(0, 3).map((f) => `'${f.path}'`).join(' ')}` };
     },
   },
   {

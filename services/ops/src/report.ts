@@ -1,4 +1,4 @@
-import type { Job, UserEvent } from '@openclaw-mind/contracts';
+import type { Job, OpsReport, UserEvent } from '@openclaw-mind/contracts';
 import { localDate, localDayStart, openJobs, phaseSince, readHarnessConfig, readReflections, spendSince } from '@openclaw-mind/harness';
 import { readJsonFile, writeJsonAtomic } from '@openclaw-mind/memory';
 import { openPolicy } from '@openclaw-mind/policy';
@@ -10,10 +10,7 @@ import { readFixes } from './fixes.js';
 import { readHealth } from './runner.js';
 import type { HealthFile } from './types.js';
 
-type Section = { heading: string; lines: string[] };
 const DAY_MS = 86_400_000;
-const usd = (n: number): string => `$${(Math.round(n * 100) / 100).toFixed(2)}`;
-const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 /** Parks that mean something broke, as opposed to a job waiting for a decision. */
 const FAILURE_PARKS: readonly string[] = ['agent_failed', 'timeout', 'no_verdict', 'missing_outputs'];
 
@@ -52,7 +49,7 @@ export async function newTriageItems(home: string): Promise<string[]> {
 }
 
 /** The last outcomes of scheduled work: the newest lines of `state/schedules/runs.jsonl`, read as loosely as the file's builder may write them. */
-export async function lastScheduleOutcomes(home: string, max = 5): Promise<string[]> {
+export async function lastScheduleOutcomes(home: string, max = 5): Promise<OpsReport['schedules']> {
   const text = await readOptional(join(home, 'state', 'schedules', 'runs.jsonl'));
   if (text === undefined) return [];
   const lines = text.split('\n').flatMap((raw) => {
@@ -66,73 +63,73 @@ export async function lastScheduleOutcomes(home: string, max = 5): Promise<strin
   return lines.slice(-max).reverse().map((o) => {
     const name = firstText(o, ['name', 'schedule', 'scheduleId', 'id', 'title']) ?? 'a schedule';
     const outcome = firstText(o, ['outcome', 'status', 'result']) ?? 'ran';
-    const at = firstText(o, ['finishedAt', 'at', 'ts', 'startedAt']);
-    return `${name}: ${outcome}${at === undefined ? '' : ` (${at})`}`;
+    return { name, outcome };
   });
 }
 
-async function pendingApprovals(home: string): Promise<string[]> {
+async function pendingApprovals(home: string): Promise<OpsReport['waiting']['approvals']> {
   try {
-    return (await (await openPolicy(home).approvals()).pending()).map((a) => `${a.id}: ${a.question}`);
+    return (await (await openPolicy(home).approvals()).pending()).map((a) => ({ id: a.id, question: `the ${a.role} wants to run "${a.action}"` }));
   } catch {
     return [];
   }
 }
 
-function healthSection(health: HealthFile | undefined, autoFixed: string[]): Section {
-  if (health === undefined) return { heading: 'System health', lines: ['No check has run yet. Run `mind ops check`.'] };
-  const bad = health.checks.filter((c) => c.status !== 'ok');
-  const lines = bad.length === 0 ? [`All ${health.checks.length} checks pass.`] : bad.map((c) => `${c.title} (${c.status}): ${c.detail}${c.fixId !== undefined ? ` Fix: mind ops fix ${c.fixId}` : c.command === undefined ? '' : ` Run: ${c.command}`}`);
-  return { heading: 'System health', lines: [...lines, ...autoFixed.map((d) => `Fixed on its own: ${d}`)] };
+/** What the latest checks say, without the ones that pass. */
+function healthOf(health: HealthFile, autoFixed: string[]): NonNullable<OpsReport['health']> {
+  const problems = health.checks.flatMap((c) =>
+    c.status === 'ok' ? [] : [{ title: c.title, status: c.status, detail: c.detail, ...(c.fixId !== undefined ? { fix: `mind ops fix ${c.fixId}` } : c.command === undefined ? {} : { fix: c.command }), ...(c.look === undefined ? {} : { look: c.look }) }],
+  );
+  return { total: health.checks.length, problems, autoFixed };
 }
 
-function jobsSection(jobs: readonly Job[], now: Date): Section {
+function jobsOf(jobs: readonly Job[], now: Date): OpsReport['jobs'] {
   const start = dayBefore(now).getTime();
   const end = localDayStart(now).getTime();
   const within = (iso: string): boolean => Date.parse(iso) >= start && Date.parse(iso) < end;
   const ended = (to: string): Job[] => jobs.filter((j) => j.history.some((h) => h.to === to && within(h.at)));
-  const done = ended('done');
-  const cancelled = ended('cancelled');
-  const parked = jobs.filter((j) => j.phase === 'need_human' && within(new Date(phaseSince(j)).toISOString()));
-  const failed = parked.filter((j) => FAILURE_PARKS.includes(j.park?.kind ?? ''));
-  const lines = [
-    `${done.length} done, ${cancelled.length} cancelled, ${parked.length} parked${failed.length === 0 ? '' : ` (${failed.length} because something failed)`}.`,
-    ...done.map((j) => `Done: ${j.id} ${j.title}`),
-    ...failed.map((j) => `Failed: ${j.id} ${j.title} (${j.park?.reason ?? 'no reason given'})`),
-  ];
-  return { heading: 'Yesterday\'s jobs', lines };
+  const failed = jobs.filter((j) => j.phase === 'need_human' && within(new Date(phaseSince(j)).toISOString()) && FAILURE_PARKS.includes(j.park?.kind ?? ''));
+  return {
+    done: ended('done').map((j) => ({ job: j.id, title: j.title })),
+    cancelled: ended('cancelled').length,
+    failed: failed.map((j) => ({ job: j.id, title: j.title, reason: j.park?.reason ?? 'no reason given' })),
+  };
 }
 
-function spendSection(jobs: readonly Job[], now: Date, capUsd: number): Section {
+function spendOf(jobs: readonly Job[], now: Date, capUsd: number): OpsReport['spend'] {
   const today = localDayStart(now).getTime();
   const yesterday = dayBefore(now).getTime();
   const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7).getTime();
   const spent = (from: number, to: number): number => spendSince(jobs, from) - spendSince(jobs, to);
-  return { heading: 'Spend', lines: [`Yesterday ${usd(spent(yesterday, today))} of the ${usd(capUsd)} daily cap. The 7 days before today ${usd(spent(weekStart, today))}.`] };
+  return { yesterdayUsd: spent(yesterday, today), capUsd, weekUsd: spent(weekStart, today) };
 }
 
-async function learnedSection(home: string, now: Date): Promise<Section | undefined> {
+/** The reflections of the last day, added up. A failed one wins, so a quiet one cannot hide it. */
+async function learnedOf(home: string, now: Date): Promise<OpsReport['learned']> {
   const since = now.getTime() - DAY_MS;
   const recent = (await readReflections(home)).filter((r) => Date.parse(r.ts) >= since);
   if (recent.length === 0) return undefined;
-  const lines = recent.map((r) => (r.outcome === 'failed' ? `The reflection failed${r.error === undefined ? '' : `: ${r.error}`}.` : `${plural(r.lessons.added, 'lesson')} added, ${r.lessons.updated} updated, ${r.lessons.retired} retired (${r.lessons.total} in all).`));
-  return { heading: 'Learned overnight', lines };
+  const failed = recent.find((r) => r.outcome === 'failed');
+  if (failed !== undefined) return { failed: failed.error ?? 'no error was recorded' };
+  return recent.reduce((sum, r) => ({ added: sum.added + r.lessons.added, updated: sum.updated + r.lessons.updated, retired: sum.retired + r.lessons.retired }), { added: 0, updated: 0, retired: 0 });
 }
 
-/** The sections of the morning report. Every optional source may be missing. */
-export async function buildReport(home: string, now: Date, health: HealthFile | undefined): Promise<UserEvent & { type: 'ops_report' }> {
-  const [{ jobs }, config, fixes, approvals, triage, schedules, learned] = await Promise.all([openJobs(home).list(), readHarnessConfig(home), readFixes(home).catch(() => []), pendingApprovals(home), newTriageItems(home), lastScheduleOutcomes(home), learnedSection(home, now)]);
+/** The morning report, from what is on disk. Every optional source may be missing. */
+export async function buildReport(home: string, now: Date, health: HealthFile | undefined): Promise<Extract<UserEvent, { type: 'ops_report' }>> {
+  const [{ jobs }, config, fixes, approvals, triage, schedules, learned] = await Promise.all([openJobs(home).list(), readHarnessConfig(home), readFixes(home).catch(() => []), pendingApprovals(home), newTriageItems(home), lastScheduleOutcomes(home), learnedOf(home, now)]);
   const autoFixed = fixes.filter((f) => f.by === 'auto' && f.ok && Date.parse(f.ts) >= now.getTime() - DAY_MS && !/^No /.test(f.detail)).map((f) => f.detail);
   const waiting = jobs.filter((j) => j.phase === 'need_human' && j.worker === undefined);
-  const sections: Section[] = [
-    healthSection(health, autoFixed),
-    jobsSection(jobs, now),
-    spendSection(jobs, now, config.budgets.dailyCostUsd),
-    ...(learned === undefined ? [] : [learned]),
-    ...(approvals.length === 0 && triage.length === 0 && waiting.length === 0 ? [] : [{ heading: 'Waiting on you', lines: [...waiting.map((j) => `Job ${j.id} ${j.title}: ${j.park?.reason ?? 'parked'}`), ...approvals.map((a) => `Approval ${a}`), ...triage.map((t) => `Triage: ${t}`)] }]),
-    ...(schedules.length === 0 ? [] : [{ heading: 'Schedules', lines: schedules }]),
-  ];
-  return { type: 'ops_report', date: localDate(now), sections, at: now.toISOString() };
+  return {
+    type: 'ops_report',
+    date: localDate(now),
+    ...(health === undefined ? {} : { health: healthOf(health, autoFixed) }),
+    jobs: jobsOf(jobs, now),
+    spend: spendOf(jobs, now, config.budgets.dailyCostUsd),
+    ...(learned === undefined ? {} : { learned }),
+    waiting: { jobs: waiting.map((j) => ({ job: j.id, title: j.title, reason: j.park?.reason ?? 'parked' })), approvals, triage },
+    schedules,
+    at: now.toISOString(),
+  };
 }
 
 /**

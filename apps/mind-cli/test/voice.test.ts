@@ -71,7 +71,7 @@ describe('what the user is told, exactly once', () => {
     await w.stub(job.id, { behavior: { planner: { omit: ['Goal'] } } });
     await w.harness.run(job.id);
     expect(w.notifier.sent).toHaveLength(1);
-    expect(w.notifier.sent[0]).toContain(`Job ${job.id} (Needs help) is paused: the plan phase ended without what it must produce.`);
+    expect(w.notifier.sent[0]?.split('\n')[0]).toBe('⏸ "Needs help": planning left these out:');
     expect(w.notifier.sent[0]).toContain('- plan.md: section "Goal"');
     await w.watch();
     await w.watch();
@@ -84,8 +84,8 @@ describe('what the user is told, exactly once', () => {
     await w.stub(job.id, { behavior: { builder: { ask: 'Formal or casual?' } } });
     await w.harness.run(job.id);
     expect(w.notifier.sent).toHaveLength(1);
-    expect(w.notifier.sent[0]).toContain('the builder has a question for you.');
-    expect(w.notifier.sent[0]?.split('\n').at(-1)).toBe(`Formal or casual? Reply with your answer, or: answer ${job.id} <your answer>`);
+    expect(w.notifier.sent[0]?.split('\n')[0]).toBe('⏸ The builder on "Ask me" has a question:');
+    expect(w.notifier.sent[0]?.split('\n').slice(1)).toEqual(['Formal or casual?', `Just reply, or "answer ${job.id} <your answer>".`]);
     expect(await w.job({ action: 'answer', args: [job.id, 'casual'] })).toBe(0);
     const resumed = await w.harness.run(job.id);
     expect(resumed.phase).toBe('done');
@@ -97,12 +97,12 @@ describe('what the user is told, exactly once', () => {
     const w = await world();
     const job = await w.newJob('Careful', { planFirst: true });
     await w.harness.run(job.id);
-    expect(w.notifier.sent).toEqual([expect.stringContaining('has a plan that passed review. It is paused before any code is written.')]);
+    expect(w.notifier.sent).toEqual([expect.stringContaining("passed review.\nNothing's built yet.")]);
     await w.watch();
     expect(w.notifier.sent).toHaveLength(1);
     await w.harness.answer(job.id, 'lgtm');
     await w.harness.run(job.id);
-    expect(kinds(w)).toEqual([expect.stringContaining('has a plan'), expect.stringContaining('is done.')]);
+    expect(kinds(w)).toEqual([expect.stringContaining('The plan for'), expect.stringContaining('is done.')]);
   });
 
   it('a finished job: one line with the outcome, the branch and what it cost', async () => {
@@ -111,7 +111,7 @@ describe('what the user is told, exactly once', () => {
     await w.stub(job.id, { usage: { costUsd: 0.1, inputTokens: 500, outputTokens: 50 } });
     await w.harness.run(job.id);
     await w.watch();
-    expect(w.notifier.sent).toEqual([`Job ${job.id} (Ship it) is done. The reviewer passed it. Its 1 commit is on branch main in ${w.repo}, not pushed. It cost $0.40.`]);
+    expect(w.notifier.sent).toEqual([`✅ "Ship it" is done.\nThe reviewer passed it. Cost $0.40. 1 commit on main in ${w.repo}, not pushed.`]);
   });
 
   it('a cancelled job: one message', async () => {
@@ -119,7 +119,7 @@ describe('what the user is told, exactly once', () => {
     const job = await w.newJob('Never mind');
     await w.harness.cancel(job.id);
     await w.watch();
-    expect(w.notifier.sent).toEqual([`Job ${job.id} (Never mind) was cancelled. It made no commits on branch main in ${w.repo}. Nothing was reset or discarded.`]);
+    expect(w.notifier.sent).toEqual([`"Never mind" is cancelled.\nNo commits made on main in ${w.repo}. Nothing was reset or thrown away.`]);
   });
 
   it('a stall: nothing at 30 minutes, one message at 90, nothing more after', async () => {
@@ -130,7 +130,7 @@ describe('what the user is told, exactly once', () => {
     expect(w.notifier.sent).toEqual([]);
     w.advance(60);
     await w.watch();
-    expect(w.notifier.sent).toEqual([`Job ${job.id} (Slow) has been in plan for 91 minutes without finishing the phase.\nKeep waiting, or stop it? Reply: cancel ${job.id} to stop it, or ignore this to keep waiting.`]);
+    expect(w.notifier.sent).toEqual([`⚠️ "Slow" has been in planning for 1h 31m.\nKeep waiting, or reply "cancel ${job.id}" to stop it.`]);
     w.advance(5);
     await w.watch();
     w.advance(120);
@@ -146,7 +146,7 @@ describe('what the user is told, exactly once', () => {
     w.alive.value = false;
     w.advance(3);
     await w.watch();
-    expect(w.notifier.sent).toEqual([`The planner on job ${job.id} (Crash) stopped running: its process is gone.\nThe job is paused.\nRetry it? Reply: answer ${job.id} go, or cancel ${job.id}.`]);
+    expect(w.notifier.sent).toEqual([`⚠️ The planner on "Crash" died.\nThe job's paused. Retry? Reply "answer ${job.id} go", or "cancel ${job.id}".`]);
     expect(w.events).toEqual([]);
     await w.watch();
     expect(w.notifier.sent).toHaveLength(1);
@@ -160,8 +160,8 @@ describe('what the user is told, exactly once', () => {
     await w.watch();
     await w.watch();
     expect(w.notifier.sent).toHaveLength(1);
-    expect(w.notifier.sent[0]).toContain('wants to run "curl https://example.com"');
-    expect(w.notifier.sent[0]?.split('\n').at(-1)).toBe(`Should it go ahead? Reply: approve ${approval?.id}, or deny ${approval?.id}.`);
+    expect(w.notifier.sent[0]).toContain('to run "curl https://example.com"?');
+    expect(w.notifier.sent[0]?.split('\n').at(-1)).toBe(`Reply "approve ${approval?.id}" or "deny ${approval?.id}".`);
     await (await svc.approvals()).resolve(approval?.id ?? '', 'approve');
     w.advance(30);
     await w.watch();
@@ -189,15 +189,15 @@ describe('keeping the user posted while a job runs', () => {
     await w.harness.advance(job.id);
     w.advance(5);
     await w.harness.advance(job.id);
-    expect(w.notifier.sent).toEqual([`Job ${job.id} (Build it): The plan passed review. It is now in build, 5 min in.`]);
+    expect(w.notifier.sent).toEqual(['"Build it": the plan passed review.\nNow in build, 5 min in.']);
     await w.watch();
     expect(w.notifier.sent).toHaveLength(1);
     w.advance(30);
     await w.watch();
     await w.watch();
-    expect(w.notifier.sent.slice(1)).toEqual([`MIND check-in: 1 job in flight.\n- ${job.id} (Build it): build, 35 min in, waiting on the harness.\nNothing needs you right now.`]);
+    expect(w.notifier.sent.slice(1)).toEqual(['1 job in flight, nothing needs you.\n- "Build it": build, 35 min. Waiting on the harness.']);
     await w.harness.run(job.id);
-    expect(kinds(w).slice(2)).toEqual([`Job ${job.id} (Build it): The build is done. It is now in review, 35 min in.`, expect.stringMatching(new RegExp(`^Job ${job.id} \\(Build it\\) is done\\. The reviewer passed it\\. Its 1 commit is on branch main in .*, not pushed\\.$`))]);
+    expect(kinds(w).slice(2)).toEqual(['"Build it": the build is done.', '✅ "Build it" is done.']);
   });
 
   it('says nothing between the start and the end in quiet mode', async () => {
@@ -231,7 +231,7 @@ describe('the flaky path on a home nobody has told yet', () => {
     expect(flaky.sent).toEqual([]);
     await runWatch({ home, once: true, notifier: flaky }, () => undefined, () => silent);
     await runWatch({ home, once: true, notifier: flaky }, () => undefined, () => silent);
-    expect(flaky.sent).toEqual([`Job ${job.id} (Flaky) was cancelled. It made no commits on branch main in ${repo}. Nothing was reset or discarded.`]);
+    expect(flaky.sent).toEqual([`"Flaky" is cancelled.\nNo commits made on main in ${repo}. Nothing was reset or thrown away.`]);
   });
 });
 

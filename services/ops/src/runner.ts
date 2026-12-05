@@ -76,7 +76,7 @@ export async function runChecks(ctx: OpsContext, opts: RunOptions = {}): Promise
         await applyFix(ctx, fixId, 'auto', check.id);
         result = await runOne(check, ctx);
       }
-      const { status, detail, fixId: nextFix, command } = result;
+      const { status, detail, fixId: nextFix, command, look } = result;
       return {
         id: check.id,
         title: check.title,
@@ -85,6 +85,7 @@ export async function runChecks(ctx: OpsContext, opts: RunOptions = {}): Promise
         detail,
         ...(nextFix === undefined ? {} : { fixId: nextFix }),
         ...(command === undefined ? {} : { command }),
+        ...(look === undefined ? {} : { look }),
         checkedAt: iso,
         since: prior?.status === status ? prior.since : iso,
       };
@@ -128,7 +129,7 @@ export async function pendingEvents(home: string, now: Date): Promise<UserEvent[
     const rec = health.checks.find((c) => subjectOf(c.id) === a.subject);
     if (rec === undefined || rec.status === 'ok') continue;
     const fix = rec.fixId !== undefined ? `mind ops fix ${rec.fixId}` : rec.command;
-    out.push({ type: 'ops_alert', check: rec.id, title: rec.title, status: a.kind === kindOf('fail') ? 'fail' : 'warn', detail: rec.detail, ...(fix === undefined ? {} : { fix }), at: a.ts });
+    out.push({ type: 'ops_alert', check: rec.id, title: rec.title, status: a.kind === kindOf('fail') ? 'fail' : 'warn', detail: rec.detail, ...(fix === undefined ? {} : { fix }), ...(rec.look === undefined ? {} : { look: rec.look }), at: a.ts });
   }
   for (const r of health.recovered) {
     if (now.getTime() - Date.parse(r.at) < RECOVERED_KEEP_MS) out.push({ type: 'ops_recovered', check: r.id, title: r.title, at: r.at });

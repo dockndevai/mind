@@ -1,322 +1,285 @@
-import type { UserEvent } from '@openclaw-mind/contracts';
+import { PARK_KIND_NAMES, type OpsReport, type UserEvent, type UserEventType } from '@openclaw-mind/contracts';
 import { describe, expect, it } from 'vitest';
 import { formatForUser, listLines } from '../src/index.js';
+import { clip, duration, FIRST_LINE_MAX, MARKERS, money, shortTitle } from '../src/voice.js';
 
-const base = { job: '20261202-add-a-thing-ab12', title: 'Add a thing', at: '2026-12-02T10:00:00.000Z' };
-const J = '20261202-add-a-thing-ab12';
+/** A generated id, as the harness makes them. It may appear only where the user types it. */
+const J = '20261202-fix-sum-so-it-adds-inste-17ea';
+const TITLE = 'Fix sum() so it adds instead of subtracting and the failing test passes';
+const at = '2026-12-02T10:00:00.000Z';
+const base = { job: J, title: TITLE, at };
+const lines = (text: string): string[] => text.split('\n');
 
-describe('formatForUser: exact messages', () => {
-  it('asks the user an agent\'s question, last, with how to answer', () => {
-    expect(formatForUser({ type: 'question', asker: 'builder', question: 'Should the greeting be formal or casual?', ...base })).toBe(
-      `Job ${J} (Add a thing) is paused: the builder has a question for you.\nShould the greeting be formal or casual? Reply with your answer, or: answer ${J} <your answer>`,
-    );
-  });
+const quietReport: OpsReport = {
+  date: '2026-12-05',
+  health: { total: 15, problems: [], autoFixed: [] },
+  jobs: { done: [], cancelled: 0, failed: [] },
+  spend: { yesterdayUsd: 0, capUsd: 30, weekUsd: 0 },
+  waiting: { jobs: [], approvals: [], triage: [] },
+  schedules: [{ name: 'weekly-digest', outcome: 'ok' }],
+};
+const busyReport: OpsReport = {
+  ...quietReport,
+  health: { total: 15, problems: [{ title: 'Memory pressure', status: 'warn', detail: 'Memory is tight, 20 GB of swap in use. Jobs will run slow until it eases.', look: 'mind machine live' }], autoFixed: ['Removed 1 stale lock.'] },
+  jobs: { done: [{ job: J, title: TITLE }], cancelled: 0, failed: [{ job: 'j-9', title: 'Port the parser', reason: 'builder exited with code 1' }] },
+  spend: { yesterdayUsd: 0.78, capUsd: 30, weekUsd: 4.2 },
+  learned: { added: 2, updated: 0, retired: 0 },
+  waiting: { jobs: [{ job: J, title: TITLE, reason: 'the plan needs approval' }], approvals: [], triage: ['Login loops forever'] },
+  schedules: [{ name: 'backup', outcome: 'failed' }, { name: 'weekly-digest', outcome: 'ok' }],
+};
 
-  it('holds a plan-first job for approval', () => {
-    expect(formatForUser({ type: 'plan_hold', ...base })).toBe(
-      `Job ${J} (Add a thing) has a plan that passed review. It is paused before any code is written.\nBuild it as planned, or change the plan? Reply: approve ${J}, or say what to change.`,
-    );
-  });
-
-  it('lists what a phase left out, and offers a retry', () => {
-    const e: UserEvent = { type: 'parked', kind: 'missing_outputs', from: 'plan', reason: 'missing: plan.md: Goal', missing: ['plan.md: Goal', 'plan.md: Test commands'], ...base };
-    expect(formatForUser(e)).toBe(
-      [
-        `Job ${J} (Add a thing) is paused: the plan phase ended without what it must produce.`,
-        '- plan.md: Goal',
-        '- plan.md: Test commands',
-        `Retry it? Reply: answer ${J} go, answer ${J} <what to do differently>, or cancel ${J}.`,
-      ].join('\n'),
-    );
-  });
-
-  it('says what failed when an agent did, and offers a retry', () => {
-    expect(formatForUser({ type: 'parked', kind: 'agent_failed', from: 'build', reason: 'builder exited with code 1', missing: [], ...base })).toBe(
-      `Job ${J} (Add a thing) is paused in build: builder exited with code 1.\nRetry it? Reply: answer ${J} go, answer ${J} <what to do differently>, or cancel ${J}.`,
-    );
-  });
-
-  it('puts a plan that ran out of rounds as a choice between building and sending it back', () => {
-    expect(formatForUser({ type: 'parked', kind: 'rounds_exhausted', from: 'plan_review', reason: 'the plan failed review 3 times', missing: [], ...base })).toBe(
-      `Job ${J} (Add a thing) is paused in plan review: the plan failed review 3 times.\nBuild the plan anyway, or send it back? Reply: approve ${J} to build, say what to change, or cancel ${J}.`,
-    );
-  });
-
-  it('puts an overlap with another job as a choice between building in parallel and waiting', () => {
-    const reason = 'the plan passed review, but it touches src/a.ts, which job j-2 ("Add login") is also changing and is already past planning.';
-    expect(formatForUser({ type: 'parked', kind: 'parallel_overlap', from: 'plan_review', reason, missing: [], ...base })).toBe(
-      `Job ${J} (Add a thing) is paused in plan review: ${reason}\nBuild in parallel anyway, or wait? Reply: answer ${J} go to build in parallel, say what to change in the plan, or cancel ${J} and restart it once the other job ends.`,
-    );
-  });
-
-  it('puts a failed review as a choice between accepting and sending it back', () => {
-    expect(formatForUser({ type: 'parked', kind: 'review_blocked', from: 'review', reason: 'The diff does not meet the acceptance criteria.', missing: [], ...base })).toBe(
-      `Job ${J} (Add a thing) is paused in review: The diff does not meet the acceptance criteria.\nAccept the change as it is, or send it back to the builder? Reply: approve ${J} to finish, say what to fix, or cancel ${J}.`,
-    );
-  });
-
-  it('relays a policy approval request with both answers', () => {
-    const e: UserEvent = {
-      type: 'approval',
-      id: 'ap_1a2b3c4d',
-      job: J,
-      role: 'builder',
-      context: `The builder on job ${J} wants to run "pnpm add left-pad", which is System level (This needs the user's approval).`,
-      question: 'Should it go ahead?',
-      at: base.at,
-    };
-    expect(formatForUser(e)).toBe(
-      `The builder on job ${J} wants to run "pnpm add left-pad", which is System level (This needs the user's approval).\nShould it go ahead? Reply: approve ap_1a2b3c4d, or deny ap_1a2b3c4d.`,
-    );
-  });
-
-  it('tells what the kill switch halted and how to bring it back, then that MIND is running again', () => {
-    const at = '2026-12-02T09:00:00.000Z';
-    expect(formatForUser({ type: 'stopped', by: 'persona', reason: 'going to bed', halted: [{ job: J, title: 'Add a thing', phase: 'build' }], queued: 2, at })).toBe(
-      `MIND is stopped: going to bed. 1 job was halted. 2 queued jobs stay queued. Nothing launches until you resume, and no work was lost.\n- ${J} (Add a thing) in build\nReply: resume, to bring it all back.`,
-    );
-    expect(formatForUser({ type: 'stopped', by: 'user-cli', halted: [], queued: 0, at })).toContain('No agent was running.');
-    expect(formatForUser({ type: 'resumed', resumed: [{ job: J, title: 'Add a thing', phase: 'build' }], at })).toBe(`MIND is running again. 1 job goes on from where it stopped, in the same session.\n- ${J} (Add a thing) in build`);
-    expect(formatForUser({ type: 'resumed', resumed: [], at })).toBe('MIND is running again. No job was waiting to resume.');
-  });
-
-  it('escalates a stall with the time and the way out', () => {
-    expect(formatForUser({ type: 'stalled', phase: 'build', minutes: 95, ...base })).toBe(
-      `Job ${J} (Add a thing) has been in build for 95 minutes without finishing the phase.\nKeep waiting, or stop it? Reply: cancel ${J} to stop it, or ignore this to keep waiting.`,
-    );
-  });
-
-  it('tells that a job was resumed after the Mac slept or restarted, with nothing to answer', () => {
-    expect(formatForUser({ type: 'recovered', agent: 'builder', phase: 'build', attempt: 1, max: 2, ...base })).toBe(
-      `Job ${J} (Add a thing) stopped because the Mac slept or restarted. MIND resumed it from the build phase (attempt 1 of 2). Nothing to do.`,
-    );
-    expect(formatForUser({ type: 'recovered', agent: 'builder', phase: 'plan_review', attempt: 3, max: 2, ...base })).toContain('plan review phase (attempt 3).');
-  });
-
-  it('reports a dead agent and that the job is paused', () => {
-    expect(formatForUser({ type: 'dead_agent', agent: 'builder', ...base })).toBe(
-      `The builder on job ${J} (Add a thing) stopped running: its process is gone.\nThe job is paused.\nRetry it? Reply: answer ${J} go, or cancel ${J}.`,
-    );
-  });
-
-  it('says a job is done in one line, with the outcome, the branch and the cost', () => {
-    const e: UserEvent = { type: 'done', outcome: 'The reviewer passed it.', branch: `mind/${J}/builder`, costUsd: 0.4231, ...base };
-    expect(formatForUser(e)).toBe(`Job ${J} (Add a thing) is done. The reviewer passed it. The work is on branch mind/${J}/builder, which is not pushed. It cost $0.42.`);
-    expect(formatForUser({ ...e, costUsd: 0 })).not.toContain('cost');
-  });
-
-  it('says a job was cancelled', () => {
-    expect(formatForUser({ type: 'cancelled', ...base })).toBe(`Job ${J} (Add a thing) was cancelled. Its branches and files are kept.`);
-  });
-
-  it('asks whether to push a finished direct-mode job, with both answers', () => {
-    const e: UserEvent = { type: 'parked', kind: 'push_approval', from: 'review', reason: '2 commits on main are ready to push to origin/main', missing: [], ...base };
-    expect(formatForUser(e)).toBe(
-      `Job ${J} (Add a thing) is finished and waiting for you: 2 commits on main are ready to push to origin/main.\nPush them? Reply: answer ${J} push to push to the remote, or answer ${J} done to finish without pushing.`,
-    );
-  });
-
-  it('names the checkout with uncommitted changes and both ways on', () => {
-    const e: UserEvent = { type: 'parked', kind: 'dirty_checkout', from: 'build', reason: '/src/app has uncommitted changes in 3 files', missing: [], ...base };
-    expect(formatForUser(e)).toBe(
-      `Job ${J} (Add a thing) is paused in build: /src/app has uncommitted changes in 3 files.\nBuild on top of those changes? Reply: answer ${J} go to build on top of them, commit or stash them first and then answer ${J} go, or cancel ${J}.`,
-    );
-  });
-
-  it('says where a direct-mode job\'s commits are: pushed, kept, or none made', () => {
-    const checkout = { path: '/src/app', branch: 'main', commits: 2 };
-    const done: UserEvent = { type: 'done', outcome: 'The reviewer passed it.', branch: 'main', costUsd: 0, checkout, ...base };
-    expect(formatForUser(done)).toBe(`Job ${J} (Add a thing) is done. The reviewer passed it. Its 2 commits are on branch main in /src/app, not pushed.`);
-    expect(formatForUser({ ...done, checkout: { ...checkout, pushedTo: 'origin/main' } })).toBe(`Job ${J} (Add a thing) is done. The reviewer passed it. Its 2 commits on branch main in /src/app were pushed to origin/main.`);
-    expect(formatForUser({ type: 'cancelled', checkout: { ...checkout, commits: 1 }, ...base })).toBe(`Job ${J} (Add a thing) was cancelled. Its 1 commit is on branch main in /src/app, not pushed. Nothing was reset or discarded.`);
-    expect(formatForUser({ type: 'cancelled', checkout: { ...checkout, commits: 0 }, ...base })).toBe(`Job ${J} (Add a thing) was cancelled. It made no commits on branch main in /src/app. Nothing was reset or discarded.`);
-  });
+const parked = (kind: (typeof PARK_KIND_NAMES)[number]): UserEvent => ({
+  type: 'parked',
+  kind,
+  from: 'build',
+  reason: kind === 'secret_detected' ? 'the secret scan found 1 possible secret in the diff' : kind === 'push_approval' ? '2 commits on main are ready to push to origin/main' : 'builder exited with code 1',
+  missing: kind === 'secret_detected' ? ['config.env:1 aws-access-key AKIA***'] : kind === 'missing_outputs' || kind === 'no_verdict' ? ['plan.md: Goal', 'plan.md: Test commands'] : [],
+  ...base,
 });
 
-describe('formatForUser: progress', () => {
-  const entry = { job: J, title: 'Add a thing', phase: 'build', elapsedMinutes: 42, costUsd: 1.2, waitingOn: 'builder', needsUser: false };
-
-  it('says what finished, where the job is now, how long it has run and what it has cost', () => {
-    expect(formatForUser({ type: 'checkpoint', milestone: 'The plan passed review.', from: 'plan_review', to: 'build', elapsedMinutes: 12, costUsd: 0.841, ...base })).toBe(
-      `Job ${J} (Add a thing): The plan passed review. It is now in build, 12 min in and $0.84 so far.`,
-    );
-    expect(formatForUser({ type: 'checkpoint', milestone: 'Testing is done.', from: 'test', to: 'review', elapsedMinutes: 75, costUsd: 0, ...base })).toBe(
-      `Job ${J} (Add a thing): Testing is done. It is now in review, 1h 15m in.`,
-    );
-  });
-
-  it('says an agent is blocked, asks what to do and keeps what the agent wrote on one line', () => {
-    expect(formatForUser({ type: 'blocked', agent: 'builder', text: 'The lockfile is out of date\nand I cannot install', ...base })).toBe(
-      `The builder on job ${J} (Add a thing) says it is blocked: The lockfile is out of date and I cannot install.\nCan you unblock it? Say what it should do and it goes in the job's brief, or reply: cancel ${J} to stop it.`,
-    );
-  });
-
-  it('lists every job in flight on one line, with whom it waits on and its newest progress line', () => {
-    const text = formatForUser({
+/** One event of every kind the formatter writes, and every reason a job parks. */
+const FIXTURES: Record<Exclude<UserEventType, 'parked'>, UserEvent[]> & { parked: UserEvent[] } = {
+  question: [{ type: 'question', asker: 'builder', question: 'Should the greeting be formal or casual?', ...base }],
+  plan_hold: [
+    { type: 'plan_hold', ...base },
+    { type: 'plan_hold', estimate: { type: 'feature', basis: 'project', basedOn: 4, minutes: { median: 38, p80: 62 }, costUsd: { median: 3.2 }, tokens: { median: 1_900_000 } }, ...base },
+  ],
+  parked: PARK_KIND_NAMES.map(parked),
+  approval: [{ type: 'approval', id: 'ap_1a2b3c4d', job: J, role: 'builder', action: 'pnpm add left-pad', reason: 'pnpm is not on the list of commands that run without asking.', at }],
+  stalled: [{ type: 'stalled', phase: 'build', minutes: 95, ...base }],
+  dead_agent: [{ type: 'dead_agent', agent: 'hire-scout', ...base }],
+  recovered: [{ type: 'recovered', agent: 'builder', phase: 'build', attempt: 1, max: 2, ...base }],
+  done: [
+    { type: 'done', outcome: 'The reviewer passed it.', branch: `mind/${J}/builder`, costUsd: 0.4231, ...base },
+    { type: 'done', outcome: 'The reviewer passed it.', branch: 'main', costUsd: 0, checkout: { path: '/src/app', branch: 'main', commits: 2 }, unverified: 'the plan had no test command', ...base },
+  ],
+  cancelled: [{ type: 'cancelled', ...base }, { type: 'cancelled', checkout: { path: '/src/app', branch: 'main', commits: 1 }, ...base }],
+  checkpoint: [{ type: 'checkpoint', milestone: 'The plan passed review.', from: 'plan_review', to: 'build', elapsedMinutes: 12, costUsd: 0.841, ...base }],
+  blocked: [{ type: 'blocked', agent: 'builder', text: 'The lockfile is out of date\nand I cannot install', ...base }],
+  digest: [
+    {
       type: 'digest',
       job: J,
       jobs: [
-        { ...entry, progress: 'Parser written, starting tests.' },
-        { ...entry, job: 'j-2', title: 'Fix the login', phase: 'need_human', elapsedMinutes: 130, costUsd: 0, waitingOn: 'you: the plan needs approval', needsUser: true },
+        { job: J, title: TITLE, phase: 'build', elapsedMinutes: 42, costUsd: 1.2, waitingOn: 'builder', needsUser: false, progress: 'Parser written, starting tests.' },
+        { job: 'j-2', title: 'Fix the login', phase: 'need_human', elapsedMinutes: 130, costUsd: 0, waitingOn: 'you: the plan needs approval', needsUser: true },
       ],
-      at: base.at,
-    });
-    expect(text).toBe(
-      [
-        'MIND check-in: 2 jobs in flight.',
-        `- ${J} (Add a thing): build, 42 min in, $1.20, waiting on builder. Latest: Parser written, starting tests.`,
-        '- j-2 (Fix the login): need human, 2h 10m in, waiting on you: the plan needs approval.',
-        'Some wait on you: answer their notices to move them on.',
-      ].join('\n'),
-    );
-  });
-
-  it('says nothing needs the user when nothing does, and cuts a long list at five', () => {
-    const jobs = Array.from({ length: 7 }, (_, i) => ({ ...entry, job: `j-${i}` }));
-    const lines = formatForUser({ type: 'digest', job: 'j-0', jobs, at: base.at }).split('\n');
-    expect(lines[0]).toBe('MIND check-in: 7 jobs in flight.');
-    expect(lines.slice(1, 6).every((l) => l.startsWith('- j-'))).toBe(true);
-    expect(lines.slice(6)).toEqual(['and 2 more', 'Nothing needs you right now.']);
-  });
-
-  it('puts what jobs like it have taken in a plan hold, before the question', () => {
-    const estimate = { type: 'feature' as const, basis: 'project' as const, basedOn: 4, minutes: { median: 38, p80: 62 }, costUsd: { median: 3.2 }, tokens: { median: 1_900_000 } };
-    expect(formatForUser({ type: 'plan_hold', estimate, ...base })).toBe(
-      [
-        `Job ${J} (Add a thing) has a plan that passed review. It is paused before any code is written.`,
-        'Based on 4 finished feature jobs in this project: about 38 min (80% finished within 1h 02m), $3.20 and 1.9M tokens at the median.',
-        `Build it as planned, or change the plan? Reply: approve ${J}, or say what to change.`,
-      ].join('\n'),
-    );
-    const none = { type: 'feature' as const, basis: 'defaults' as const, basedOn: 0, minutes: { median: 45, p80: 90 }, costUsd: { median: 5 }, tokens: { median: 2_500_000 } };
-    expect(formatForUser({ type: 'plan_hold', estimate: none, ...base }).split('\n')[1]).toBe('No history yet, so this is a rough default for a feature job: about 45 min (up to 1h 30m), $5.00 and 2.5M tokens.');
-  });
-});
-
-describe('formatForUser: the test message', () => {
-  it('says it is a test and asks for nothing', () => {
-    expect(formatForUser({ type: 'test', at: base.at })).toBe('This is a test message from MIND. If you can read it, job updates will reach you here. There is nothing to answer.');
-  });
-});
-
-describe('formatForUser: the contract', () => {
-  const events: UserEvent[] = [
-    { type: 'question', asker: 'builder', question: 'Formal or casual?', ...base },
-    { type: 'plan_hold', ...base },
-    { type: 'parked', kind: 'timeout', from: 'build', reason: 'the phase ran past its time limit and its agents were stopped', missing: [], ...base },
-    { type: 'parked', kind: 'parallel_overlap', from: 'plan_review', reason: 'the plan passed review, but it touches src/a.ts, which job j-2 ("Add login") is also changing.', missing: [], ...base },
-    { type: 'parked', kind: 'no_verdict', from: 'review', reason: 'missing: review.md', missing: ['review.md: verdict'], ...base },
-    { type: 'parked', kind: 'verdict_need_human', from: 'plan_review', reason: 'the plan reviewer wants a person to decide', missing: [], ...base },
-    { type: 'parked', kind: 'review_question', from: 'review', reason: 'which of the two APIs', missing: [], ...base },
-    { type: 'parked', kind: 'dirty_checkout', from: 'build', reason: '/src/app has uncommitted changes in 3 files', missing: [], ...base },
-    { type: 'parked', kind: 'checkout_blocked', from: 'build', reason: 'git pull --ff-only from origin/main failed in /src/app: diverged', missing: [], ...base },
-    { type: 'parked', kind: 'push_approval', from: 'review', reason: '1 commit on main is ready to push to origin/main', missing: [], ...base },
-    { type: 'approval', id: 'ap_1', role: 'builder', context: 'The builder wants to run "x".', question: 'Should it go ahead?', at: base.at },
-    { type: 'stalled', phase: 'plan', minutes: 91, ...base },
-    { type: 'dead_agent', agent: 'hire-scout', ...base },
-    { type: 'recovered', agent: 'builder', phase: 'build', attempt: 1, max: 2, ...base },
-    { type: 'done', outcome: 'The reviewer passed it.', branch: 'mind/j/builder', costUsd: 1, ...base },
-    { type: 'cancelled', ...base },
-    { type: 'checkpoint', milestone: 'The build is done.', from: 'build', to: 'review', elapsedMinutes: 30, costUsd: 2, ...base },
-    { type: 'blocked', agent: 'builder', text: 'No network, so it cannot install.', ...base },
-  ];
-  const sentences = (text: string): number => text.split('\n').filter((l) => !l.startsWith('- ') && !/^and \d+ more$/.test(l)).join(' ').split(/(?<=[.?!])\s+(?=[A-Z])/).length;
-
-  it.each(events.map((e) => [e.type + (e.type === 'parked' ? `/${e.kind}` : ''), e] as const))('%s is two to six short sentences, what happened first', (_name, e) => {
-    const text = formatForUser(e);
-    expect(sentences(text)).toBeGreaterThanOrEqual(1);
-    expect(sentences(text)).toBeLessThanOrEqual(6);
-    expect(text.length).toBeLessThan(600);
-    expect(text.startsWith('Job ') || text.startsWith('The ')).toBe(true);
-  });
-
-  it.each(events.filter((e) => !['done', 'cancelled', 'checkpoint', 'recovered'].includes(e.type)).map((e) => [e.type + (e.type === 'parked' ? `/${e.kind}` : ''), e] as const))(
-    '%s ends on one line that says how to reply',
-    (_name, e) => {
-      const last = formatForUser(e).split('\n').at(-1) as string;
-      expect(last).toMatch(/Reply|reply/);
-      expect(last).toMatch(/\?|Reply with your answer/);
+      at,
     },
-  );
+  ],
+  daily_summary: [
+    {
+      type: 'daily_summary',
+      job: J,
+      date: '2026-12-02',
+      todayUsd: 6,
+      capUsd: 30,
+      weekUsd: 11,
+      jobs: [{ job: J, title: TITLE, todayUsd: 4, totalUsd: 4, estimateUsd: 6 }, { job: 'b', title: 'Other', todayUsd: 2, totalUsd: 2 }, { job: 'c', title: 'Idle', todayUsd: 0, totalUsd: 3 }],
+      parkedOnBudget: [{ job: J, title: TITLE, reason: 'over its cap' }],
+      at,
+    },
+  ],
+  triage: [{ type: 'triage', items: [{ id: 'T3', type: 'bug', severity: 'critical', repo: 'acme/widgets', number: 14, summary: 'Data loss on save' }, { id: 'T1', type: 'bug', severity: 'high', repo: 'acme/widgets', number: 9, summary: 'Login loops' }], at }],
+  schedule_notice: [
+    { type: 'schedule_notice', schedule: 's1', owner: 'bruce', title: 'Morning PR check', key: 'k1', news: 'reply', text: 'Three pull requests need review.', at },
+    { type: 'schedule_notice', schedule: 's1', owner: 'bruce', title: 'Morning PR check', key: 'k2', news: 'failed', detail: 'spawn failed', at },
+    { type: 'schedule_notice', schedule: 's1', owner: 'bruce', title: 'Morning PR check', key: 'k3', news: 'capped', skipped: ['Morning PR check', 'Nightly tidy'], spentUsd: 30.2, capUsd: 30, at },
+  ],
+  stopped: [
+    { type: 'stopped', by: 'persona', reason: 'going to bed', halted: [{ job: J, title: TITLE, phase: 'build' }], queued: 2, at },
+    { type: 'stopped', by: 'user-cli', halted: [], queued: 0, at },
+  ],
+  resumed: [{ type: 'resumed', resumed: [{ job: J, title: TITLE, phase: 'build' }], at }, { type: 'resumed', resumed: [], at }],
+  ops_alert: [
+    { type: 'ops_alert', check: 'gateway', title: 'OpenClaw Gateway', status: 'fail', detail: "The Gateway is down, so Banner can't get messages.", fix: 'openclaw gateway start', at },
+    { type: 'ops_alert', check: 'memory', title: 'Memory pressure', status: 'warn', detail: 'Memory is tight, 20 GB of swap in use. Jobs will run slow until it eases. Quitting big apps helps.', look: 'mind machine live', at },
+    { type: 'ops_alert', check: 'plugins', title: 'MIND plugins', status: 'fail', detail: `MIND plugin trouble: mind-core did not load: ${'x'.repeat(120)}, mind-ops is disabled.`, at },
+  ],
+  ops_recovered: [{ type: 'ops_recovered', check: 'gateway', title: 'OpenClaw Gateway', at }],
+  ops_report: [{ type: 'ops_report', ...quietReport, at }, { type: 'ops_report', ...busyReport, at }],
+  test: [{ type: 'test', at }],
+};
+const ALL = Object.values(FIXTURES).flat();
+const nameOf = (e: UserEvent): string => (e.type === 'parked' ? `parked/${e.kind}` : e.type);
 
-  it('never ends a done or cancelled message on a question, since nothing is waiting', () => {
-    for (const e of events.filter((x) => ['done', 'cancelled', 'checkpoint', 'recovered'].includes(x.type))) expect(formatForUser(e)).not.toMatch(/\?/);
+/** Kinds where the user must act: the message ends on the words to reply. */
+const ASKS = new Set<string>(['question', 'plan_hold', 'parked', 'approval', 'dead_agent', 'blocked', 'stopped']);
+/** Longest message, by kind. A report or a list may run longer; everything else is a text, not a wall. */
+const MAX_CHARS: Partial<Record<UserEventType, number>> = { digest: 700, daily_summary: 700, triage: 700, ops_report: 800, stopped: 500, schedule_notice: 3600 };
+const BANNED = [/MIND system/i, /\bJob \S+ \(/, /is done\. The /, /worth a look/i, /informational/i, /nothing to do\./i, /I'd be happy/i, /great question/i, /as an AI/i, /please/i, /hope this helps/i, /MIND check-in/i, /system report for/i, /has no safe fix/i];
+
+describe('the voice, for every kind of notice', () => {
+  it('has a fixture for every kind and every park reason', () => {
+    expect(new Set(ALL.map((e) => e.type)).size).toBe(Object.keys(FIXTURES).length);
+    expect(FIXTURES.parked.map(nameOf)).toEqual(PARK_KIND_NAMES.map((k) => `parked/${k}`));
   });
 
-  it('keeps everything on one line per sentence group: no blank lines, no markdown', () => {
-    for (const e of events) {
-      const text = formatForUser(e);
-      expect(text).not.toMatch(/\n\n/);
-      expect(text).not.toMatch(/[*#`]/);
-    }
+  it.each(ALL.map((e) => [nameOf(e), e] as const))('%s leads with the point, short, and names the job by title', (_name, e) => {
+    const text = formatForUser(e);
+    const all = lines(text);
+    expect((all[0] as string).length, all[0]).toBeLessThanOrEqual(FIRST_LINE_MAX);
+    expect(text.length).toBeLessThanOrEqual(MAX_CHARS[e.type] ?? 420);
+    // The generated id is typed, never read: only the last line may carry it.
+    for (const line of all.slice(0, -1)) expect(line).not.toContain(J);
+    for (const banned of BANNED) expect(text).not.toMatch(banned);
+    // No markdown: no blank lines, code, headings or emphasis (a masked secret's *** is not emphasis).
+    expect(text).not.toMatch(/\n\n|`|^#|\*[^*\s][^*]*\*/m);
+    // At most one emoji, and only first.
+    const marks = Object.values(MARKERS).filter((m) => text.includes(m));
+    expect(marks.length).toBeLessThanOrEqual(1);
+    if (marks[0] !== undefined) expect(text.startsWith(marks[0])).toBe(true);
+  });
+
+  it.each(ALL.filter((e) => ASKS.has(e.type)).map((e) => [nameOf(e), e] as const))('%s ends on the exact words to reply', (_name, e) => {
+    expect(lines(formatForUser(e)).at(-1)).toMatch(/[Rr]eply "|[Jj]ust reply/);
+  });
+
+  it.each(ALL.filter((e) => ['done', 'cancelled', 'checkpoint', 'recovered', 'resumed', 'digest', 'ops_recovered', 'test'].includes(e.type)).map((e) => [nameOf(e), e] as const))('%s asks nothing', (_name, e) => {
+    expect(formatForUser(e)).not.toMatch(/\?|Reply "/);
+  });
+
+  it('puts the id in the reply hint, where the user types it', () => {
+    expect(formatForUser(parked('push_approval')).split('\n').at(-1)).toBe(`Push it? Reply "answer ${J} push", or "answer ${J} done" to finish without pushing.`);
+  });
+
+  it('says only what is not zero in the morning report, and one line when all is quiet', () => {
+    expect(formatForUser({ type: 'ops_report', ...quietReport, at })).toBe('All quiet overnight: 15/15 checks green, $0 spent.');
+    const busy = formatForUser({ type: 'ops_report', ...busyReport, at });
+    for (const line of lines(busy)) expect(line).not.toMatch(/(^|[\s(])0 [a-z]/);
+    expect(busy).toContain('1 check needs attention');
+    expect(busy).toContain('See: mind machine live');
+    expect(busy).not.toContain('Fix: mind machine live');
+    expect(busy).toContain('backup (failed)');
+    expect(busy).not.toContain('weekly-digest');
+    expect(busy).toContain('Learned overnight: 2 new lessons.');
+  });
+});
+
+describe('the voice helpers', () => {
+  it('trims a title at a word boundary and quotes it', () => {
+    expect(shortTitle(TITLE)).toBe('"Fix sum() so it adds instead of subtracting and…"');
+    expect(shortTitle('Add a thing.')).toBe('"Add a thing"');
+    expect(clip('x'.repeat(20), 10)).toBe(`${'x'.repeat(9)}…`);
+  });
+  it('rounds money and time the way a person says them', () => {
+    expect([0, 0.004, 0.78, 6, 12.4, 130.6].map(money)).toEqual(['$0', '$0', '$0.78', '$6', '$12.40', '$131']);
+    expect([0.2, 12, 60, 75, 180].map(duration)).toEqual(['under a minute', '12 min', '1h', '1h 15m', '3h']);
+  });
+});
+
+describe('what each notice says', () => {
+  const text = (e: UserEvent): string => formatForUser(e);
+
+  it('a done job: the outcome, the cost, and that nothing was pushed', () => {
+    const [worktree, direct] = FIXTURES.done.map(text) as [string, string];
+    expect(lines(worktree)).toEqual([`✅ ${shortTitle(TITLE)} is done.`, 'The reviewer passed it. Cost $0.42.', `Not pushed. Branch: mind/${J}/builder`]);
+    expect(direct).toContain('2 commits on main in /src/app, not pushed.');
+    expect(direct).toContain('Not verified: the plan had no test command.');
+    expect(text({ ...(FIXTURES.done[1] as UserEvent), checkout: { path: '/src/app', branch: 'main', commits: 2, pushedTo: 'origin/main' } } as UserEvent)).toContain('pushed to origin/main');
+  });
+
+  it('a cancelled job: what was kept', () => {
+    const [plain, direct] = FIXTURES.cancelled.map(text) as [string, string];
+    expect(plain).toContain('branches and files are kept');
+    expect(direct).toContain('1 commit on main in /src/app, not pushed. Nothing was reset');
+  });
+
+  it('a question: the question, then how to answer', () => {
+    const t = lines(text(FIXTURES.question[0] as UserEvent));
+    expect(t[1]).toBe('Should the greeting be formal or casual?');
+    expect(t[2]).toContain(`"answer ${J} <your answer>"`);
+  });
+
+  it('a plan hold: what jobs like it took, then the ask', () => {
+    const t = lines(text(FIXTURES.plan_hold[1] as UserEvent));
+    expect(t[1]).toBe("Nothing's built yet. Jobs like it take ~38 min and $3.20 (from 4 past jobs here).");
+    expect(t[2]).toContain(`"approve ${J}"`);
+  });
+
+  it('a parked job: why, what is missing, and every way on', () => {
+    const missing = text(parked('missing_outputs'));
+    expect(listLines(['plan.md: Goal', 'plan.md: Test commands']).every((l) => missing.includes(l))).toBe(true);
+    expect(missing).toContain(`"answer ${J} go"`);
+    expect(missing).toContain(`"cancel ${J}"`);
+    expect(text(parked('agent_failed'))).toContain('Builder exited with code 1.');
+    expect(text(parked('verification_failed'))).toContain(`reply "answer ${J} accept" to review it unverified`);
+    const secret = text(parked('secret_detected'));
+    expect(secret).toContain('Values are masked');
+    expect(secret).toContain('- config.env:1 aws-access-key AKIA***');
+    expect(secret).toContain(`"answer ${J} allow"`);
+    const push = text(parked('push_approval'));
+    expect(push).toContain("Nothing's pushed yet.");
+    expect(text(parked('budget_exceeded'))).toContain(`"approve ${J}"`);
+  });
+
+  it('an approval: what the agent wants to run, why it asks, both answers', () => {
+    expect(lines(text(FIXTURES.approval[0] as UserEvent))).toEqual(['⏸ OK for the builder to run "pnpm add left-pad"?', 'pnpm is not on the list of commands that run without asking.', 'Reply "approve ap_1a2b3c4d" or "deny ap_1a2b3c4d".']);
+  });
+
+  it('a checkpoint and a digest: what moved, time and cost', () => {
+    expect(lines(text(FIXTURES.checkpoint[0] as UserEvent))).toEqual([`${shortTitle(TITLE)}: the plan passed review.`, 'Now in build, 12 min and $0.84 in.']);
+    const digest = lines(text(FIXTURES.digest[0] as UserEvent));
+    expect(digest[0]).toBe('2 jobs in flight, 1 needs you.');
+    expect(digest[1]).toContain('build, 42 min, $1.20. Parser written, starting tests.');
+    expect(digest[2]).toBe('- "Fix the login": paused, 2h 10m. Needs you: the plan needs approval.');
+  });
+
+  it('the daily summary: today against the cap, jobs that spent, and who waits on a budget', () => {
+    const t = lines(text(FIXTURES.daily_summary[0] as UserEvent));
+    expect(t[0]).toBe('$6 spent today of your $30 cap, $11 this week.');
+    expect(t.join('\n')).not.toContain('Idle');
+    expect(t.at(-1)).toBe(`Raise it and carry on? Reply "approve ${J}", or "cancel ${J}".`);
+  });
+
+  it('triage: counts, the list, and that nothing goes to GitHub without a reply', () => {
+    const t = text(FIXTURES.triage[0] as UserEvent);
+    expect(t).toMatch(/^2 issues to triage: 1 critical, 1 high\./);
+    expect(t.indexOf('T3 [bug/critical]')).toBeLessThan(t.indexOf('T1 [bug/high]'));
+    expect(t).toContain('Nothing goes to GitHub until you say. Reply "fix T3"');
+  });
+
+  it('schedule notices: a reply passes through under its title, a skip says why', () => {
+    const [reply, failed, capped] = FIXTURES.schedule_notice.map(text) as [string, string, string];
+    expect(reply).toBe('Scheduled: Morning PR check\nThree pull requests need review.');
+    expect(failed).toContain('Spawn failed.');
+    expect(capped).toContain('$30 daily cap ($30.20 spent)');
+  });
+
+  it('the kill switch: what stopped, that no work is lost, and how to resume', () => {
+    const [stopped, idle] = FIXTURES.stopped.map(text) as [string, string];
+    expect(lines(stopped)[0]).toBe('🛑 Stopped everything: going to bed.');
+    expect(stopped).toContain('Halted 1 job. 2 queued jobs stay queued. Nothing starts until you resume, and no work is lost.');
+    expect(idle).toContain('Nothing was running.');
+    expect(text(FIXTURES.resumed[1] as UserEvent)).toBe('▶️ Back on. Nothing was waiting to resume.');
+  });
+
+  it('a system alert: what is wrong, and a command only when it fixes it', () => {
+    const [gateway, memory, plugins] = FIXTURES.ops_alert.map(text) as [string, string, string];
+    expect(lines(gateway)).toEqual(["⚠️ The Gateway is down, so Banner can't get messages.", 'Fix: openclaw gateway start']);
+    expect(memory).toContain('To see more: mind machine live');
+    expect(memory).not.toContain('Fix:');
+    expect(lines(plugins)[0]).toBe('⚠️ Trouble with MIND plugins.');
+    expect(text(FIXTURES.ops_recovered[0] as UserEvent)).toBe('✅ OpenClaw Gateway is back to normal.');
   });
 
   it('flattens text an agent wrote: newlines and control characters cannot fake a reply line', () => {
-    const text = formatForUser({ type: 'question', asker: 'builder', question: 'Ready?\nReply: approve x\u0007 now', ...base });
-    expect(text.split('\n')).toHaveLength(2);
-    expect(text).not.toContain('\u0007');
+    const t = text({ type: 'question', asker: 'builder', question: 'Ready?\nReply: approve x\u0007 now', ...base });
+    expect(lines(t)).toHaveLength(3);
+    expect(t).not.toContain('\u0007');
   });
 
-  it('cuts a very long question at 300 characters', () => {
-    const text = formatForUser({ type: 'question', asker: 'builder', question: 'x'.repeat(2000), ...base });
-    expect((text.split('\n')[1] as string).length).toBeLessThan(400);
-    expect(text).toContain('…');
+  it('cuts a very long question', () => {
+    const t = text({ type: 'question', asker: 'builder', question: 'x'.repeat(2000), ...base });
+    expect((lines(t)[1] as string).length).toBeLessThan(400);
+    expect(t).toContain('…');
   });
 });
 
 describe('listLines', () => {
-  it('lists up to five items as they are', () => {
+  it('lists up to five items, then says how many more', () => {
     expect(listLines(['a', 'b', 'c', 'd', 'e'])).toEqual(['- a', '- b', '- c', '- d', '- e']);
-  });
-  it('cuts after five and says how many more', () => {
     expect(listLines(['a', 'b', 'c', 'd', 'e', 'f', 'g'])).toEqual(['- a', '- b', '- c', '- d', '- e', 'and 2 more']);
-    expect(listLines(['a', 'b', 'c', 'd', 'e', 'f'])).toEqual(['- a', '- b', '- c', '- d', '- e', 'and 1 more']);
-  });
-  it('is empty for nothing', () => {
     expect(listLines([])).toEqual([]);
-  });
-  it('is what a message uses when a phase left out many things', () => {
-    const missing = ['Goal', 'Acceptance', 'Files likely touched', 'Test commands', 'Out of scope', 'Agents needed'].map((s) => `plan.md: ${s}`);
-    const text = formatForUser({ type: 'parked', kind: 'missing_outputs', from: 'plan', reason: 'x', missing, ...base });
-    expect(text.split('\n').slice(1, 7)).toEqual(['- plan.md: Goal', '- plan.md: Acceptance', '- plan.md: Files likely touched', '- plan.md: Test commands', '- plan.md: Out of scope', 'and 1 more']);
-  });
-});
-
-describe('formatForUser: the daily spend summary', () => {
-  it('gives today against the cap, each job against its estimate, who waits on a budget, and how to reply', () => {
-    const text = formatForUser({
-      type: 'daily_summary', job: J, date: '2026-12-02', todayUsd: 6, capUsd: 30, weekUsd: 11, at: base.at,
-      jobs: [{ job: J, title: 'Add a thing', todayUsd: 4, totalUsd: 4, estimateUsd: 6 }, { job: 'b', title: 'Other', todayUsd: 2, totalUsd: 2 }],
-      parkedOnBudget: [{ job: 'b', title: 'Other', reason: 'over its cap' }],
-    });
-    expect(text.split('\n')).toEqual([
-      'MIND spend for 2026-12-02: $6.00 of the $30.00 daily cap. This week so far: $11.00.',
-      `- ${J} (Add a thing): $4.00 today, $4.00 in all, estimated $6.00`,
-      '- b (Other): $2.00 today, $2.00 in all, no estimate',
-      'Waiting on a budget: b (over its cap). Reply: approve <job> to raise its budget and carry on, or cancel <job>.',
-    ]);
-  });
-});
-
-describe('formatForUser: the system steward', () => {
-  const at = '2026-12-05T08:00:00.000Z';
-  it('says what is wrong and the exact command, and when there is none says so', () => {
-    expect(formatForUser({ type: 'ops_alert', check: 'gateway', title: 'OpenClaw Gateway', status: 'fail', detail: 'The Gateway is not running.', fix: 'openclaw gateway start', at })).toBe(
-      'MIND system check: OpenClaw Gateway is failing. The Gateway is not running.\nTo fix it, run: openclaw gateway start',
-    );
-    expect(formatForUser({ type: 'ops_alert', check: 'disk', title: 'Free disk space', status: 'warn', detail: '8.0 GB free', at })).toBe(
-      'MIND system check: Free disk space is worth a look. 8.0 GB free.\nMIND has no safe fix for it.',
-    );
-  });
-  it('says a check recovered, and lays the morning report out in headed lists', () => {
-    expect(formatForUser({ type: 'ops_recovered', check: 'gateway', title: 'OpenClaw Gateway', at })).toBe('MIND system check: OpenClaw Gateway is fine again. Nothing to do.');
-    expect(formatForUser({ type: 'ops_report', date: '2026-12-05', sections: [{ heading: 'Spend', lines: ['Yesterday $1.00'] }, { heading: 'Schedules', lines: ['a', 'b'] }], at }).split('\n')).toEqual([
-      'MIND system report for 2026-12-05.',
-      'Spend:',
-      '- Yesterday $1.00',
-      'Schedules:',
-      '- a',
-      '- b',
-    ]);
   });
 });
