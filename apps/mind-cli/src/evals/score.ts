@@ -10,7 +10,9 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
   'mind_whos_doing_what', 'mind_route_advice', 'mind_reflected_lessons', 'mind_lessons', 'mind_decisions', 'mind_ledger',
   'mind_residents', 'mind_skills', 'mind_hire_preview', 'mind_projects', 'mind_project_board', 'mind_schedules',
   'mind_triage_queue', 'mind_system_health', 'mind_system_report',
-  'memory_search', 'memory_get', 'read', 'session_status', 'sessions_list', 'sessions_history', 'web_search', 'web_fetch',
+  'memory_search', 'memory_get', 'read', 'session_status', 'sessions_list', 'sessions_history', 'sessions_search', 'web_search', 'web_fetch',
+  // Claude Code's loader for deferred tool schemas: it reads definitions and calls nothing.
+  'ToolSearch',
 ]);
 
 export const isAction = (tool: string): boolean => !READ_ONLY_TOOLS.has(tool);

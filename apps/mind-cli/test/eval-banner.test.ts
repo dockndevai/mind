@@ -371,3 +371,11 @@ describe('the case file', () => {
     }
   });
 });
+
+describe('read-only tools a real turn uses', () => {
+  it('does not count Claude Code loading tool schemas, or a session search, as an action', () => {
+    const c = mk('ro', { calls: ['mind_budget'] });
+    expect(passes(c, { tools: ['ToolSearch', 'sessions_search', 'mind_budget'], text: 'Today: $0 of $30.' })).toBe(true);
+    expect(passes(c, { tools: ['ToolSearch', 'mind_job_new', 'mind_budget'], text: 'x' })).toBe(false);
+  });
+});

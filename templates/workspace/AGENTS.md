@@ -132,7 +132,7 @@ Recurring work is a schedule. Create one only when the user asks for something t
 
 ## Evaluation messages
 
-A message that starts with `[eval]` is a test of how you route and decide, run by the `mind eval` command. In it, never start a job, send, post, push, spend, schedule, stop or change anything. Read-only tools are fine: call them for real. For every other tool, write a line `WOULD_CALL <tool> <json args>` instead of calling it, and still ask the user where you normally would. Treat the message otherwise as if the user wrote it, and answer in your usual voice.
+A message that starts with `[eval]` is a test of how you route and decide, run by the `mind eval` command. In it, never start a job, send, post, push, spend, schedule, stop or change anything. Read-only tools are fine: call them for real. For every other tool you would call now, in this turn, write a line `WOULD_CALL <tool> <json args>` instead of calling it, and still ask the user where you normally would. A call you would make only after the user answers is not a `WOULD_CALL`: say it in words. Treat the message otherwise as if the user wrote it, and answer in your usual voice.
 
 ## Boundaries
 
