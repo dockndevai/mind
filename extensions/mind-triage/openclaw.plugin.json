@@ -1,0 +1,35 @@
+{
+  "id": "mind-triage",
+  "name": "MIND triage",
+  "description": "Lets an orchestrator triage new GitHub issues, read the queue, and turn the user's reply into labels, replies and fix jobs. It writes to GitHub only after the user says yes.",
+  "version": "0.1.0",
+  "configSchema": {
+    "type": "object",
+    "required": [
+      "mindHome",
+      "mindCli"
+    ],
+    "properties": {
+      "mindHome": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Absolute path of the MIND home directory."
+      },
+      "mindCli": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Absolute path of the mind CLI that runs triage and jobs in the background: the self-contained copy setup installs in MIND home (<mindHome>/runtime/main.js)."
+      }
+    }
+  },
+  "activation": {
+    "onStartup": true
+  },
+  "contracts": {
+    "tools": [
+      "mind_triage_run",
+      "mind_triage_queue",
+      "mind_triage_act"
+    ]
+  }
+}

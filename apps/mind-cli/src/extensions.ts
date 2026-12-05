@@ -27,6 +27,8 @@ export const MIND_EXTENSIONS: readonly MindExtension[] = [
   { name: 'mind-execution', path: join(extensionsDir, 'mind-execution'), configFor: (answers) => ({ mindHome: answers.mindHome, mindCli: runtimeCliFile(answers.mindHome) }) },
   // Reflections run in a detached `mind reflect`, so this one also needs the CLI.
   { name: 'mind-learning', path: join(extensionsDir, 'mind-learning'), configFor: (answers) => ({ mindHome: answers.mindHome, mindCli: runtimeCliFile(answers.mindHome) }) },
+  // Triage reads GitHub through gh and starts fix jobs, so this one also needs the CLI that runs them and a triage run.
+  { name: 'mind-triage', path: join(extensionsDir, 'mind-triage'), configFor: (answers) => ({ mindHome: answers.mindHome, mindCli: runtimeCliFile(answers.mindHome) }) },
 ];
 
 const packageSchema = z.object({ version: z.string() });

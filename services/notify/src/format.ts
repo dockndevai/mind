@@ -122,6 +122,17 @@ export function formatForUser(event: UserEvent): string {
         ...(event.parkedOnBudget.length === 0 ? [] : [`Waiting on a budget: ${event.parkedOnBudget.map((p) => `${p.job} (${oneLine(p.reason, 100)})`).join('; ')}. Reply: approve <job> to raise its budget and carry on, or cancel <job>.`]),
       ].join('\n');
     }
+    case 'triage': {
+      const order = ['critical', 'high', 'medium', 'low'] as const;
+      const ranked = [...event.items].sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity) || a.number - b.number);
+      const counts = order.flatMap((s) => (ranked.some((i) => i.severity === s) ? [`${ranked.filter((i) => i.severity === s).length} ${s}`] : []));
+      const first = ranked[0];
+      return [
+        `Issue triage: ${ranked.length} new or updated issue${ranked.length === 1 ? '' : 's'} (${counts.join(', ')}).`,
+        ...listLines(ranked.map((i) => `${i.id} [${i.type}/${i.severity}] ${oneLine(i.repo.split('/').pop() ?? i.repo, 40)}#${i.number} ${oneLine(i.summary, 90)}`), 160),
+        `Nothing is written to GitHub until you say so. Reply: label ${first?.id ?? 'T1'}, fix ${first?.id ?? 'T1'}, reply ${first?.id ?? 'T1'}, or dismiss ${first?.id ?? 'T1'}.`,
+      ].join('\n');
+    }
     case 'done': {
       const where = event.checkout === undefined ? `The work is on branch ${event.branch}, which is not pushed.` : kept(event.checkout);
       return `${about(event)} is done. ${sentence(event.outcome)} ${where}${event.costUsd > 0 ? ` It cost ${dollars(event.costUsd)}.` : ''}`;

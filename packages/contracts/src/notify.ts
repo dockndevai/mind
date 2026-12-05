@@ -60,6 +60,17 @@ export interface DailySummaryJob {
   estimateUsd?: number;
 }
 
+/** One new issue in a triage notice. */
+export interface TriageNoticeItem {
+  id: string;
+  type: string;
+  severity: 'critical' | 'high' | 'medium' | 'low';
+  /** `owner/name`. */
+  repo: string;
+  number: number;
+  summary: string;
+}
+
 /**
  * Everything the user is told about: when they are needed, when something is wrong, when a job ends, and, unless
  * `notify.progress` is `quiet`, the milestones in between (`checkpoint`) and a periodic `digest`.
@@ -89,6 +100,8 @@ export type UserEvent =
   | ({ type: 'digest'; job: string; jobs: DigestEntry[] } & About)
   /** Once a local day: what MIND spent, job by job, which jobs wait on a budget, and the week so far. `job` routes it to an orchestrator. Informational. */
   | ({ type: 'daily_summary'; job: string; date: string; todayUsd: number; capUsd: number; weekUsd: number; jobs: DailySummaryJob[]; parkedOnBudget: { job: string; title: string; reason: string }[] } & About)
+  /** Issue triage found new or updated issues. Nothing is written to GitHub until the user answers. */
+  | ({ type: 'triage'; items: TriageNoticeItem[] } & About)
   /** `mind notify test`: proves a message reaches the user. Nothing is waiting on it. */
   | ({ type: 'test' } & About);
 
@@ -108,6 +121,8 @@ export function eventKey(e: UserEvent): string {
       return `dead_agent:${e.job}:${e.agent}:${e.at}`;
     case 'daily_summary':
       return `daily_summary:${e.date}`;
+    case 'triage':
+      return `triage:${e.at}`;
     case 'done':
     case 'cancelled':
       return `${e.type}:${e.job}`;
