@@ -34,6 +34,18 @@ export const notifyConfigSchema = z.object({
 export type NotifyConfig = z.infer<typeof notifyConfigSchema>;
 
 /**
+ * What happens when the Mac sleeps or restarts mid-job (ARCHITECTURE: Recovery). `autoResume`: the watcher resumes a job
+ * whose agent died, from its checkpoint, in the same Claude session. `maxAutoResumes` is the most it does for one job
+ * before it parks the job for the user. `keepAwake`: on macOS, `mind job run` holds `caffeinate -i` while it runs.
+ */
+export const recoveryConfigSchema = z.object({
+  autoResume: z.boolean().default(true),
+  maxAutoResumes: z.number().int().nonnegative().default(2),
+  keepAwake: z.boolean().default(true),
+});
+export type RecoveryConfig = z.infer<typeof recoveryConfigSchema>;
+
+/**
  * What a job may spend before it parks for the user. Each is a ceiling for the whole job, not a single run. A user who
  * approves a parked job raises every ceiling by one more multiple, so the next stop comes later.
  */
@@ -98,6 +110,7 @@ export const harnessConfigSchema = z.object({
   sandbox: sandboxConfigSchema.default(sandboxConfigSchema.parse({})),
   notify: notifyConfigSchema.default(notifyConfigSchema.parse({})),
   learning: learningConfigSchema.default(learningConfigSchema.parse({})),
+  recovery: recoveryConfigSchema.default(recoveryConfigSchema.parse({})),
 });
 export type HarnessConfig = z.infer<typeof harnessConfigSchema>;
 

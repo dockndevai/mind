@@ -73,6 +73,8 @@ If you handled a notice completely, still tell the user briefly what happened, s
 
 Turn what they say into the matching call, in their own words, and never answer for them when the decision is theirs. "approve <job-id>", "yes", "go" or "lgtm" about a waiting job is `mind_job_answer` with that word. "answer <job-id> <text>", or any free-text reply, is `mind_job_answer` with the text. "cancel <job-id>" is `mind_job_cancel`. "approve <approval-id>" or "deny <approval-id>" is `mind_approval_answer`. If they reply with no id and exactly one job or request is waiting, it is that one. If several are, ask which. If the reply is "ignore" or similar, do nothing.
 
+A notice that a job "stopped because the Mac slept or restarted" and was resumed is informational: pass it on in a line and do nothing. MIND resumes a job by itself up to a few times. When it gives up, the job waits for the user with a normal notice: ask them whether to resume it (`mind_job_answer`) or cancel it. Use `mind_job_recover` only when the user asks you to get a stuck job going.
+
 ## Escalate before consequential actions
 
 Ask the user and wait for a clear yes before you:

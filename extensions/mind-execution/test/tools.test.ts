@@ -9,7 +9,7 @@ import { buildManifest, openBus } from '@openclaw-mind/agents';
 import { describe, expect, it } from 'vitest';
 import type { JobRunner } from '../src/runner.js';
 import { openPolicy } from '@openclaw-mind/policy';
-import { approvalAnswer, jobAnswer, jobBrief, jobCancel, jobEstimate, jobNew, jobStatus, type Execution } from '../src/tools.js';
+import { approvalAnswer, jobAnswer, jobBrief, jobCancel, jobEstimate, jobNew, jobRecover, jobStatus, type Execution } from '../src/tools.js';
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf8' }).trim();
@@ -178,6 +178,39 @@ describe('mind_job_cancel', () => {
     expect(r).toMatchObject({ phase: 'cancelled', message: `Job ${a.id} is cancelled.` });
     expect(started).toEqual([]);
     await expect(jobCancel(ex, { id: a.id })).rejects.toThrow();
+  });
+});
+
+describe('mind_job_recover', () => {
+  const planner = (over = {}) => ({ id: 'planner', role: 'planner', kind: 'phase' as const, phase: 'plan' as const, tier: 'high' as const, model: 'm', scope: 'phase' as const, skills: [], skillsUsed: [], resident: false, status: 'running' as const, attempts: 1, branch: 'b', worktree: '/w', pid: 4242, startedAt: new Date().toISOString(), sessionId: 'sess-1', ...over });
+
+  it('resumes a job whose agent died, in its session, and starts the runner once', async () => {
+    const { ex, repo, started, harness } = await fixture();
+    const a = await jobNew(ex, { repo, title: 'Interrupted' });
+    await harness.commit(a.id, { type: 'agent_started', agent: planner() });
+    started.length = 0;
+    const dead = openHarness({ home: ex.home, runners: { stub: createStubRunner(), claude: createStubRunner() }, isAlive: () => false });
+    const r = await jobRecover({ ...ex, harness: dead }, { id: a.id });
+    expect(r).toMatchObject({ recovered: true, phase: 'plan' });
+    expect(r.message).toContain('resumed from the plan phase');
+    expect(started.map((s) => s.id)).toEqual([a.id]);
+    expect(await harness.jobs.read(a.id)).toMatchObject({ recoveries: [{ agentId: 'planner' }], agents: [{ status: 'lost' }] });
+  });
+
+  it('starts a runner for a working job nobody runs, and leaves a running, parked or cancelled job alone', async () => {
+    const { ex, repo, started, harness } = await fixture();
+    const a = await jobNew(ex, { repo, title: 'Orphaned' });
+    started.length = 0;
+    expect(await jobRecover(ex, { id: a.id })).toMatchObject({ recovered: true });
+    expect(started.map((s) => s.id)).toEqual([a.id]);
+
+    await harness.commit(a.id, { type: 'agent_started', agent: planner({ pid: process.pid }) });
+    started.length = 0;
+    expect(await jobRecover(ex, { id: a.id })).toMatchObject({ recovered: false });
+    await jobCancel(ex, { id: a.id });
+    expect(await jobRecover(ex, { id: a.id })).toMatchObject({ recovered: false, phase: 'cancelled' });
+    expect(started).toEqual([]);
+    await expect(jobRecover(ex, { id: '' })).rejects.toThrow();
   });
 });
 

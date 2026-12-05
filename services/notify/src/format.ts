@@ -102,6 +102,8 @@ export function formatForUser(event: UserEvent): string {
       return [`${about(event)} has been in ${phaseName(event.phase)} for ${event.minutes} minutes without finishing the phase.`, `Keep waiting, or stop it? Reply: cancel ${event.job} to stop it, or ignore this to keep waiting.`].join('\n');
     case 'dead_agent':
       return [`The ${words(event.agent)} on ${about(event).replace(/^Job/, 'job')} stopped running: its process is gone.`, 'The job is paused.', `Retry it? Reply: answer ${event.job} go, or cancel ${event.job}.`].join('\n');
+    case 'recovered':
+      return `${about(event)} stopped because the Mac slept or restarted. MIND resumed it from the ${phaseName(event.phase)} phase (${event.attempt <= event.max ? `attempt ${event.attempt} of ${event.max}` : `attempt ${event.attempt}`}). Nothing to do.`;
     case 'checkpoint':
       return `${about(event)}: ${event.milestone} It is now in ${phaseName(event.to)}, ${duration(event.elapsedMinutes)} in${event.costUsd > 0 ? ` and ${dollars(event.costUsd)} so far` : ''}.`;
     case 'blocked':

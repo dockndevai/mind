@@ -1,6 +1,6 @@
 {
   "name": "@openclaw-mind/mind-execution",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "MIND execution extension for OpenClaw: estimate, start, follow, brief, answer and cancel jobs, and answer approval requests, as agent tools",
   "type": "module",
   "license": "Apache-2.0",

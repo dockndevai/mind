@@ -19,10 +19,11 @@ import {
   type WorkMode,
 } from '@openclaw-mind/contracts';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { appendFile, mkdir, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 import { helperSpec, helperSpecFromRecord, phaseSpec, type AgentSpec } from './agent-specs.js';
 import { openAlerts } from './alerts.js';
+import { bootedAt } from './awake.js';
 import { budgetScale, jobBreach } from './budgets.js';
 import { localDayStart, spendSince } from './spend.js';
 import { check } from './checks.js';
@@ -36,6 +37,7 @@ import { ledgerEntries } from './ledger.js';
 import { answerWord, lastPhaseFinish, phasesOf } from './machine.js';
 import { neighbours, planOverlap, renderOtherWork } from './parallel.js';
 import { openProjects } from './projects.js';
+import { readInitModel } from './runners/claude.js';
 import type { AgentRun, Denial, RunHandle, RunnerRegistry, SandboxPlan } from './runner.js';
 import { openJobs, TransitionError, type NewEvent } from './store.js';
 import { ensureWorktree, removeWorktree, repoRoot, resolveCommit } from './worktrees.js';
@@ -54,7 +56,23 @@ export interface HarnessDeps {
    * the failure goes in the job's notes, and the watcher's sweep announces the event again.
    */
   onEvent?: EventSink;
+  /** Whether a process exists. Defaults to asking the system. */
+  isAlive?: (pid: number) => boolean;
+  /** Seconds the machine has been up. Defaults to the system's. A pid written before the boot is not alive, whatever process holds the number now. */
+  uptimeSeconds?: () => number;
+  /** Called with the pid of a process that runs a job, while `recovery.keepAwake` is on, so a caller can hold the Mac awake for it. */
+  keepAwake?: (pid: number) => void;
 }
+
+/** What `recover` did. `idle`: nobody runs the job, and no agent died: starting a runner is all it needs. */
+export type RecoverResult =
+  | { outcome: 'resumed'; agentId: string; phase: AgentPhase; attempt: number; max: number; resumable: boolean }
+  /** The job is out of automatic resumes. `note` is the reason to park it with. */
+  | { outcome: 'exhausted'; attempts: number; max: number; note: string }
+  | { outcome: 'idle' }
+  | { outcome: 'declined'; why: string };
+
+const RECOVERY_REASON = 'the Mac slept or restarted';
 
 export interface NewJob {
   repo: string;
@@ -682,26 +700,31 @@ export function openHarness(deps: HarnessDeps) {
   }
 
   const leaseFile = (id: string): string => join(p.jobDir(id), 'run.lock');
-  const alive = (pid: number): boolean => {
+  const alive = deps.isAlive ?? ((pid: number): boolean => {
     try {
       process.kill(pid, 0);
       return true;
     } catch (e) {
       return (e as NodeJS.ErrnoException).code === 'EPERM';
     }
-  };
+  });
 
   /** The process running this job, when there is one: the one that holds its lease and is still alive. */
   async function runnerOf(id: string): Promise<number | undefined> {
     const pid = Number((await readText(leaseFile(id)))?.trim());
-    return Number.isInteger(pid) && pid > 0 && alive(pid) ? pid : undefined;
+    if (!Number.isInteger(pid) || pid <= 0 || !alive(pid)) return undefined;
+    const written = await stat(leaseFile(id)).then((s) => s.mtimeMs, () => 0);
+    return written >= bootedAt(now().getTime(), deps.uptimeSeconds?.()) ? pid : undefined;
   }
 
   /** One process runs a job at a time. A lease left by a process that died is taken over. */
   async function lease(id: string): Promise<() => Promise<void>> {
-    const holder = await runnerOf(id);
-    if (holder !== undefined && holder !== process.pid) throw new Error(`job ${id} is already being run by process ${holder}`);
-    await writeFile(leaseFile(id), `${process.pid}\n`);
+    // Check and write under one lock, so two runners started at once cannot both take the lease.
+    await withLock(leaseFile(id), async () => {
+      const holder = await runnerOf(id);
+      if (holder !== undefined && holder !== process.pid) throw new Error(`job ${id} is already being run by process ${holder}`);
+      await writeFile(leaseFile(id), `${process.pid}\n`);
+    });
     return () => rm(leaseFile(id), { force: true });
   }
 
@@ -709,6 +732,8 @@ export function openHarness(deps: HarnessDeps) {
   async function run(id: string, onStep?: (job: Job) => void): Promise<Job> {
     const release = await lease(id);
     try {
+      // Only real agents are worth keeping the Mac awake for: the stub runner finishes at once.
+      if (deps.keepAwake !== undefined && (await jobs.read(id)).runner === 'claude' && (await readHarnessConfig(home)).recovery.keepAwake) deps.keepAwake(process.pid);
       return await runLoop(id, onStep);
     } finally {
       await release();
@@ -749,6 +774,39 @@ export function openHarness(deps: HarnessDeps) {
       if (isActive(after.phase) && after.phase !== 'intake') resumed.push(job.id);
     }
     return resumed;
+  }
+
+  /**
+   * Picks a job up after its agents died, as when the Mac slept or restarted: marks them lost and, when the lead agent
+   * had a Claude session, queues that session to continue where it stopped. It starts nothing: whoever called starts
+   * the job's runner (`mind job run`), which holds the lease, so a second call finds a runner or no running agent and does nothing.
+   * `agentIds` are the agents to treat as dead. Without them, every running agent whose process is gone.
+   * `manual` is a person's request: it ignores `autoResume` and the limit, and still counts as a recovery.
+   */
+  async function recover(id: string, opts: { agentIds?: readonly string[]; manual?: boolean } = {}): Promise<RecoverResult> {
+    const job = await jobs.read(id);
+    if (job.worker !== undefined) return { outcome: 'declined', why: `it runs on worker ${job.worker}, which recovers its own jobs` };
+    if (!isActive(job.phase) || job.phase === 'intake') return { outcome: 'declined', why: `it is ${job.phase === 'need_human' ? 'waiting for you' : job.phase}, not working` };
+    const config = (await readHarnessConfig(home)).recovery;
+    if (opts.manual !== true && !config.autoResume) return { outcome: 'declined', why: 'automatic resume is off' };
+    const runner = await runnerOf(id);
+    if (runner !== undefined) return { outcome: 'declined', why: `process ${runner} is still running it` };
+    const running = job.agents.filter((a) => a.status === 'running');
+    const gone = running.filter((a) => (opts.agentIds === undefined ? a.pid !== undefined && !alive(a.pid) : opts.agentIds.includes(a.id)));
+    if (gone.length === 0) return running.length === 0 ? { outcome: 'idle' } : { outcome: 'declined', why: `${running.map((a) => a.id).join(', ')} still runs` };
+    const attempts = job.recoveries?.length ?? 0;
+    if (opts.manual !== true && attempts >= config.maxAutoResumes) {
+      const lead = gone.find((a) => a.kind === 'phase' && a.phase === job.phase) ?? gone[0];
+      const note = `the ${lead?.role ?? 'agent'}'s process disappeared (${RECOVERY_REASON}) and MIND has already resumed this job ${attempts} time${attempts === 1 ? '' : 's'}. Reply with anything to resume it again, or cancel it`;
+      return { outcome: 'exhausted', attempts, max: config.maxAutoResumes, note };
+    }
+    const lead = gone.find((a) => a.kind === 'phase' && a.phase === job.phase) ?? (gone[0] as AgentRecord);
+    const log = await readText(join(p.jobDir(id), 'logs', `${lead.id}.log`));
+    // A session exists once Claude Code has logged its init line. A run that died before that starts over.
+    const resumable = lead.sessionId !== undefined && log !== undefined && readInitModel(log) !== undefined;
+    const after = await commit(id, { type: 'agent_recovered', agentIds: gone.map((a) => a.id), reason: RECOVERY_REASON, resumable });
+    if (after === undefined) return { outcome: 'declined', why: 'another process recovered it first' };
+    return { outcome: 'resumed', agentId: lead.id, phase: job.phase as AgentPhase, attempt: after.recoveries?.length ?? attempts + 1, max: config.maxAutoResumes, resumable };
   }
 
   /** Answers every request a job waits on with the same words, as `mind job answer` does for an approval park. */
@@ -856,7 +914,7 @@ export function openHarness(deps: HarnessDeps) {
     return found;
   }
 
-  return { jobs, alerts, create, promote, advance, run, runnerOf, answer, resumeApproved, cancel, brief, prune, commit };
+  return { jobs, alerts, create, promote, advance, run, runnerOf, answer, resumeApproved, recover, cancel, brief, prune, commit };
 }
 export type Harness = ReturnType<typeof openHarness>;
 

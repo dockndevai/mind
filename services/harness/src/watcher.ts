@@ -2,6 +2,7 @@ import { isActive, type Job, type UserEvent, type WatcherConfig } from '@opencla
 import { failingRoles, openMemory, readJsonFile, writeJsonAtomic, type Failing } from '@openclaw-mind/memory';
 import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { bootedAt } from './awake.js';
 import { dailySummaryStateSchema, planDailySummary } from './daily-summary.js';
 import { digestStateSchema, planDigest } from './digest.js';
 import { currentEvents } from './events.js';
@@ -76,6 +77,8 @@ export interface SweepReport {
   promoted: string[];
   /** Agents the sweep marked lost. */
   lost: string[];
+  /** Jobs the sweep resumed after their agents died, as `job/agent`. */
+  recovered: string[];
   /** Jobs whose worktrees the sweep removed because the job ended more than `pruneWorktreesAfterDays` ago. */
   pruned: string[];
   /** Jobs the sweep started a runner for: promoted from the queue, or working with nobody running them. */
@@ -96,6 +99,8 @@ export function openWatcher(opts: {
   harness: Harness;
   now?: () => Date;
   isAlive?: (pid: number) => boolean;
+  /** Seconds the machine has been up. Tests say; defaults to the system's. */
+  uptimeSeconds?: () => number;
   /**
    * Starts the process that runs a job (`mind job run <id>`, detached), the same way a job started from chat is run.
    * Without it the sweep promotes jobs and leaves running them to someone else.
@@ -110,8 +115,10 @@ export function openWatcher(opts: {
   async function observe(job: Job): Promise<Observation> {
     const alive: Record<string, boolean> = {};
     const lastActivity: Record<string, number> = {};
+    const booted = bootedAt(now().getTime(), opts.uptimeSeconds?.());
     for (const a of job.agents.filter((x) => x.status === 'running' && x.pid !== undefined)) {
-      alive[a.id] = isAlive(a.pid as number);
+      // A pid from before the last boot is dead, even when a new process has the number.
+      alive[a.id] = isAlive(a.pid as number) && Date.parse(a.startedAt ?? job.updatedAt) >= booted;
       const log = await stat(join(p.jobDir(job.id), 'logs', `${a.id}.log`)).then((s) => s.mtimeMs, () => 0);
       lastActivity[a.id] = Math.max(log, Date.parse(a.startedAt ?? job.updatedAt));
     }
@@ -127,13 +134,29 @@ export function openWatcher(opts: {
     const live = all.filter((j) => j.worker === undefined && isActive(j.phase) && j.phase !== 'intake');
     const found = detect({ observations: await Promise.all(live.map(observe)), failing: failingRoles(entries), now: at.getTime(), config });
 
+    // A job whose agents died is resumed, up to the limit. Only what cannot be resumed is marked lost and alerted.
+    const recovered: string[] = [];
+    const resumed = new Set<Finding>();
+    const parkNotes = new Map<string, string>();
+    const dead = found.filter((x) => x.agentId !== undefined && x.job !== undefined);
+    for (const jobId of new Set(dead.map((f) => f.job as string))) {
+      const mine = dead.filter((f) => f.job === jobId);
+      const result = await harness.recover(jobId, { agentIds: mine.map((f) => f.agentId as string) });
+      if (result.outcome === 'resumed') {
+        for (const f of mine) {
+          resumed.add(f);
+          recovered.push(`${jobId}/${f.agentId}`);
+        }
+      } else if (result.outcome === 'exhausted') parkNotes.set(jobId, result.note);
+    }
     const lost: string[] = [];
-    for (const f of found.filter((x) => x.agentId !== undefined && x.job !== undefined)) {
-      await harness.commit(f.job as string, { type: 'agent_lost', agentId: f.agentId as string });
+    for (const f of dead.filter((x) => !resumed.has(x))) {
+      const note = parkNotes.get(f.job as string);
+      await harness.commit(f.job as string, { type: 'agent_lost', agentId: f.agentId as string, ...(note === undefined ? {} : { note }) });
       lost.push(`${f.job}/${f.agentId}`);
     }
     const raised: Finding[] = [];
-    for (const f of found) if (await harness.alerts.raise({ subject: f.subject, kind: f.kind, message: f.message, ...(f.job === undefined ? {} : { job: f.job }) })) raised.push(f);
+    for (const f of found.filter((x) => !resumed.has(x))) if (await harness.alerts.raise({ subject: f.subject, kind: f.kind, message: f.message, ...(f.job === undefined ? {} : { job: f.job }) })) raised.push(f);
 
     const open = await harness.alerts.active();
     const present = new Set(found.map((f) => `${f.subject}\u0000${f.kind}`));
@@ -172,7 +195,7 @@ export function openWatcher(opts: {
 
     const after = (await harness.jobs.list()).jobs;
     const stillOpen = await harness.alerts.active();
-    const text = renderReport({ at, jobs: after, raised, promoted, lost, launched, pruned, pruneFailed, open: stillOpen });
+    const text = renderReport({ at, jobs: after, raised, promoted, lost, recovered, launched, pruned, pruneFailed, open: stillOpen });
     await mkdir(dirname(p.report), { recursive: true });
     await writeFile(p.report, text);
     const events = await currentEvents(home, after, stillOpen, at);
@@ -190,14 +213,14 @@ export function openWatcher(opts: {
       events.push(...summary.events);
       await writeJsonAtomic(p.dailySummary, summary.state);
     }
-    return { at: at.toISOString(), raised, promoted, lost, pruned, launched, events, text };
+    return { at: at.toISOString(), raised, promoted, lost, recovered, pruned, launched, events, text };
   }
 
   return { sweep };
 }
 export type Watcher = ReturnType<typeof openWatcher>;
 
-function renderReport(r: { at: Date; jobs: readonly Job[]; raised: readonly Finding[]; promoted: readonly string[]; lost: readonly string[]; launched: readonly string[]; pruned: readonly string[]; pruneFailed: string | undefined; open: readonly { subject: string; kind: string; message: string }[] }): string {
+function renderReport(r: { at: Date; jobs: readonly Job[]; raised: readonly Finding[]; promoted: readonly string[]; lost: readonly string[]; recovered: readonly string[]; launched: readonly string[]; pruned: readonly string[]; pruneFailed: string | undefined; open: readonly { subject: string; kind: string; message: string }[] }): string {
   const count = (f: (j: Job) => boolean): number => r.jobs.filter(f).length;
   const lines = [
     `MIND watcher sweep at ${r.at.toISOString()}`,
@@ -207,6 +230,7 @@ function renderReport(r: { at: Date; jobs: readonly Job[]; raised: readonly Find
   for (const j of r.jobs.filter((x) => x.phase === 'need_human')) lines.push(`  ${j.id} needs you: ${j.park?.reason ?? 'unknown'}`);
   if (r.promoted.length > 0) lines.push('', `Started from the queue: ${r.promoted.join(', ')}`);
   if (r.launched.length > 0) lines.push('', `Started a runner for: ${r.launched.join(', ')}`);
+  if (r.recovered.length > 0) lines.push('', `Resumed after the agent died: ${r.recovered.join(', ')}`);
   if (r.lost.length > 0) lines.push('', `Marked lost: ${r.lost.join(', ')}`);
   if (r.pruned.length > 0) lines.push('', `Removed the worktrees of finished jobs: ${r.pruned.join(', ')}`);
   if (r.pruneFailed !== undefined) lines.push('', `Could not remove old worktrees: ${r.pruneFailed}`);

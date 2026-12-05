@@ -323,7 +323,7 @@ The detecting half is a scheduled sweep in the harness. It is code, so it cannot
 |---|---|---|
 | Phase unchanged | 30 minutes | Warning |
 | Phase unchanged | 90 minutes | Escalation to the user |
-| Agent process gone | after 2 minutes' grace | Agent marked stopped, alert |
+| Agent process gone | after 2 minutes' grace | Job resumed from its checkpoint (see Recovery); over the limit, agent marked stopped, job parked, alert |
 | Free slot and a queued job | every sweep | Oldest queued job for that project starts |
 | Role fails more than 60% of its last jobs (minimum 3) | every sweep | Warning |
 | Job reached an end state | every sweep | Outcomes written to the ledger |
@@ -342,6 +342,23 @@ The detecting half lives in `services/harness` as `openWatcher(...).sweep()`, ru
 The speaking half is, as built, code as well, and the message is the formatter's (see Talking to the user). `mind watch` sweeps and then hands every current event to the dispatcher: jobs parked for the user, jobs that just ended, approvals waiting, the open 90-minute stall escalations and dead-agent alerts. The 30-minute warning and a failing role are not sent. A running agent whose newest progress line says it is blocked is sent as `blocked`, and a digest is sent when one is due (see Keeping the user posted). The persona, an agent, answers "what is everyone doing" and routes the user's replies; it cannot change job state itself.
 
 `mind watch --install-service` writes the watcher's user service and never starts it. On macOS that is `~/Library/LaunchAgents/ai.mind.watcher.plist`, a launchd agent the user loads with `launchctl bootstrap gui/$(id -u) <plist>` and stops with `launchctl bootout gui/$(id -u) <plist>`. On Linux it is `~/.config/systemd/user/mind-watcher.service` (under `$XDG_CONFIG_HOME` when set), a systemd user unit the user starts with `systemctl --user daemon-reload` and `systemctl --user enable --now mind-watcher.service`, and stops with `systemctl --user disable --now mind-watcher.service`. A user service stops when its owner logs out, so MIND also says to run `loginctl enable-linger "$USER"` once. Either service runs `mind watch --home <home>` at login and restarts it. `mind worker serve` and `mind worker connect` take the same `--install-service` flag, for the units `ai.mind.hub` and `ai.mind.worker` (`mind-hub.service` and `mind-worker.service` on Linux).
+
+### Recovery
+
+A Mac that sleeps deeply or restarts mid-job kills the job's processes: the `mind job run` that runs it and the `claude` agent it started. Two settings in `harness.json` under `recovery` make jobs survive that. `autoResume` (default true) and `maxAutoResumes` (default 2 per job) govern the watcher. `keepAwake` (default true) governs the runner.
+
+**Keeping awake.** On macOS a `mind job run` for a `claude` job starts `caffeinate -i -w <its own pid>`, detached, once it holds the job's lease. It prevents idle sleep only, and it ends when the runner does. It cannot prevent sleep from closing the lid, from a low battery or from the user choosing Sleep, so a laptop that is working should stay open or be on power. Other platforms do nothing.
+
+**Resuming.** The sweep finds a dead agent as before: its pid gone and its log quiet past `deadPidGraceMinutes`. A pid that is older than the last boot counts as gone even when another process holds the number now. For each job with dead agents the sweep asks the harness to `recover` it:
+
+1. It declines when the job is not working (parked, queued, ended, cancelled, on a remote worker), when a live process holds the job's `run.lock`, or when `autoResume` is off. The old behaviour then applies: the agent is marked lost, the job parks and a `dead_agent` alert is raised.
+2. Under the limit, one `agent_recovered` event marks the dead agents lost, appends `{ at, agentId, phase, reason }` to the job's `recoveries`, and, when the lead agent's log shows its Claude session began, sets the job's `resume` to that agent and session. The phase stays as it was. The job is not parked and no alert is raised.
+3. The sweep's existing launch step then starts `mind job run` for the working job that has no running agent and no runner. That runner takes the lease and starts the agent with `claude --resume <session id>` and a note that the machine slept or restarted. An agent whose session never began starts over instead. The other agents in the phase's stage start over too, as a retry would.
+4. Over the limit, the job parks as `agent_failed` with the reason "already resumed this job N times". The park keeps the session, so the user's reply (`mind job answer`, or `mind_job_answer`) resumes the same session.
+
+The sweep sends one `recovered` notice per recovery, "Job X stopped because the Mac slept or restarted. MIND resumed it from the build phase (attempt 1 of 2)", from the job's `recoveries`, so a notice that failed to send goes out on a later sweep. It is informational.
+
+It is safe to repeat. The machine refuses `agent_recovered` for an agent that is no longer running, so two sweeps or a sweep and a tool call recover a loss once. The lease is taken under a lock, so two runners started together cannot both run the job. The watcher runs as a login service, so it is what notices after a restart. `mind_job_recover` (execution plugin) does the same for one job on request. It ignores `autoResume` and the limit, resumes a job whose agent died, and starts a runner for a working job that nothing runs.
 
 ## Jobs and phases
 

@@ -199,6 +199,10 @@ export const parkSchema = z.object({
 });
 export type Park = z.infer<typeof parkSchema>;
 
+/** One time the watcher, or a person, restarted a job whose agent had died. The job's recoveries are what the limit counts. */
+export const recoverySchema = z.object({ at: isoTime, agentId: nonEmpty, phase: agentPhase, reason: nonEmpty });
+export type Recovery = z.infer<typeof recoverySchema>;
+
 /** A push the harness ran for a direct-mode job, after the user said push. */
 export const pushRecordSchema = z.object({
   at: isoTime,
@@ -283,6 +287,8 @@ export const jobSchema = z.object({
   grants: z.array(nonEmpty).optional(),
   /** The agent session the next run of the phase continues, and what to tell it. Cleared when that agent starts. */
   resume: z.object({ agentId: nonEmpty, sessionId: nonEmpty, note: nonEmpty }).optional(),
+  /** Each time the job was resumed after its agent died, oldest first. */
+  recoveries: z.array(recoverySchema).optional(),
   /** Times the user raised the budgets by approving a stop. Each raise adds one more multiple of every ceiling. */
   budgetRaises: z.number().int().nonnegative().optional(),
   /** What a job like this was expected to take when it was created, from finished jobs. `basis: 'defaults'` means there was no history, and the over-estimate budget skips the job. */
@@ -329,7 +335,10 @@ export type JobEvent = { at: string } & (
   | { type: 'budget_exceeded'; budget: BudgetName; limit: number; spent: number }
   /** An approval request the job waits on was answered, or expired. */
   | { type: 'approval_answered'; approvalId: string; status: (typeof APPROVAL_OUTCOMES)[number]; answer?: string }
-  | { type: 'agent_lost'; agentId: string }
+  /** `note` replaces the park's default reason. */
+  | { type: 'agent_lost'; agentId: string; note?: string }
+  /** The agents' processes are gone and the job picks up again where they stopped. `resumable`: the first of them has a session to continue. */
+  | { type: 'agent_recovered'; agentIds: string[]; reason: string; resumable: boolean }
   | { type: 'outputs_ok' }
   /** `blame` names the agents whose output is missing. It defaults to the phase's own agent. */
   | { type: 'outputs_missing'; missing: string[]; noVerdict?: boolean; blame?: string[] }

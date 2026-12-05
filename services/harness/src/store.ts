@@ -20,6 +20,8 @@ const describe = (e: JobEvent): string => {
       return `${e.agentId} exited with code ${e.code ?? 'none'}`;
     case 'agent_lost':
       return `${e.agentId} is gone`;
+    case 'agent_recovered':
+      return `${e.agentIds.join(', ')} ${e.agentIds.length === 1 ? 'is' : 'are'} gone: ${e.reason}`;
     default:
       return '';
   }

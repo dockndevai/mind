@@ -36,6 +36,7 @@ export const estimateInput = z
 export const statusInput = z.object({ id: id.optional() }).strict();
 export const answerInput = z.object({ id, text: text(5000) }).strict();
 export const cancelInput = z.object({ id }).strict();
+export const recoverInput = z.object({ id }).strict();
 export const briefInput = z.object({ id, text: text(MAX_BRIEF_CHARS) }).strict();
 /** Policy request ids look like `ap_1a2b3c4d`. Only the two answers that mean something are accepted. */
 export const approvalAnswerInput = z.object({ id: z.string().regex(/^ap_[0-9a-f]{8}$/, 'must look like ap_1a2b3c4d'), answer: z.enum(['approve', 'deny']) }).strict();
@@ -185,6 +186,26 @@ export async function jobCancel(ex: Execution, input: unknown) {
   const { id: jobIdArg } = parseInput(cancelInput, input);
   const job = await ex.harness.cancel(jobIdArg);
   return { ...summary(job), message: `Job ${job.id} is ${describe(job)}.` };
+}
+
+/**
+ * Resumes a job whose agent died, as the watcher does when the Mac slept or restarted: from its checkpoint, in the
+ * same Claude session. A job that is parked, queued, ended or on a worker is left alone, and so is one that is running.
+ */
+export async function jobRecover(ex: Execution, input: unknown) {
+  const { id: jobIdArg } = parseInput(recoverInput, input);
+  await ex.runner.ensureAvailable();
+  const result = await ex.harness.recover(jobIdArg, { manual: true });
+  const job = await ex.harness.jobs.read(jobIdArg);
+  if (result.outcome === 'declined') return { ...summary(job), recovered: false, message: `Job ${job.id} was not recovered: ${result.why}. It is ${describe(job)}.` };
+  const started = await runInBackground(ex, job);
+  if (result.outcome === 'idle') return { ...summary(job), recovered: started, message: `No agent of job ${job.id} had died, but nothing was running it. ${started ? 'It runs again in the background.' : `It is ${describe(job)}.`}` };
+  if (result.outcome !== 'resumed') return { ...summary(job), recovered: false, message: `Job ${job.id} was not recovered. It is ${describe(job)}.` };
+  return {
+    ...summary(job),
+    recovered: started,
+    message: `Job ${job.id} had stopped. It resumed from the ${job.phase.replace('_', ' ')} phase${result.resumable ? ', in the same Claude session' : ', starting the agent over because its session had not begun'} (recovery ${result.attempt}). It runs in the background.`,
+  };
 }
 
 /**

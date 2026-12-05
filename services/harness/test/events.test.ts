@@ -6,10 +6,10 @@ import { openWatcher } from '../src/watcher.js';
 import { agent, clock, fixture, harnessFor, jobFile, writeStub } from './helpers.js';
 
 /** A harness that records every event it announces. These tests are about what needs the user, so they run `quiet`. */
-async function setup(opts: { stub?: Record<string, unknown>; planFirst?: boolean; type?: 'feature' | 'review' | 'cleanup'; sink?: (e: UserEvent) => void } = {}) {
+async function setup(opts: { recovery?: { autoResume: boolean }; stub?: Record<string, unknown>; planFirst?: boolean; type?: 'feature' | 'review' | 'cleanup'; sink?: (e: UserEvent) => void } = {}) {
   const fx = await fixture();
   await mkdir(fx.home, { recursive: true });
-  await writeFile(join(fx.home, 'harness.json'), JSON.stringify({ notify: { progress: 'quiet' } }));
+  await writeFile(join(fx.home, 'harness.json'), JSON.stringify({ notify: { progress: 'quiet' }, ...(opts.recovery === undefined ? {} : { recovery: opts.recovery }) }));
   const c = clock();
   const events: UserEvent[] = [];
   const h = harnessFor(fx.home, c.now, opts.sink ?? ((e) => void events.push(e)));
@@ -87,8 +87,8 @@ describe('what the harness announces', () => {
 
 describe('what the sweep reports as current', () => {
   const MIN = 1;
-  async function sweeping() {
-    const fx = await setup();
+  async function sweeping(recovery?: { autoResume: boolean }) {
+    const fx = await setup(recovery === undefined ? {} : { recovery });
     const alive = { value: true };
     const w = openWatcher({ home: fx.home, harness: fx.h, now: fx.c.now, isAlive: () => alive.value });
     return { ...fx, w, alive };
@@ -107,7 +107,7 @@ describe('what the sweep reports as current', () => {
   });
 
   it('reports a dead agent once, not also as a parked job, and the hook stays quiet about it', async () => {
-    const { w, c, h, job, alive, events } = await sweeping();
+    const { w, c, h, job, alive, events } = await sweeping({ autoResume: false });
     await h.commit(job.id, { type: 'agent_started', agent: agent({ pid: 4242, startedAt: c.now().toISOString() }) });
     alive.value = false;
     c.advance(3 * MIN);

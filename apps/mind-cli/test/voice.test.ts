@@ -18,7 +18,7 @@ const git = (cwd: string, ...args: string[]): string => execFileSync('git', ['-c
  * Everything a user's phone would see. The harness announces events as they happen, through the same dispatcher the
  * watcher uses, and the notifier is a fake that keeps what it was given. Time is a clock the test moves.
  */
-async function world(progress: 'quiet' | 'checkpoints' = 'quiet') {
+async function world(progress: 'quiet' | 'checkpoints' = 'quiet', recovery: { autoResume: boolean } = { autoResume: true }) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'mind-voice-')));
   const repo = join(root, 'repo');
   await mkdir(repo);
@@ -28,7 +28,7 @@ async function world(progress: 'quiet' | 'checkpoints' = 'quiet') {
   git(repo, 'commit', '-q', '-m', 'init');
   const home = join(root, 'home');
   await mkdir(home, { recursive: true });
-  await writeFile(join(home, 'harness.json'), JSON.stringify({ notify: { progress } }));
+  await writeFile(join(home, 'harness.json'), JSON.stringify({ notify: { progress }, recovery }));
   let t = Date.UTC(2026, 11, 2, 9, 0);
   const now = (): Date => new Date(t);
   const notifier = createFakeNotifier();
@@ -139,7 +139,7 @@ describe('what the user is told, exactly once', () => {
   });
 
   it('a dead agent: one message, and not a second one for the job parking because of it', async () => {
-    const w = await world();
+    const w = await world('quiet', { autoResume: false });
     const job = await w.newJob('Crash');
     const agent: AgentRecord = { id: 'planner', role: 'planner', kind: 'phase', phase: 'plan', tier: 'high', model: 'm', scope: 'phase', skills: [], skillsUsed: [], resident: false, status: 'running', attempts: 1, pid: 4242, branch: 'b', worktree: '/w', startedAt: new Date(Date.UTC(2026, 11, 2, 9, 0)).toISOString() };
     await w.harness.commit(job.id, { type: 'agent_started', agent });
