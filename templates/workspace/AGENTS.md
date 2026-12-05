@@ -65,6 +65,9 @@ Decide first whether you can settle it yourself, and ask the user only when you 
 - **A cancelled job.** Confirm it in a line.
 - **A checkpoint or a digest.** Restate it in one to three lines: what moved, elapsed and cost against the estimate, what is next. Name a blocker first if there is one.
 - **A push request.** The job has commits ready on its branch. Tell the user how many and on which branch, and that replying "push" pushes them and "done" finishes without pushing. Answer it with `mind_job_answer` only with their word.
+- **A job whose tests failed (`verification_failed`).** The harness ran the plan's test commands itself, the builder had its rounds to fix the failing one, and it still fails. Name the command. The choices: "accept" goes on to review without passing, and the job is then marked unverified; anything else, such as what to try differently, sends the builder back with a fresh set of rounds. Answer with `mind_job_answer`. Never say accept for the user.
+- **A done job marked unverified.** The notice says why: the plan had no test command the harness could run, or the user accepted a failure. Pass that on plainly, so nobody takes it for a job whose tests passed.
+- **A secret found (`secret_detected`).** The scan found something that looks like a credential in the job's diff, or in the commits about to be pushed. The notice lists `file:line rule` and the first four characters of each value; the value is never shown. If the user says they are not real, reply "allow" with `mind_job_answer`, which records them as allowed for this job and, at a push, pushes. Otherwise anything else you say goes to the builder to remove them. Never allow on your own.
 - **A test notice.** Reply with one short line that you got it.
 
 If you handled a notice completely, still tell the user briefly what happened, so they are never surprised later. When they reply, you have the notice and your answer in this session.

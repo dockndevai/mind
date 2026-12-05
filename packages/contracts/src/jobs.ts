@@ -114,6 +114,10 @@ export const PARK_KINDS = {
   checkout_blocked: { retry: true },
   /** Direct mode: the work passed and its branch has commits its upstream lacks. `push` has the harness push them, `done` ends the job without. */
   push_approval: { retry: false },
+  /** The harness ran the plan's test commands and one failed, after the builder had its rounds to fix it. Reply `accept` to go on unverified; anything else goes back to the builder. */
+  verification_failed: { retry: false },
+  /** The secret scan found something that looks like a credential in the diff. Reply `allow` to record it as not a secret; anything else goes back to the builder. */
+  secret_detected: { retry: false },
 } as const satisfies Record<string, ParkRule>;
 export type ParkKind = keyof typeof PARK_KINDS;
 export const PARK_KIND_NAMES = Object.keys(PARK_KINDS) as [ParkKind, ...ParkKind[]];
@@ -125,6 +129,20 @@ interface ParkRule {
 }
 
 const agentPhase = z.enum(AGENT_PHASES as [AgentPhase, ...AgentPhase[]]);
+
+/**
+ * A secret the scan found, with the value masked. `fingerprint` is a hash of the rule, the file and the matched value,
+ * so a finding the user allowed is recognised again without the value being kept anywhere.
+ */
+export const secretFindingSchema = z.object({
+  file: nonEmpty,
+  line: z.number().int().nonnegative(),
+  rule: nonEmpty,
+  /** The first four characters and `***`. */
+  preview: nonEmpty,
+  fingerprint: nonEmpty,
+});
+export type SecretFinding = z.infer<typeof secretFindingSchema>;
 
 /** One agent that worked, or is working, on a job. Several attempts at one phase share a record. */
 export const agentRecordSchema = z.object({
@@ -196,6 +214,9 @@ export const parkSchema = z.object({
   budget: z.object({ name: z.enum(BUDGET_NAMES), limit: z.number(), spent: z.number() }).optional(),
   /** The agent session to pick up again when the phase resumes. */
   session: z.object({ agentId: nonEmpty, sessionId: nonEmpty }).optional(),
+  /** For `secret_detected`: what the scan found, and whether it found it just before a push. */
+  findings: z.array(secretFindingSchema).optional(),
+  atPush: z.boolean().optional(),
 });
 export type Park = z.infer<typeof parkSchema>;
 
@@ -291,6 +312,12 @@ export const jobSchema = z.object({
   recoveries: z.array(recoverySchema).optional(),
   /** Times the user raised the budgets by approving a stop. Each raise adds one more multiple of every ceiling. */
   budgetRaises: z.number().int().nonnegative().optional(),
+  /** Why the job went on without its tests passing: no runnable test command, or the user accepted a failure. Shown on its done notice. */
+  unverified: nonEmpty.optional(),
+  /** Times the harness sent the builder back because the plan's test commands failed. */
+  verifyRounds: z.number().int().nonnegative().optional(),
+  /** Fingerprints of secret findings the user allowed for this job. */
+  allowedSecrets: z.array(nonEmpty).optional(),
   /** What a job like this was expected to take when it was created, from finished jobs. `basis: 'defaults'` means there was no history, and the over-estimate budget skips the job. */
   estimate: jobEstimateSchema.optional(),
   agents: z.array(agentRecordSchema),
@@ -355,6 +382,12 @@ export type JobEvent = { at: string } & (
   | { type: 'base_moved'; baseRef: string }
   /** Direct mode: what the push the user asked for did. */
   | { type: 'push_result'; push: Omit<PushRecord, 'at'> }
+  /** A test command of the plan failed. `rounds` is how many times the builder may be sent back. `tail` is the command's output, scrubbed. */
+  | { type: 'verify_failed'; command: string; exitCode: number | null; tail: string; maxRounds: number }
+  /** The plan's test commands were run. `unverified` says why the job goes on without them having passed. */
+  | { type: 'verify_done'; unverified?: string }
+  /** The scan found secrets in the work, or in the commits about to be pushed. */
+  | { type: 'secrets_found'; findings: SecretFinding[]; atPush?: boolean }
   | { type: 'cancel' }
 );
 export type JobEventType = JobEvent['type'];

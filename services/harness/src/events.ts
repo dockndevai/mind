@@ -85,7 +85,7 @@ function checkpointEvent(before: Job, after: Job): UserEvent | undefined {
 async function endedEvent(home: string, job: Job): Promise<UserEvent | undefined> {
   const base = { job: job.id, title: job.title, at: job.updatedAt };
   if (job.phase === 'cancelled') return { type: 'cancelled', ...(await checkoutWork(job)), ...base };
-  if (job.phase === 'done') return { type: 'done', outcome: await outcomeOf(home, job), branch: branchOf(job), costUsd: jobCost(job).costUsd, ...(await checkoutWork(job)), ...base };
+  if (job.phase === 'done') return { type: 'done', outcome: await outcomeOf(home, job), branch: branchOf(job), costUsd: jobCost(job).costUsd, ...(await checkoutWork(job)), ...(job.unverified === undefined ? {} : { unverified: job.unverified }), ...base };
   return undefined;
 }
 

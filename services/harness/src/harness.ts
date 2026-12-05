@@ -28,6 +28,9 @@ import { budgetScale, jobBreach } from './budgets.js';
 import { localDayStart, spendSince } from './spend.js';
 import { check } from './checks.js';
 import { estimateJob } from './estimate.js';
+import { openGates } from './gates.js';
+import type { GitleaksPort } from './secrets.js';
+import type { CommandRunner } from './verify.js';
 import { transitionEvents, type EventSink } from './events.js';
 import { paths, readHarnessConfig, readProjectConfig, readTiers } from './files.js';
 import { changedFiles, currentBranch, head, pullFastForward, pushBranch, pushTarget, upstreamOf } from './checkout.js';
@@ -62,6 +65,10 @@ export interface HarnessDeps {
   uptimeSeconds?: () => number;
   /** Called with the pid of a process that runs a job, while `recovery.keepAwake` is on, so a caller can hold the Mac awake for it. */
   keepAwake?: (pid: number) => void;
+  /** Runs gitleaks over commits for the secret scan. Defaults to the real tool when `secrets.gitleaks` is on, which does nothing when it is not installed. */
+  gitleaks?: GitleaksPort;
+  /** Runs a test command of the plan for the verify gate. Defaults to `/bin/sh -c`. */
+  verifyRunner?: CommandRunner;
 }
 
 /** What `recover` did. `idle`: nobody runs the job, and no agent died: starting a runner is all it needs. */
@@ -125,6 +132,7 @@ export function openHarness(deps: HarnessDeps) {
   const community = openAgents(home, now);
   const alerts = openAlerts(home, now);
   const policy = openPolicy(home, { now });
+  const gates = openGates({ home, policy, now, ...(deps.gitleaks === undefined ? {} : { gitleaks: deps.gitleaks }), ...(deps.verifyRunner === undefined ? {} : { runner: deps.verifyRunner }) });
 
   /** Applies an event, then does what follows from the new state. Returns undefined when the machine refused it, such as after a cancel. */
   async function commit(id: string, event: NewEvent): Promise<Job | undefined> {
@@ -351,7 +359,7 @@ export function openHarness(deps: HarnessDeps) {
         deliverables: spec.deliverables,
         ...(planText === undefined ? {} : { planText }),
         ...((spec.phase === 'test' || spec.phase === 'review') && builder !== undefined ? { builderBranch: builder.branch } : {}),
-        notes,
+        notes: spec.role === 'reviewer' ? [...notes, ...(await gates.reviewerNotes(job))] : notes,
       }),
       ...(briefText === '' ? {} : { brief: renderBrief(briefText, briefFile) }),
       ...(others === undefined ? {} : { others }),
@@ -639,6 +647,14 @@ export function openHarness(deps: HarnessDeps) {
     const breach = jobBreach(job, ctx.cfg.budgets, spendSince((await jobs.list()).jobs, localDayStart(now()).getTime()));
     if (breach !== undefined) return (await commit(id, { type: 'budget_exceeded', ...breach })) ?? (await jobs.read(id));
 
+    // The harness's own gates run before an agent that reads the work starts. A resumed agent was already past them.
+    if (job.resume === undefined) {
+      for (const event of await gates.before(job, phase, ctx.cfg)) {
+        const moved = await commit(id, event);
+        if (moved === undefined || moved.phase !== phase) return moved ?? (await jobs.read(id));
+      }
+    }
+
     if (phase === 'build' && job.checkout !== undefined) {
       const blocked = await prepareCheckout(job, job.checkout);
       if (blocked !== undefined) return (await commit(id, blocked)) ?? (await jobs.read(id));
@@ -819,6 +835,12 @@ export function openHarness(deps: HarnessDeps) {
   /** Direct mode: pushes the job's branch to its upstream, as the user asked, and records what happened. */
   async function push(job: Job): Promise<Job> {
     if (job.checkout === undefined) throw new Error(`job ${job.id} has no checkout of its own to push`);
+    const found = await gates.scanPush(job, await readHarnessConfig(home));
+    if (found.length > 0) {
+      await jobs.note(job.id, `git push of ${job.checkout.branch} refused: the secret scan found ${found.length} possible secret${found.length === 1 ? '' : 's'} in the commits`);
+      await commit(job.id, { type: 'secrets_found', findings: found, atPush: true });
+      return jobs.read(job.id);
+    }
     const result = await pushBranch(job.repo, job.checkout.branch);
     const where = `${result.remote} ${result.target}`;
     await jobs.note(job.id, result.ok ? `git push: ${commitsText(result.commits)} of ${job.checkout.branch} pushed to ${where}` : `git push of ${job.checkout.branch} to ${where} failed: ${result.detail}`);
@@ -834,14 +856,18 @@ export function openHarness(deps: HarnessDeps) {
       return jobs.read(id);
     }
     if (park?.kind === 'push_approval' && answerWord(text) === 'push') return push(before);
+    const allowing = park?.kind === 'secret_detected' && answerWord(text) === 'allow';
     const { after } = await jobs.apply(id, { type: 'human_answer', answer: text }).catch((e: unknown) => {
       throw e instanceof TransitionError ? new Error(e.message) : e;
     });
+    if (allowing) await gates.auditAllowed(before, park.findings ?? []);
     if (park?.kind === 'agent_question' && park.asker !== undefined) {
       await community.bus(id).send({ type: 'HumanAnswer', from: 'harness', to: park.asker, payload: { answer: text } }).catch(() => undefined);
     }
     await settle(before, after);
     await promote(after.project);
+    // Findings at the push that the user allowed: the user's reply also meant to push, so the harness pushes now.
+    if (allowing && park.atPush === true) return push(await jobs.read(id));
     return jobs.read(id);
   }
 

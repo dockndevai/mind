@@ -57,6 +57,10 @@ function parkedAsk(kind: ParkKind, job: string): string {
       return `Build on top of those changes? Reply: answer ${job} go to build on top of them, commit or stash them first and then answer ${job} go, or cancel ${job}.`;
     case 'checkout_blocked':
       return `Try again once the checkout is fixed? Reply: answer ${job} go, or cancel ${job}.`;
+    case 'verification_failed':
+      return `Send it back to the builder, or go on to review without passing? Reply: answer ${job} <what to do differently> to retry, answer ${job} accept to review it unverified, or cancel ${job}.`;
+    case 'secret_detected':
+      return `Are these real secrets? Reply: answer ${job} allow if they are not, say what to fix and the builder removes them, or cancel ${job}.`;
     case 'push_approval':
       return `Push them? Reply: answer ${job} push to push to the remote, or answer ${job} done to finish without pushing.`;
   }
@@ -93,6 +97,7 @@ export function formatForUser(event: UserEvent): string {
     case 'parked': {
       if (event.kind === 'push_approval') return [`${about(event)} is finished and waiting for you: ${sentence(event.reason)}`, parkedAsk(event.kind, event.job)].join('\n');
       const missingOutput = event.kind === 'missing_outputs' || event.kind === 'no_verdict';
+      if (event.kind === 'secret_detected') return [`${about(event)} is paused in ${phaseName(event.from)}: ${sentence(event.reason)} The values are masked here.`, ...listLines(event.missing), parkedAsk(event.kind, event.job)].join('\n');
       const lead = missingOutput ? `${about(event)} is paused: the ${phaseName(event.from)} phase ended without what it must produce.` : `${about(event)} is paused in ${phaseName(event.from)}: ${sentence(event.reason)}`;
       return [lead, ...(missingOutput ? listLines(event.missing) : []), parkedAsk(event.kind, event.job)].join('\n');
     }
@@ -124,7 +129,8 @@ export function formatForUser(event: UserEvent): string {
     }
     case 'done': {
       const where = event.checkout === undefined ? `The work is on branch ${event.branch}, which is not pushed.` : kept(event.checkout);
-      return `${about(event)} is done. ${sentence(event.outcome)} ${where}${event.costUsd > 0 ? ` It cost ${dollars(event.costUsd)}.` : ''}`;
+      const unverified = event.unverified === undefined ? '' : ` It is unverified: ${sentence(event.unverified)}`;
+      return `${about(event)} is done. ${sentence(event.outcome)} ${where}${event.costUsd > 0 ? ` It cost ${dollars(event.costUsd)}.` : ''}${unverified}`;
     }
     case 'cancelled':
       return `${about(event)} was cancelled. ${event.checkout === undefined ? 'Its branches and files are kept.' : `${kept(event.checkout)} Nothing was reset or discarded.`}`;
