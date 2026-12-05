@@ -121,6 +121,13 @@ const minutesBetween = (from: number, to: number): number => Math.max(0, Math.fl
  */
 export async function currentEvents(home: string, jobs: readonly Job[], alerts: readonly Alert[], now: Date): Promise<UserEvent[]> {
   const out: UserEvent[] = [];
+  const max = (await readHarnessConfig(home)).recovery.maxAutoResumes;
+  for (const job of jobs.filter((j) => j.worker === undefined && !isTerminal(j.phase))) {
+    // A job resumed after its agent died is news for a while, so a notice that failed to send goes out on a later sweep.
+    for (const [i, r] of (job.recoveries ?? []).entries()) {
+      if (now.getTime() - Date.parse(r.at) < RECENT_END_MS) out.push({ type: 'recovered', agent: r.agentId, phase: r.phase, attempt: i + 1, max, job: job.id, title: job.title, at: r.at });
+    }
+  }
   for (const job of jobs) {
     const parked = await heldEvent(home, job);
     if (parked !== undefined) out.push(parked);

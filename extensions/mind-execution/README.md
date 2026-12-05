@@ -10,6 +10,7 @@ Lets an orchestrator run MIND jobs from a conversation, and relay the user's ans
 | `mind_job_answer(id, text)` | Hands a parked job the user's answer and runs it on in the background. |
 | `mind_job_brief(id, text)` | Appends a dated update to the brief of a job that has not ended, and posts it to the running team's discussion. An ended job is refused. |
 | `mind_job_cancel(id)` | Cancels a job and stops its agents. |
+| `mind_job_recover(id)` | Resumes a job whose agent died (the Mac slept or restarted), from its checkpoint, in the same Claude session. The watcher does this by itself; the tool is for when the user asks. It does nothing to a parked, queued, ended or running job, and says why. |
 | `mind_approval_answer(id, answer)` | Records the user's `approve` or `deny` for a request the policy service filed for them. The request must exist and still be waiting; an answered or expired one is reported and left alone. The audit trail records the answer as the user's, relayed by the orchestrator. |
 
 `repo` must be the absolute path of an existing local git repository. The schema is strict: there is no field for a command, a runner or any other option. The background process is `node <mindCli> job run <id> --home <home>` with a fixed argument array, and its output goes to `state/jobs/<id>/run.log`. A queued, parked or finished job is not started.

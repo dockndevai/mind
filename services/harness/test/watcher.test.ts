@@ -80,8 +80,10 @@ describe('sweep', () => {
     expect((await w.sweep()).raised.map((a) => a.kind)).toEqual(['stall_warn']);
   });
 
-  it('marks an agent whose process is gone as lost after the grace, parks the job and alerts once', async () => {
-    const { h, w, c, repo, alive } = await setup();
+  it('with automatic resume off, marks an agent whose process is gone as lost after the grace, parks the job and alerts once', async () => {
+    const { h, w, c, repo, alive, home } = await setup();
+    await mkdir(home, { recursive: true });
+    await writeFile(join(home, 'harness.json'), JSON.stringify({ recovery: { autoResume: false } }));
     const j = await h.create({ repo, title: 'Crash', runner: 'stub' });
     await h.commit(j.id, { type: 'agent_started', agent: agent({ pid: 4242, startedAt: c.now().toISOString() }) });
     alive.value = false;

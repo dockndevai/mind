@@ -1,5 +1,6 @@
 export * from './agent-specs.js';
 export * from './alerts.js';
+export * from './awake.js';
 export * from './checks.js';
 export * from './digest.js';
 export * from './estimate.js';

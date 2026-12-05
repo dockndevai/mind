@@ -76,6 +76,13 @@ describe('formatForUser: exact messages', () => {
     );
   });
 
+  it('tells that a job was resumed after the Mac slept or restarted, with nothing to answer', () => {
+    expect(formatForUser({ type: 'recovered', agent: 'builder', phase: 'build', attempt: 1, max: 2, ...base })).toBe(
+      `Job ${J} (Add a thing) stopped because the Mac slept or restarted. MIND resumed it from the build phase (attempt 1 of 2). Nothing to do.`,
+    );
+    expect(formatForUser({ type: 'recovered', agent: 'builder', phase: 'plan_review', attempt: 3, max: 2, ...base })).toContain('plan review phase (attempt 3).');
+  });
+
   it('reports a dead agent and that the job is paused', () => {
     expect(formatForUser({ type: 'dead_agent', agent: 'builder', ...base })).toBe(
       `The builder on job ${J} (Add a thing) stopped running: its process is gone.\nThe job is paused.\nRetry it? Reply: answer ${J} go, or cancel ${J}.`,
@@ -197,6 +204,7 @@ describe('formatForUser: the contract', () => {
     { type: 'approval', id: 'ap_1', role: 'builder', context: 'The builder wants to run "x".', question: 'Should it go ahead?', at: base.at },
     { type: 'stalled', phase: 'plan', minutes: 91, ...base },
     { type: 'dead_agent', agent: 'hire-scout', ...base },
+    { type: 'recovered', agent: 'builder', phase: 'build', attempt: 1, max: 2, ...base },
     { type: 'done', outcome: 'The reviewer passed it.', branch: 'mind/j/builder', costUsd: 1, ...base },
     { type: 'cancelled', ...base },
     { type: 'checkpoint', milestone: 'The build is done.', from: 'build', to: 'review', elapsedMinutes: 30, costUsd: 2, ...base },
@@ -212,7 +220,7 @@ describe('formatForUser: the contract', () => {
     expect(text.startsWith('Job ') || text.startsWith('The ')).toBe(true);
   });
 
-  it.each(events.filter((e) => !['done', 'cancelled', 'checkpoint'].includes(e.type)).map((e) => [e.type + (e.type === 'parked' ? `/${e.kind}` : ''), e] as const))(
+  it.each(events.filter((e) => !['done', 'cancelled', 'checkpoint', 'recovered'].includes(e.type)).map((e) => [e.type + (e.type === 'parked' ? `/${e.kind}` : ''), e] as const))(
     '%s ends on one line that says how to reply',
     (_name, e) => {
       const last = formatForUser(e).split('\n').at(-1) as string;
@@ -222,7 +230,7 @@ describe('formatForUser: the contract', () => {
   );
 
   it('never ends a done or cancelled message on a question, since nothing is waiting', () => {
-    for (const e of events.filter((x) => ['done', 'cancelled', 'checkpoint'].includes(x.type))) expect(formatForUser(e)).not.toMatch(/\?/);
+    for (const e of events.filter((x) => ['done', 'cancelled', 'checkpoint', 'recovered'].includes(x.type))) expect(formatForUser(e)).not.toMatch(/\?/);
   });
 
   it('keeps everything on one line per sentence group: no blank lines, no markdown', () => {

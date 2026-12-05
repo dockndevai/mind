@@ -162,6 +162,8 @@ const sentenceOf = (a: ParkApproval): string =>
 /** What the resumed agent is told: one line per request, answered one way or the other. */
 const approvalNote = (approvals: readonly ParkApproval[]): string => approvals.map(sentenceOf).join('\n');
 
+export const RECOVERY_NOTE = 'Your process stopped because the machine slept or restarted. Look at your worktree and the files you have written, then carry on from where you stopped.';
+
 export const BUDGET_APPROVED_NOTE = 'The user raised the budget. Carry on from where you stopped.';
 
 const HANDLERS: { [T in JobEventType]: Handler<T> } = {
@@ -227,13 +229,31 @@ const HANDLERS: { [T in JobEventType]: Handler<T> } = {
   },
 
   agent_lost(job, event) {
+    // Only an agent still counted as running can be lost, so a second report of the same loss changes nothing.
+    if (job.agents.find((a) => a.id === event.agentId)?.status !== 'running') return refuse(job, event, `${event.agentId} is not running`);
     const agents = withAgent(job.agents, event.agentId, (a) => {
       return { ...a, pid: undefined, status: 'lost' as const, endedAt: event.at };
     });
     if (agents === undefined) return refuse(job, event, `no agent ${event.agentId} on this job`);
     const who = agents.find((a) => a.id === event.agentId);
-    if (who?.kind === 'phase' && isActive(job.phase) && who.phase === job.phase) return park(job, event, 'agent_failed', `${who.role}'s process disappeared`, { lost: true }, agents);
+    if (who?.kind === 'phase' && isActive(job.phase) && who.phase === job.phase) {
+      const session = who.sessionId === undefined ? {} : { session: { agentId: who.id, sessionId: who.sessionId } };
+      return park(job, event, 'agent_failed', event.note ?? `${who.role}'s process disappeared`, { lost: true, ...session }, agents);
+    }
     return touched(job, event, agents);
+  },
+
+  agent_recovered(job, event) {
+    const bad = needsAgentPhase(job, event);
+    if (bad) return bad;
+    const gone = job.agents.filter((a) => event.agentIds.includes(a.id) && a.status === 'running');
+    if (gone.length === 0) return refuse(job, event, 'none of those agents is running');
+    const agents = job.agents.map((a) => (gone.includes(a) ? { ...a, pid: undefined, status: 'lost' as const, endedAt: event.at } : a));
+    // The phase's own agent is the one to pick up again; the others in its stage start over.
+    const lead = gone.find((a) => a.kind === 'phase' && a.phase === job.phase) ?? gone[0] as AgentRecord;
+    const recovery = { at: event.at, agentId: lead.id, phase: job.phase as AgentPhase, reason: event.reason };
+    const resume = event.resumable && lead.sessionId !== undefined ? { resume: { agentId: lead.id, sessionId: lead.sessionId, note: RECOVERY_NOTE } } : {};
+    return touched(job, event, agents, { recoveries: [...(job.recoveries ?? []), recovery], ...resume });
   },
 
   outputs_ok(job, event) {
@@ -303,7 +323,11 @@ const HANDLERS: { [T in JobEventType]: Handler<T> } = {
       if (answerWord(event.answer) !== 'done') return refuse(job, event, 'reply push to push the commits, or done to finish without pushing');
       return moved(job, event, 'done', { park: undefined, feedback: undefined }, 'push_approval: finished without pushing');
     }
-    if (rule.retry) return resumed(from, event.answer);
+    if (rule.retry) {
+      // A job parked because its agent was lost picks the agent's session up again.
+      const { session } = job.park;
+      return resumed(from, event.answer, job.park.lost === true && session !== undefined ? { resume: { ...session, note: RECOVERY_NOTE } } : {});
+    }
     if (approves(event.answer) && rule.approveTo !== undefined) {
       return rule.approveTo === 'done' ? moved(job, event, 'done', { park: undefined, feedback: undefined }, `${kind} approved`) : resumed(rule.approveTo, undefined);
     }

@@ -4,7 +4,7 @@ import { defineToolPlugin } from 'openclaw/plugin-sdk/tool-plugin';
 import { jsonResult } from 'openclaw/plugin-sdk/tool-results';
 import { Type } from 'typebox';
 import { detachedRunner } from './runner.js';
-import { approvalAnswer, jobAnswer, jobBrief, jobCancel, jobEstimate, jobNew, jobStatus, type Execution } from './tools.js';
+import { approvalAnswer, jobAnswer, jobBrief, jobCancel, jobEstimate, jobNew, jobRecover, jobStatus, type Execution } from './tools.js';
 
 const open = (config: { mindHome: string; mindCli: string }): Execution => ({
   home: config.mindHome,
@@ -42,7 +42,7 @@ const jobIdParam = (description: string) => Type.String({ minLength: 1, maxLengt
 export default defineToolPlugin({
   id: 'mind-execution',
   name: 'MIND execution',
-  description: 'Lets an orchestrator estimate, start, follow, brief, answer and cancel MIND jobs, and answer the approval requests policy files for the user.',
+  description: 'Lets an orchestrator estimate, start, follow, brief, answer, recover and cancel MIND jobs, and answer the approval requests policy files for the user.',
   configSchema: Type.Object({
     mindHome: Type.String({ minLength: 1, description: 'Absolute path of the MIND home directory.' }),
     mindCli: Type.String({ minLength: 1, description: 'Absolute path of the mind CLI that runs jobs in the background: the self-contained copy setup installs in MIND home (<mindHome>/runtime/main.js).' }),
@@ -115,6 +115,15 @@ export default defineToolPlugin({
       parameters: Type.Object({ id: jobIdParam('The job id.') }),
       workspaceAccess: false,
       execute: (params, config) => jobCancel(open(config), params),
+    }),
+    tool({
+      name: 'mind_job_recover',
+      label: 'Recover a job',
+      description:
+        'Resume a job whose agent died, for example because the Mac slept or restarted: it continues from its checkpoint in the same Claude session. MIND does this by itself and tells the user, so use it only when the user asks, or when a job shows as working but its agent is gone. It does nothing to a job that is parked, queued, ended or still running, and it says why.',
+      parameters: Type.Object({ id: jobIdParam('The job id.') }),
+      workspaceAccess: false,
+      execute: (params, config) => jobRecover(open(config), params),
     }),
     tool({
       name: 'mind_approval_answer',

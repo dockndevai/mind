@@ -15,7 +15,7 @@ import { runProject, runProjects } from './commands/project.js';
 import { installService } from './commands/service.js';
 import { runWatch } from './commands/watch.js';
 import { runWorkerCommand } from './commands/worker.js';
-import { defaultRunners, openHarness, withWorkers } from '@openclaw-mind/harness';
+import { defaultRunners, holdAwake, openHarness, withWorkers } from '@openclaw-mind/harness';
 import { createDispatcher } from '@openclaw-mind/notify';
 import { runLearn, runLessons } from './commands/learn.js';
 import { runLedger } from './commands/ledger.js';
@@ -221,6 +221,8 @@ async function main(argv: string[]): Promise<number> {
           home: h,
           runners: defaultRunners(),
           rolesDir,
+          // `mind job run` keeps the Mac from idle sleep while it runs agents.
+          keepAwake: (pid) => void holdAwake(pid),
           ...(dispatcher === undefined
             ? {}
             : {
