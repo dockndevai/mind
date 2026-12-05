@@ -661,16 +661,22 @@ The state is one file, `state/stop.json`: `{ stoppedAt, by: 'user-cli' | 'person
 
 Messages to the user follow one contract, applied by a formatter and not left to each agent. Notices that only inform (`checkpoint`, `digest`) are one to three lines and ask nothing; the orchestrator restates them and does not wait for a reply.
 
-- Two to six short sentences. What happened comes first.
+- It reads like a colleague's text. The point comes first, in a line of at most 90 characters, and most notices are one to three short lines.
+- A job is named by its title, trimmed to about 50 characters. Its generated id appears only in the last line, where the user types it.
+- Only what is not zero or empty is said. A morning report with nothing to note is one line.
+- Money, time and sizes are rounded for a person: $0.78, 12 min, 20 GB.
+- A message may start with one marker from a fixed table: ✅ done, ⏸ needs you, ⚠️ problem, ▶️ resumed, 🛑 stopped.
 - A list only for list-shaped data, at most five items.
-- When a decision is needed, the last line is one concrete question, with the options and how to reply.
-- Each job has its own thread in the chat channel. Status, help and board answers are not threaded.
+- When a decision is needed, the last line is one concrete ask with the exact words to reply. A command is offered as a fix only when it fixes the problem; a read-only one is offered as a way to see more.
+- Safety facts stay: what is not pushed, that nothing is written to GitHub, masked secret previews, and what each reply does.
+
+These rules live in one place, `services/notify/src/voice.ts` (the marker table, `shortTitle`, `jobHandle`, `money`, `duration`, `plural`), and every case of `formatForUser` uses it. `services/notify/test/format.test.ts` checks them mechanically against a fixture for every event kind and park reason. `jobHandle` returns the full id, because `mind_job_answer` and `mind job answer` accept nothing shorter. The orchestrator's own replies follow the Voice section of `templates/workspace/SOUL.md`, and `AGENTS.md` tells it to pass a notice on as written unless it has something to add.
 
 A request for a decision names the job, gives the context, then asks. The user's reply is routed back to the waiting agent as a `HumanAnswer`.
 
 ### How it is built (M6)
 
-`services/notify` (`@openclaw-mind/notify`) is the voice. `formatForUser(event)` is the only function that writes a message to the user: a pure function of a `UserEvent` (`packages/contracts/src/notify.ts`). A message is two to six short sentences and what happened comes first. A list appears only for list-shaped data (what a phase left out), at most five and then "and N more". When the user must decide, the last line is one concrete question with the options and how to reply: `approve <job-id>`, `answer <job-id> <text>`, `cancel <job-id>`, `approve <approval-id>` or `deny <approval-id>`. Text an agent wrote is flattened to one line and cut at 300 characters, so it cannot fake a reply line.
+`services/notify` (`@openclaw-mind/notify`) is the voice. `formatForUser(event)` is the only function that writes a message to the user: a pure function of a `UserEvent` (`packages/contracts/src/notify.ts`). A message follows the rules above. A list appears only for list-shaped data (what a phase left out), at most five and then "and N more". When the user must decide, the last line is one concrete question with the options and how to reply: `approve <job-id>`, `answer <job-id> <text>`, `cancel <job-id>`, `approve <approval-id>` or `deny <approval-id>`. Text an agent wrote is flattened to one line and cut at 300 characters, so it cannot fake a reply line.
 
 | Event | When | Decision? |
 |---|---|---|

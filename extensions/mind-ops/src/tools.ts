@@ -1,5 +1,6 @@
 import { execFile } from 'node:child_process';
 import { access } from 'node:fs/promises';
+import type { OpsReport } from '@openclaw-mind/contracts';
 import { formatForUser } from '@openclaw-mind/notify';
 import { buildReport, healthFileSchema, readHealth, SAFE_FIXES, SAFE_FIX_IDS, type HealthFile } from '@openclaw-mind/ops';
 import { z } from 'zod';
@@ -39,7 +40,7 @@ const needCli = (mindCli: string): Promise<void> =>
 export function summarize(health: HealthFile, now: Date) {
   const problems = health.checks
     .filter((c) => c.status !== 'ok')
-    .map((c) => ({ id: c.id, title: c.title, status: c.status, detail: c.detail, since: c.since, ...(c.fixId === undefined ? {} : { safeFix: c.fixId }), ...(c.command === undefined ? {} : { command: c.command }) }));
+    .map((c) => ({ id: c.id, title: c.title, status: c.status, detail: c.detail, since: c.since, ...(c.fixId === undefined ? {} : { safeFix: c.fixId }), ...(c.command === undefined ? {} : { command: c.command }), ...(c.look === undefined ? {} : { look: c.look }) }));
   const counts = { ok: health.checks.filter((c) => c.status === 'ok').length, warn: health.checks.filter((c) => c.status === 'warn').length, fail: health.checks.filter((c) => c.status === 'fail').length };
   const ageMinutes = Math.max(0, Math.round((now.getTime() - Date.parse(health.checkedAt)) / 60_000));
   return {
@@ -77,10 +78,10 @@ const safeJson = (text: string): unknown => {
 };
 
 /** The morning system report as MIND would send it, built now from what is on disk. Writes nothing. */
-export async function systemReport(home: string, input: unknown, now: () => Date = () => new Date()) {
+export async function systemReport(home: string, input: unknown, now: () => Date = () => new Date()): Promise<{ report: OpsReport; message: string }> {
   parseInput(noInput, input);
   const event = await buildReport(home, now(), await readHealth(home));
-  return { date: event.type === 'ops_report' ? event.date : '', sections: event.type === 'ops_report' ? event.sections : [], message: formatForUser(event) };
+  return { report: event, message: formatForUser(event) };
 }
 
 /** Applies one fix from the steward's safe registry through `mind ops fix`. An id outside the registry is refused here and again by the CLI. */

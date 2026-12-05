@@ -19,6 +19,7 @@ import {
   type RunRecord,
   type Schedule,
   type ScheduleCommandName,
+  type ScheduleNews,
   type UserEvent,
 } from '@openclaw-mind/contracts';
 import { appendJsonl, readJsonFile, readJsonl, writeJsonAtomic } from '@openclaw-mind/memory';
@@ -184,7 +185,7 @@ export function openSchedules(deps: SchedulesDeps) {
     }
   }
 
-  const notice = (s: Schedule, key: string, text: string, at: Date): UserEvent => ({ type: 'schedule_notice', schedule: s.id, owner: s.owner, title: s.title, text, key, at: at.toISOString() });
+  const notice = (s: Schedule, key: string, news: ScheduleNews, at: Date): UserEvent => ({ type: 'schedule_notice', schedule: s.id, owner: s.owner, title: s.title, key, ...news, at: at.toISOString() });
 
   /** Fires `slot` of `s`, logs it and updates the schedule. Caller holds the lock. */
   async function record(list: Schedule[], s: Schedule, slot: Date, at: Date, manual: boolean, fired: Fired): Promise<{ run: RunRecord; list: Schedule[] }> {
@@ -316,12 +317,12 @@ export function openSchedules(deps: SchedulesDeps) {
           runs.push(done.run);
           result.fired.push(done.run);
           if (fired.notify === 'cap') capped.set(s.owner, [...(capped.get(s.owner) ?? []), s]);
-          if (fired.notify === 'failure') result.events.push(notice(s, `failed:${s.id}:${slot.toISOString()}`, `Scheduled work "${s.title}" did not run: ${fired.detail}.`, at));
+          if (fired.notify === 'failure') result.events.push(notice(s, `failed:${s.id}:${slot.toISOString()}`, { news: 'failed', detail: fired.detail }, at));
         }
         for (const [owner, list] of capped) {
           const first = list[0] as Schedule;
           const hit = await capReached(await jobs(), at);
-          result.events.push(notice(first, `cap:${localDate(at)}:${owner}`, `Scheduled work was held back: today's spend${hit === undefined ? '' : ` ($${hit.spent.toFixed(2)})`} has reached the daily cost cap${hit === undefined ? '' : ` ($${hit.cap.toFixed(2)})`}. Skipped this time: ${list.map((s) => `"${s.title}"`).join(', ')}. It runs again at its next slot once the day's spend allows.`, at));
+          result.events.push(notice(first, `cap:${localDate(at)}:${owner}`, { news: 'capped', skipped: list.map((s) => s.title), ...(hit === undefined ? {} : { spentUsd: hit.spent, capUsd: hit.cap }) }, at));
         }
         if (result.fired.length > 0) await writeAll(all);
         return result;

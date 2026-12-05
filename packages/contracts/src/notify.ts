@@ -71,6 +71,36 @@ export interface TriageNoticeItem {
   summary: string;
 }
 
+/** One check that is not ok in the morning report. `fix` is a command that puts it right; `look` only shows more. */
+export interface OpsReportProblem {
+  title: string;
+  status: 'warn' | 'fail';
+  detail: string;
+  fix?: string;
+  look?: string;
+}
+
+/** The morning system report's content. The formatter says only what is not zero or empty. */
+export interface OpsReport {
+  date: string;
+  /** Absent when no check has run yet. */
+  health?: { total: number; problems: OpsReportProblem[]; autoFixed: string[] };
+  /** What ended yesterday. */
+  jobs: { done: { job: string; title: string }[]; cancelled: number; failed: { job: string; title: string; reason: string }[] };
+  spend: { yesterdayUsd: number; capUsd: number; weekUsd: number };
+  /** The overnight reflection, when one ran in the last day. */
+  learned?: { added: number; updated: number; retired: number } | { failed: string };
+  waiting: { jobs: { job: string; title: string; reason: string }[]; approvals: { id: string; question: string }[]; triage: string[] };
+  /** The newest outcomes of scheduled work, as loosely as the run log says them. */
+  schedules: { name: string; outcome: string }[];
+}
+
+/**
+ * What a schedule has to say. `reply`: a resident's answer to a scheduled prompt. `failed`: the run did not happen,
+ * and why. `capped`: the day's spend held these schedules back.
+ */
+export type ScheduleNews = { news: 'reply'; text: string } | { news: 'failed'; detail: string } | { news: 'capped'; skipped: string[]; spentUsd?: number; capUsd?: number };
+
 /**
  * Everything the user is told about: when they are needed, when something is wrong, when a job ends, and, unless
  * `notify.progress` is `quiet`, the milestones in between (`checkpoint`) and a periodic `digest`.
@@ -82,8 +112,8 @@ export type UserEvent =
   | ({ type: 'plan_hold'; estimate?: JobEstimate } & AboutJob)
   /** Any other reason a job parks for the user. */
   | ({ type: 'parked'; kind: ParkKind; from: AgentPhase; reason: string; missing: string[] } & AboutJob)
-  /** Policy asked the user whether an agent may do something. */
-  | ({ type: 'approval'; id: string; job?: string; role: string; context: string; question: string } & About)
+  /** Policy asked the user whether an agent may do something: `action` is the command or named action, `reason` why it asks. */
+  | ({ type: 'approval'; id: string; job?: string; role: string; action: string; reason: string } & About)
   /** A phase has run for the escalation time without finishing. */
   | ({ type: 'stalled'; phase: string; minutes: number } & AboutJob)
   /** The sweep found an agent whose process is gone. */
@@ -102,18 +132,18 @@ export type UserEvent =
   | ({ type: 'daily_summary'; job: string; date: string; todayUsd: number; capUsd: number; weekUsd: number; jobs: DailySummaryJob[]; parkedOnBudget: { job: string; title: string; reason: string }[] } & About)
   /** Issue triage found new or updated issues. Nothing is written to GitHub until the user answers. */
   | ({ type: 'triage'; items: TriageNoticeItem[] } & About)
-  /** Something a schedule has to say: a resident's reply to a scheduled prompt, or why scheduled work was skipped. `owner` is the orchestrator that speaks it; `key` makes it say-once. Informational. */
-  | ({ type: 'schedule_notice'; schedule: string; owner: string; title: string; text: string; key: string } & About)
+  /** Something a schedule has to say. `owner` is the orchestrator that speaks it; `key` makes it say-once. Informational. */
+  | ({ type: 'schedule_notice'; schedule: string; owner: string; title: string; key: string } & ScheduleNews & About)
   /** The kill switch was thrown. `halted` are the jobs whose agents were stopped. Informational. */
   | ({ type: 'stopped'; by: 'user-cli' | 'persona'; reason?: string; halted: { job: string; title: string; phase: string }[]; queued: number } & About)
   /** The kill switch was lifted. `resumed` are the jobs that go on from where they stopped. Informational. */
   | ({ type: 'resumed'; resumed: { job: string; title: string; phase: string }[] } & About)
-  /** A system health check turned warn or fail. Raised once; `fix` is the exact command the user can run, when there is one. Nothing is waiting on a reply. */
-  | ({ type: 'ops_alert'; check: string; title: string; status: 'warn' | 'fail'; detail: string; fix?: string } & About)
+  /** A system health check turned warn or fail. Raised once. `fix` is the exact command that puts it right, when there is one; `look` is a read-only command that shows more. Nothing is waiting on a reply. */
+  | ({ type: 'ops_alert'; check: string; title: string; status: 'warn' | 'fail'; detail: string; fix?: string; look?: string } & About)
   /** A check that raised an alert is ok again. Informational. */
   | ({ type: 'ops_recovered'; check: string; title: string } & About)
-  /** The morning system report, once a local day: `sections` are headed lists of lines. Informational. */
-  | ({ type: 'ops_report'; date: string; sections: { heading: string; lines: string[] }[] } & About)
+  /** The morning system report, once a local day. Informational. */
+  | ({ type: 'ops_report' } & OpsReport & About)
   /** `mind notify test`: proves a message reaches the user. Nothing is waiting on it. */
   | ({ type: 'test' } & About);
 

@@ -146,7 +146,7 @@ describe('a job action', () => {
     t.clock.t = at(2, 9, 1);
     const r = await t.s.sweep();
     expect(r.fired[0]).toMatchObject({ outcome: 'failed', detail: expect.stringContaining('is not a directory') });
-    expect(r.events).toEqual([expect.objectContaining({ type: 'schedule_notice', owner: 'bruce', text: expect.stringContaining('did not run') })]);
+    expect(r.events).toEqual([expect.objectContaining({ type: 'schedule_notice', owner: 'bruce', news: 'failed' })]);
   });
 
   it('is skipped when its estimate is over the per-run limit', async () => {
@@ -178,7 +178,7 @@ describe('the daily cost cap', () => {
     expect(t.calls.command).toHaveLength(1);
     expect((await t.harness.jobs.list()).jobs.map((j) => j.id)).toEqual(['spent']);
     expect(r.events).toHaveLength(1);
-    expect(r.events[0]).toMatchObject({ type: 'schedule_notice', owner: 'bruce', key: 'cap:2026-12-02:bruce', text: expect.stringContaining('daily cost cap') });
+    expect(r.events[0]).toMatchObject({ type: 'schedule_notice', owner: 'bruce', key: 'cap:2026-12-02:bruce', news: 'capped' });
 
     // The next day starts a fresh budget.
     t.clock.t = at(3, 9, 1);

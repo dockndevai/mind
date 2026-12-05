@@ -12,7 +12,7 @@ import { NOTIFY_DRY_RUN_ENV, NOTIFY_FILE_ENV, resolveNotifier } from '../src/not
 import { FakeOpenClaw } from './fake-openclaw.js';
 import { answersFor, makeHarness } from './harness.js';
 
-const TEST_TEXT = 'This is a test message from MIND. If you can read it, job updates will reach you here. There is nothing to answer.';
+const TEST_TEXT = 'Test from MIND. If you can read this, job updates will reach you here. No need to reply.';
 
 /** An `openclaw` that records its arguments and answers like `message send --json`. */
 function recordingExec(result: Partial<ExecResult> = {}) {

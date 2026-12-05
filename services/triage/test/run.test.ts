@@ -190,10 +190,10 @@ describe('the notice', () => {
     expect(r.announced).toBe(true);
     expect(events).toHaveLength(1);
     const text = formatForUser(events[0] as UserEvent);
-    expect(text).toContain('3 new or updated issues (1 critical, 1 high, 1 low)');
+    expect(text).toContain('3 issues to triage: 1 critical, 1 high, 1 low.');
     expect(text).toMatch(/T3 \[bug\/critical\] widgets#14 Data loss on save/);
     expect(text).toMatch(/T1 \[bug\/high\] widgets#\d+ Login loops forever/);
-    expect(text).toContain('label T3, fix T3, reply T3, or dismiss T3');
+    expect(text).toContain('Reply "fix T3", "label T3", "reply T3", or "dismiss T3".');
     expect(text.indexOf('critical]')).toBeLessThan(text.indexOf('high]'));
 
     // A quiet run says nothing more.

@@ -31,7 +31,7 @@ describe('what the notifier is told about a message', () => {
   it('names no job for an approval no job asked for', async () => {
     const notifier = spy();
     const d = createDispatcher({ home: await home(), notifier });
-    await d.notify({ type: 'approval', id: 'ap_1a2b3c4d', role: 'builder', context: 'The builder wants to run "x".', question: 'Go ahead?', at: '2026-12-02T09:00:00.000Z' });
+    await d.notify({ type: 'approval', id: 'ap_1a2b3c4d', role: 'builder', action: 'x', reason: 'x is not on the list.', at: '2026-12-02T09:00:00.000Z' });
     expect(notifier.calls.map((c) => c.about)).toEqual([{ kind: 'approval' }]);
   });
 });
@@ -43,7 +43,7 @@ describe('the dispatcher', () => {
     const r = await d.notify(parked('j1'));
     expect(r.delivery).toBe('sent');
     expect(notifier.sent).toEqual([r.text]);
-    expect(r.text).toContain('Job j1 (Title of j1) is paused in build');
+    expect(r.text).toContain('"Title of j1"');
   });
 
   it('skips an event whose key it already sent, even from another dispatcher and even after the window', async () => {
@@ -115,7 +115,7 @@ describe('the dispatcher', () => {
     const c = clock();
     const notifier = createFakeNotifier();
     const d = createDispatcher({ home: await home(), notifier, now: c.now });
-    const approval = (id: string): UserEvent => ({ type: 'approval', id, role: 'persona', context: 'The persona wants to run "x".', question: 'Should it go ahead?', at: '2026-12-02T09:00:00.000Z' });
+    const approval = (id: string): UserEvent => ({ type: 'approval', id, role: 'persona', action: 'x', reason: 'x is not on the list.', at: '2026-12-02T09:00:00.000Z' });
     expect((await d.notify(approval('ap_1'))).delivery).toBe('sent');
     expect((await d.notify(approval('ap_1'))).delivery).toBe('duplicate');
     expect((await d.notify(approval('ap_2'))).delivery).toBe('rate_limited');
@@ -177,8 +177,8 @@ describe('system steward notices', () => {
     expect((await d.notify(alert('gateway', '2026-12-05T08:00:00.000Z'))).delivery).toBe('duplicate');
     // The same check breaking again later is a new occurrence.
     expect((await d.notify(alert('gateway', '2026-12-05T09:00:00.000Z'))).delivery).toBe('sent');
-    expect((await d.notify({ type: 'ops_report', date: '2026-12-05', sections: [], at: '2026-12-05T08:05:00.000Z' })).delivery).toBe('sent');
-    expect((await d.notify({ type: 'ops_report', date: '2026-12-05', sections: [], at: '2026-12-05T08:06:00.000Z' })).delivery).toBe('duplicate');
+    expect((await d.notify({ type: 'ops_report', date: '2026-12-05', jobs: { done: [], cancelled: 0, failed: [] }, spend: { yesterdayUsd: 0, capUsd: 30, weekUsd: 0 }, waiting: { jobs: [], approvals: [], triage: [] }, schedules: [], at: '2026-12-05T08:05:00.000Z' })).delivery).toBe('sent');
+    expect((await d.notify({ type: 'ops_report', date: '2026-12-05', jobs: { done: [], cancelled: 0, failed: [] }, spend: { yesterdayUsd: 0, capUsd: 30, weekUsd: 0 }, waiting: { jobs: [], approvals: [], triage: [] }, schedules: [], at: '2026-12-05T08:06:00.000Z' })).delivery).toBe('duplicate');
     expect(notifier.sent).toHaveLength(4);
   });
 });

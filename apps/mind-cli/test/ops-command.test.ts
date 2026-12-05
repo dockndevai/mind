@@ -39,8 +39,8 @@ describe('mind ops check', () => {
     const code = await runOps({ home: h, action: 'check', args: [] }, await deps(), (l) => out.push(l), ctxFor(h, healthyProbes({ live: async () => ({ takenAt: NOW.toISOString(), disks: [{ volume: 'd', mount: '/', sizeBytes: 1e12, usedBytes: 9e11, freeBytes: 8 * 1024 ** 3, usedPercent: 90 }] }) })));
     expect(code).toBe(0);
     expect(out.some((l) => l.startsWith('ok    OpenClaw Gateway'))).toBe(true);
-    expect(out).toContain('warn  Free disk space: 8.0 GB free on /. Below 10 GB.');
-    expect(out).toContain('      Fix: mind machine live');
+    expect(out).toContain('warn  Free disk space: Disk is filling up: 8.0 GB free on /. Clear some space before it drops under 5 GB.');
+    expect(out).toContain('      See: mind machine live');
     expect((await readHealth(h))?.checks.length).toBeGreaterThan(10);
   });
 
@@ -49,7 +49,7 @@ describe('mind ops check', () => {
     const out: string[] = [];
     const code = await runOps({ home: h, action: 'check', args: [] }, await deps(), (l) => out.push(l), ctxFor(h, healthyProbes({ gatewayRunning: async () => false })));
     expect(code).toBe(1);
-    expect(out).toContain('FAIL  OpenClaw Gateway: The Gateway is not running, so Banner cannot receive messages.');
+    expect(out).toContain("FAIL  OpenClaw Gateway: The Gateway is down, so Banner can't get messages.");
     expect(out).toContain('      Fix: openclaw gateway start');
   });
 
@@ -102,7 +102,7 @@ describe('mind ops report', () => {
     const harness = await makeHarness({ env: { [NOTIFY_FILE_ENV]: file } });
     const out: string[] = [];
     expect(await runOps({ home: h, action: 'report', args: [], now: () => NOW }, harness.deps, (l) => out.push(l))).toBe(0);
-    expect(out[0]?.split('\n')[0]).toBe('MIND system report for 2026-12-05.');
+    expect(out[0]?.split('\n')).toEqual(['Morning: $0 spent.', '- No health check has run yet. Run: mind ops check']);
     await expect(readFile(file, 'utf8')).rejects.toThrow();
 
     expect(await runOps({ home: h, action: 'report', args: [], send: true, now: () => NOW }, harness.deps, (l) => out.push(l))).toBe(0);
@@ -159,8 +159,8 @@ describe('mind watch and the steward', () => {
     );
     expect(code).toBe(0);
     expect(turns).toEqual([NOW]);
-    expect(notifier.sent).toEqual(['MIND system check: OpenClaw Gateway is fine again. Nothing to do.']);
-    expect(out).toContain('Told you: MIND system check: OpenClaw Gateway is fine again. Nothing to do.');
+    expect(notifier.sent).toEqual(['✅ OpenClaw Gateway is back to normal.']);
+    expect(out).toContain('Told you: ✅ OpenClaw Gateway is back to normal.');
   });
 
   it('gives no way to send when nobody can be told, and survives a steward that throws', async () => {

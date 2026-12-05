@@ -44,15 +44,15 @@ describe('alerts across sweeps', () => {
     await turn(20);
     await turn(30);
     expect(h.notifier.sent).toHaveLength(1);
-    expect(h.notifier.sent[0]).toContain('OpenClaw Gateway is failing');
-    expect(h.notifier.sent[0]).toContain('openclaw gateway start');
+    expect(h.notifier.sent[0]).toMatch(/^⚠️ The Gateway is down/);
+    expect(h.notifier.sent[0]).toContain('Fix: openclaw gateway start');
 
     gateway = true;
     await turn(40);
     await turn(50);
     await turn(60);
     expect(h.notifier.sent).toHaveLength(2);
-    expect(h.notifier.sent[1]).toContain('OpenClaw Gateway is fine again');
+    expect(h.notifier.sent[1]).toBe('✅ OpenClaw Gateway is back to normal.');
     expect(await openAlerts(f.home).active()).toEqual([]);
 
     // It can break again, and the user hears about that too.
@@ -80,8 +80,8 @@ describe('alerts across sweeps', () => {
     await turn(0);
     freeGb = 3;
     await turn(10);
-    expect(h.notifier.sent.map((t) => t.includes('worth a look') || t.includes('is failing'))).toEqual([true, true]);
-    expect(h.notifier.sent.some((t) => t.includes('fine again'))).toBe(false);
+    expect(h.notifier.sent.map((t) => t.split('\n')[0])).toEqual(['⚠️ Disk is filling up: 8.0 GB free on /.', '⚠️ Disk is nearly full: only 3.0 GB free on /.']);
+    expect(h.notifier.sent.some((t) => t.includes('back to normal'))).toBe(false);
   });
 
   it('retries a notice whose send failed, because the alert is still open', async () => {

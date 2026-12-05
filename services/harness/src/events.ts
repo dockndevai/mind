@@ -37,7 +37,7 @@ const branchOf = (job: Job): string => {
 };
 
 /** A request policy filed for the user, as the event the formatter writes up. */
-export const approvalEvent = (a: Approval): UserEvent => ({ type: 'approval', id: a.id, ...(a.jobId === undefined ? {} : { job: a.jobId }), role: a.role, context: a.context, question: a.question, at: a.ts });
+export const approvalEvent = (a: Approval): UserEvent => ({ type: 'approval', id: a.id, ...(a.jobId === undefined ? {} : { job: a.jobId }), role: a.role, action: a.action, reason: a.reason, at: a.ts });
 
 function parkedEvent(job: Job): UserEvent | undefined {
   const park = job.park;
