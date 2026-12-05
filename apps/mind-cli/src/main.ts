@@ -7,6 +7,7 @@ import { detachedJobRunner, detachedReflector } from './detach.js';
 import { runBudget } from './commands/budget.js';
 import { runDecide, runDecisions } from './commands/decide.js';
 import { runDoctor } from './commands/doctor.js';
+import { runEvalBanner, realEvalDeps } from './commands/eval.js';
 import { runHire } from './commands/hire.js';
 import { runJob } from './commands/job.js';
 import { runMachine } from './commands/machine.js';
@@ -58,6 +59,7 @@ const USAGE = `Usage:
   mind skills [--home <dir>]
   mind skill propose|review|approve|accept|equip ...   (mind skill for details)
   mind hire --plan <plan.md> [--job <id>] [--home <dir>]   dry run
+  mind eval banner [--agent banner] [--case <id>]... [--category <c>] [--baseline <file>] [--tolerance <points>] [--dry-run] [--max-minutes <n>] [--max-cost <usd>] [--profile <name>] [--home <dir>]   score the orchestrator against evals/banner/cases.json with real agent turns
   mind budget [--json] | set <key> <value> [--home <dir>]   spend against the daily cap and each job's estimate; change a limit
   mind job new|advance|run|status|estimate|answer|brief|cancel|prune ...   (mind job for details)
   mind policy check "<command>" [--role r] [--project p] [--cwd dir] [--worktree dir] [--branch b] [--home <dir>]
@@ -153,6 +155,13 @@ async function main(argv: string[]): Promise<number> {
       effect: { type: 'string' },
       'no-openclaw': { type: 'boolean', default: false },
       'dry-run': { type: 'boolean', default: false },
+      agent: { type: 'string' },
+      case: { type: 'string', multiple: true },
+      category: { type: 'string' },
+      baseline: { type: 'string' },
+      tolerance: { type: 'string' },
+      'max-minutes': { type: 'string' },
+      'max-cost': { type: 'string' },
       'install-service': { type: 'boolean', default: false },
       'launch-agents-dir': { type: 'string' },
       'systemd-user-dir': { type: 'string' },
@@ -243,6 +252,30 @@ async function main(argv: string[]): Promise<number> {
         { home, action, args, repo: values.repo, title: values.title, type: values.type, project: values.project, tags: values.tags, planFirst: values['plan-first'], runner: values.runner, issue: values.issue, orchestrator: values.orchestrator, base: values.base, briefFile: values['brief-file'], text: values.text, file: values.file, olderThan: values['older-than'], apply: values.apply },
         deps.print,
         makeHarness,
+      );
+    }
+    case 'eval': {
+      if (positionals[0] !== 'banner') {
+        console.error('Usage: mind eval banner [--agent banner] [--case <id>]... [--category <c>] [--baseline <file>] [--tolerance <points>] [--dry-run]');
+        return 2;
+      }
+      const num = (name: string, raw: string | undefined): number | undefined | 'bad' => {
+        if (raw === undefined) return undefined;
+        const n = Number(raw);
+        if (raw.trim() === '' || !Number.isFinite(n) || n < 0) {
+          console.error(`--${name} must be a number of zero or more, got "${raw}"`);
+          return 'bad';
+        }
+        return n;
+      };
+      const tolerance = num('tolerance', values.tolerance);
+      const maxMinutes = num('max-minutes', values['max-minutes']);
+      const maxCostUsd = num('max-cost', values['max-cost']);
+      if (tolerance === 'bad' || maxMinutes === 'bad' || maxCostUsd === 'bad') return 2;
+      return runEvalBanner(
+        { home, agent: values.agent, ids: values.case, category: values.category, baseline: values.baseline, tolerance, dryRun: values['dry-run'], maxMinutes, maxCostUsd },
+        realEvalDeps(values.profile, deps.makeOpenClaw(values.profile)),
+        deps.print,
       );
     }
     case 'budget': {

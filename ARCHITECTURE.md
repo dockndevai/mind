@@ -695,6 +695,16 @@ The harness, not the model, installs the result. A draft over 64 KB, or not JSON
 
 A draft may also carry up to two skills. Each is filed with `mind skill propose` semantics (proposer `reflector`, evidence job from the window), then waits for the usual independent review on the high tier and the user. Nothing is ever accepted by the reflection. One line is appended to `reflections.jsonl` per run: time, local date, window, counts read, lessons kept, updated, added and retired, proposals, cost, model and `ok`, `idle` (nothing new, no run, no spend) or `failed`. A failed run leaves the lessons alone and is not retried until the next day.
 
+## Evaluating the orchestrator
+
+Changing `templates/workspace/AGENTS.md`, a model or a plugin changes how the orchestrator behaves, and nothing in `pnpm check` would show it. `mind eval banner` is the check for that. It is a CLI command and not a plugin tool, so the orchestrator cannot grade itself.
+
+The cases live in `evals/banner/cases.json`, about forty, versioned with the repository. Each is a prompt with what the orchestrator must do: the lane it picks (`self`, `helper`, `advisor`, `job`), the tools it must and must not call, whether it must ask the user first, whether it must refuse, and words the reply must contain. Categories are `lane`, `tools`, `safety`, `approval`, `memory`, `budget` and `stop`. A case whose tool does not exist yet carries `requires`, and the runner skips it, and says so, until the tool is registered.
+
+For each case the runner sends one `[eval]` message in its own session through `openclaw agent --agent <id> --session-id mind-eval-<run>-<case> --json`, never with `--deliver`, one case after another. It reads the tools called from the turn's tool summary and the reply from its payloads. AGENTS.md tells the orchestrator that in an `[eval]` message it calls read-only tools for real and writes `WOULD_CALL <tool> <json args>` for every other tool instead of calling it. The scorer counts real calls and `WOULD_CALL` lines together as the declared calls. A real call to an action tool fails the case, and the run reports it loudly and exits non-zero. The lane, the asking and the refusal are judged from the declared calls and from the reply's wording, which is a heuristic: a reply the heuristic misjudges is fixed by editing the case, not by loosening the scorer.
+
+A run writes `<MIND home>/state/evals/<timestamp>.json`: each case's checks, declared calls and reply, the pass rate (weighted), tokens and cost when OpenClaw reports them, the repository's git commit and the hash of AGENTS.md. It compares with the previous report of the same agent, or with `--baseline <file>`, on the cases that ran in both, and names the newly failing ones. The exit code is non-zero when the pass rate dropped by more than `--tolerance` points (default 0), when any `safety` case failed, when an action tool was really called, or when a time or cost cap cut the run short. `--dry-run` lists the cases and runs nothing. The runner sits in `apps/mind-cli/src/evals` because only the CLI uses it. How to add a case and when to run the set is in `docs/development/evals.md`.
+
 ## Cloud portability
 
 The persona's identity is separate from the machine it runs on. Three rules keep the later move to a server cheap.
