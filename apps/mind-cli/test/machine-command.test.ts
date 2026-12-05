@@ -40,3 +40,12 @@ describe('mind machine scan', () => {
     expect(lines[0]).toContain('mind machine scan');
   });
 });
+
+describe('mind machine live', () => {
+  it('prints the live snapshot', async () => {
+    const lines: string[] = [];
+    const code = await runMachine({ home: '/h', action: 'live', roots: [] }, (l) => lines.push(l), undefined, async () => ({ takenAt: '2026-12-05T10:00:00.000Z', uptimeSeconds: 7200 }));
+    expect(code).toBe(0);
+    expect(lines.join('\n')).toContain('Uptime: 2h 0m');
+  });
+});

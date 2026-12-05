@@ -1,10 +1,11 @@
 # @openclaw-mind/mind-core
 
-The first MIND extension. It adds one agent tool to OpenClaw:
+The first MIND extension. It adds these agent tools to OpenClaw (`mind_machine_scan`, `mind_machine_live` and `mind_repo_find` read the Mac, see ARCHITECTURE.md, Machine inventory):
 
 | Tool | What it returns |
 |---|---|
 | `mind_status` | The MIND version, the MIND home path, the orchestrators, and the setup steps applied on this machine, read from `<MIND home>/mind.config.json`. |
+| `mind_machine_live` | The Mac right now, read-only: free disk, memory, CPU load, top 5 programs, battery, thermal state, uptime. Optional `sections` limits it. |
 
 This package is also the template for new extensions. See [docs/development/extensions.md](../../docs/development/extensions.md).
 

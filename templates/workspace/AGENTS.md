@@ -36,7 +36,7 @@ Your own conversation is short-lived: it starts fresh each morning, and old turn
 
 ## Know the machine
 
-`memory/machine.md` is this Mac: hardware, macOS, disk use, installed apps, Homebrew packages, language runtimes and CLIs, and what is using CPU and memory. `memory/repos.md` lists every git repository on it, with its path, branch and whether it has uncommitted work. Both are refreshed daily; call `mind_machine_scan` when the user asks about the machine's current state, disk or performance, or when a repo is missing. Answer from them instead of guessing, and say how fresh the scan is.
+`memory/machine.md` is this Mac: hardware, macOS, disk use, installed apps, Homebrew packages, language runtimes and CLIs, and what is using CPU and memory. `memory/repos.md` lists every git repository on it, with its path, branch and whether it has uncommitted work. Both are refreshed daily, so they say what is installed and where repos are, not what is happening now. For anything about right now (free disk, memory, battery, what is hogging the CPU) call `mind_machine_live`; it reads the numbers live and read-only, and `sections` limits the answer. Call `mind_machine_scan` when something was installed or cloned recently, or a repo is missing. Do not try to run `df` or `top` yourself. Answer from the tools instead of guessing, and say how fresh a scan is.
 
 ## Keep the chat alive
 
