@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { graphSimilarJobs, rebuildIfDue } from '@openclaw-mind/graph';
 import { rescanIfStale } from '@openclaw-mind/inventory';
 import { parseArgs } from 'node:util';
 import { OpenClawCli } from './openclaw/cli.js';
@@ -8,6 +9,7 @@ import { runBudget } from './commands/budget.js';
 import { runDecide, runDecisions } from './commands/decide.js';
 import { runDoctor } from './commands/doctor.js';
 import { runEvalBanner, realEvalDeps } from './commands/eval.js';
+import { runGraph } from './commands/graph.js';
 import { runHire } from './commands/hire.js';
 import { runJob } from './commands/job.js';
 import { runMachine } from './commands/machine.js';
@@ -59,6 +61,7 @@ const USAGE = `Usage:
   mind decide "<title>" --decision "<text>" --why "<rationale>" [--project <p>] [--home <dir>]
   mind decisions [--project <p>] [--home <dir>]
   mind ledger [--role <r>] [--skills a,b] [--failing] [--home <dir>]
+  mind graph build | find <type> [text] | show <id> [--depth n] | similar --repo <path> --type <t> [--text "..."]   one typed graph over everything MIND knows: jobs, repos, projects, agents, skills, lessons, decisions; mind graph for details
   mind routes [--kind <k>] [--orchestrator <id>] [--json] [--home <dir>]
   mind residents [--home <dir>]
   mind residents seed [--preset team] [--home <dir>]
@@ -137,6 +140,7 @@ async function main(argv: string[]): Promise<number> {
       json: { type: 'boolean', default: false },
       tier: { type: 'string' },
       text: { type: 'string' },
+      depth: { type: 'string' },
       file: { type: 'string' },
       by: { type: 'string' },
       evidence: { type: 'string' },
@@ -258,6 +262,7 @@ async function main(argv: string[]): Promise<number> {
           home: h,
           runners: defaultRunners(),
           rolesDir,
+          similarJobs: graphSimilarJobs(h),
           // `mind job run` keeps the Mac from idle sleep while it runs agents.
           keepAwake: (pid) => void holdAwake(pid),
           ...(dispatcher === undefined
@@ -293,7 +298,7 @@ async function main(argv: string[]): Promise<number> {
         { home, action, args, json: values.json, cadence: values.cadence, title: values.title, owner: values.orchestrator, repo: values.repo, project: values.project, type: values.type, text: values.text, briefFile: values['brief-file'], agent: values.agent, prompt: values.prompt, command: values.command, maxCost: values['max-cost'], slot: values.slot },
         deps.print,
         {
-          harness: () => withWorkers(openHarness({ home, runners: defaultRunners(), rolesDir }), { home }),
+          harness: () => withWorkers(openHarness({ home, runners: defaultRunners(), rolesDir, similarJobs: graphSimilarJobs(home) }), { home }),
           launch: detachedScheduleLaunchers({ home, cli }),
           turn: openclawAgentTurn({ profile }),
           notifier: () => resolveNotifier(home, deps),
@@ -345,6 +350,10 @@ async function main(argv: string[]): Promise<number> {
       if (command === 'projects') return runProjects({ home }, deps.print);
       return runProject({ home, action, args, repo: values.repo, maxActive: values['max-active'], policy: values.policy, worker: values.worker }, deps.print);
     }
+    case 'graph': {
+      const [action, ...args] = positionals;
+      return runGraph({ home, action, args, depth: values.depth, since: values.since, repo: values.repo, project: values.project, type: values.type, text: values.text, skills: values.skills }, deps.print);
+    }
     case 'machine':
       return runMachine({ home, action: positionals[0], roots: values.root ?? [] }, deps.print);
     case 'notify': {
@@ -379,7 +388,7 @@ async function main(argv: string[]): Promise<number> {
       const stop = new AbortController();
       process.once('SIGINT', () => stop.abort());
       process.once('SIGTERM', () => stop.abort());
-      return runWatch({ home, once: values.once, signal: stop.signal, notifier: await resolveNotifier(home, deps), launch: detachedJobRunner(home), schedules: detachedScheduleLaunchers({ home, cli: serviceCli(home), job: false }), rescan: (h) => rescanIfStale({ home: h }), reflect: (h, now) => triggerReflection(h, detachedReflector(h, serviceCli(h)), now), settleTriage: (h) => settleTriage(h, { github: ghCli() }), ops: (h, now, send) => runOpsTick(h, deps, now, send) }, deps.print);
+      return runWatch({ home, once: values.once, signal: stop.signal, notifier: await resolveNotifier(home, deps), launch: detachedJobRunner(home), schedules: detachedScheduleLaunchers({ home, cli: serviceCli(home), job: false }), rescan: (h) => rescanIfStale({ home: h }), graph: (h, now) => rebuildIfDue(h, now), reflect: (h, now) => triggerReflection(h, detachedReflector(h, serviceCli(h)), now), settleTriage: (h) => settleTriage(h, { github: ghCli() }), ops: (h, now, send) => runOpsTick(h, deps, now, send) }, deps.print);
     }
     case 'worker': {
       const [action, ...args] = positionals;

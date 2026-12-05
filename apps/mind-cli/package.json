@@ -19,6 +19,7 @@
     "@clack/prompts": "^1.9.0",
     "@openclaw-mind/agents": "workspace:*",
     "@openclaw-mind/contracts": "workspace:*",
+    "@openclaw-mind/graph": "workspace:*",
     "@openclaw-mind/harness": "workspace:*",
     "@openclaw-mind/inventory": "workspace:*",
     "@openclaw-mind/memory": "workspace:*",

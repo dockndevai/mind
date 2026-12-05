@@ -7,8 +7,11 @@ export type ProgressMode = (typeof PROGRESS_MODES)[number];
 /** What the history of finished jobs says a new one will take. ARCHITECTURE: Estimates. */
 export interface JobEstimate {
   type: JobType;
-  /** `defaults` when there is no history to go on, which the sentence says. */
-  basis: 'project' | 'type' | 'defaults';
+  /**
+   * Which history the figures come from: `similar` (the knowledge graph's closest finished jobs), `project` (the project's or
+   * repository's own), `type` (every job of the type), or `defaults` when there is none, which the sentence says.
+   */
+  basis: 'similar' | 'project' | 'type' | 'defaults';
   /** Finished jobs the figures come from. 0 for defaults. */
   basedOn: number;
   /** Time agents worked, not time parked for the user or queued. */
@@ -35,6 +38,6 @@ export const duration = (minutes: number): string => (minutes < 60 ? `${Math.max
 export function estimateSentence(e: JobEstimate): string {
   const spend = `${money(e.costUsd.median)} and ${kilo(e.tokens.median)} tokens`;
   if (e.basis === 'defaults') return `No history yet, so this is a rough default for a ${e.type} job: about ${duration(e.minutes.median)} (up to ${duration(e.minutes.p80)}), ${spend}.`;
-  const from = `${e.basedOn} finished ${e.type} job${e.basedOn === 1 ? '' : 's'}${e.basis === 'project' ? ' in this project' : ''}`;
+  const from = `${e.basedOn} finished ${e.type} job${e.basedOn === 1 ? '' : 's'}${e.basis === 'project' ? ' in this project' : e.basis === 'similar' ? ' like this one' : ''}`;
   return `Based on ${from}: about ${duration(e.minutes.median)} (80% finished within ${duration(e.minutes.p80)}), ${spend} at the median.`;
 }

@@ -7,6 +7,7 @@ export * from './machine.js';
 export * from './memory.js';
 export * from './notify.js';
 export * from './office.js';
+export * from './ontology.js';
 export * from './policy.js';
 export * from './probe.js';
 export * from './progress.js';

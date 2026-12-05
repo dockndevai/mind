@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { closeSync, mkdirSync, openSync } from 'node:fs';
 import { access } from 'node:fs/promises';
 import { join } from 'node:path';
+import { parseEntityId } from '@openclaw-mind/contracts';
 import { orchestratorsWithLessons, readLessons, readReflections } from '@openclaw-mind/harness';
 import { z } from 'zod';
 
@@ -12,7 +13,16 @@ export function parseInput<S extends z.ZodType>(schema: S, input: unknown): z.ou
   throw new Error(`Invalid input: ${parsed.error.issues.map((i) => `${i.path.join('.') || '(input)'}: ${i.message}`).join('; ')}`);
 }
 
-export const lessonsInput = z.object({ filter: z.string().trim().min(1).max(200).optional() }).strict();
+export const lessonsInput = z
+  .object({
+    filter: z.string().trim().min(1).max(200).optional(),
+    about: z
+      .string()
+      .trim()
+      .refine((id) => parseEntityId(id) !== undefined, 'not an entity id: use <type>:<key>, such as repo:/abs/path, project:<name>, skill:<name> or job:<id>')
+      .optional(),
+  })
+  .strict();
 export const noInput = z.object({}).strict();
 
 /**
@@ -20,9 +30,9 @@ export const noInput = z.object({}).strict();
  * `filter`. Without a caller id (a call from outside an orchestrator) it reads every orchestrator's file.
  */
 export async function lessons(home: string, input: unknown, agentId?: string) {
-  const { filter } = parseInput(lessonsInput, input);
+  const { filter, about } = parseInput(lessonsInput, input);
   const owners = agentId === undefined ? await orchestratorsWithLessons(home) : [agentId];
-  const found = (await Promise.all(owners.map(async (id) => (await readLessons(home, id, filter)).lessons.map((l) => ({ ...(agentId === undefined ? { orchestrator: id } : {}), ...l }))))).flat();
+  const found = (await Promise.all(owners.map(async (id) => (await readLessons(home, id, filter, about)).lessons.map((l) => ({ ...(agentId === undefined ? { orchestrator: id } : {}), ...l }))))).flat();
   const last = (await readReflections(home)).filter((r) => r.outcome !== 'failed').pop();
   const fresh = last === undefined ? 'No reflection has run yet.' : `Last reflected ${last.date}.`;
   return {
@@ -30,8 +40,8 @@ export async function lessons(home: string, input: unknown, agentId?: string) {
     lastReflection: last?.date ?? null,
     message:
       found.length === 0
-        ? `No lessons${filter === undefined ? '' : ` matching "${filter}"`}. ${fresh}`
-        : `${found.length} lesson${found.length === 1 ? '' : 's'}${filter === undefined ? '' : ` matching "${filter}"`}, strongest first. ${fresh} They are advice from past records: weigh them, and let the user's words win.`,
+        ? `No lessons${filter === undefined ? '' : ` matching "${filter}"`}${about === undefined ? '' : ` about ${about}`}. ${fresh}`
+        : `${found.length} lesson${found.length === 1 ? '' : 's'}${filter === undefined ? '' : ` matching "${filter}"`}${about === undefined ? '' : ` about ${about}`}, strongest first. ${fresh} They are advice from past records: weigh them, and let the user's words win.`,
   };
 }
 

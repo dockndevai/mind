@@ -2,7 +2,7 @@
   "id": "mind-learning",
   "name": "MIND learning",
   "description": "Lets an orchestrator read the lessons it reflected from its own record, and start a reflection.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "configSchema": {
     "type": "object",
     "required": [

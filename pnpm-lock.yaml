@@ -35,6 +35,9 @@ importers:
       '@openclaw-mind/contracts':
         specifier: workspace:*
         version: link:../../packages/contracts
+      '@openclaw-mind/graph':
+        specifier: workspace:*
+        version: link:../../services/graph
       '@openclaw-mind/harness':
         specifier: workspace:*
         version: link:../../services/harness
@@ -168,6 +171,40 @@ importers:
       '@openclaw-mind/policy':
         specifier: workspace:*
         version: link:../../services/policy
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+      openclaw:
+        specifier: 2026.11.13
+        version: 2026.11.13(@opentelemetry/api@1.10.0)(google-auth-library@10.9.1)
+
+  extensions/mind-graph:
+    dependencies:
+      typebox:
+        specifier: 1.4.3
+        version: 1.4.3
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@openclaw-mind/agents':
+        specifier: workspace:*
+        version: link:../../services/agents
+      '@openclaw-mind/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@openclaw-mind/graph':
+        specifier: workspace:*
+        version: link:../../services/graph
+      '@openclaw-mind/harness':
+        specifier: workspace:*
+        version: link:../../services/harness
+      '@openclaw-mind/memory':
+        specifier: workspace:*
+        version: link:../../services/memory
+      '@openclaw-mind/triage':
+        specifier: workspace:*
+        version: link:../../services/triage
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
@@ -364,6 +401,27 @@ importers:
       '@openclaw-mind/memory':
         specifier: workspace:*
         version: link:../memory
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
+
+  services/graph:
+    dependencies:
+      '@openclaw-mind/agents':
+        specifier: workspace:*
+        version: link:../agents
+      '@openclaw-mind/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@openclaw-mind/harness':
+        specifier: workspace:*
+        version: link:../harness
+      '@openclaw-mind/memory':
+        specifier: workspace:*
+        version: link:../memory
+      '@openclaw-mind/triage':
+        specifier: workspace:*
+        version: link:../triage
       zod:
         specifier: ^4.6.7
         version: 4.6.7

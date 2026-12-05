@@ -1,3 +1,4 @@
+import { parseEntityId } from '@openclaw-mind/contracts';
 import { z } from 'zod';
 
 /** The most lessons one orchestrator's `memory/lessons.md` holds. */
@@ -21,6 +22,24 @@ export interface ReflectedLesson {
   /** The local date the lesson was first written, `YYYY-MM-DD`. */
   firstSeen: string;
   confidence: Confidence;
+  /** Entity ids of the knowledge graph the rule is about (`repo:/abs/path`, `skill:<name>`, `project:<name>`). Absent on lessons written before the graph. */
+  about?: string[];
+}
+
+/** The most entity ids one lesson names. */
+export const MAX_ABOUT = 6;
+
+/**
+ * Entity ids as a lesson may keep them: valid ids of the ontology that `known` says are in the graph, none that would break
+ * the one-line format (a comma or a bar), at most `MAX_ABOUT`. With no `known` there is nothing to check against, so none stay.
+ */
+export function cleanAbout(ids: readonly string[], known: ((id: string) => boolean) | undefined): string[] {
+  if (known === undefined) return [];
+  const valid = ids.slice(0, 24).map((i) => i.trim()).flatMap((i) => {
+    const id = parseEntityId(i);
+    return id === undefined || /[,|]/.test(id) || !known(id) ? [] : [id as string];
+  });
+  return [...new Set(valid)].slice(0, MAX_ABOUT);
 }
 
 /** An id the evidence list may carry: a job id, or `route:` and the record's time. Anything else is dropped. */
@@ -53,7 +72,7 @@ const cleanEvidence = (ids: readonly string[]): string[] => [...new Set(ids.map(
 
 const key = (rule: string): string => rule.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
-const LINE = /^- (.+) \| evidence: (.*) \| first seen: (\d{4}-\d{2}-\d{2}) \| confidence: (low|medium|high)$/;
+const LINE = /^- (.+) \| evidence: (.*) \| first seen: (\d{4}-\d{2}-\d{2}) \| confidence: (low|medium|high)(?: \| about: (.*))?$/;
 
 /** The lessons in a `lessons.md`. A line that is not a lesson is ignored, so a hand-edited file still reads. */
 export function parseLessons(markdown: string): ReflectedLesson[] {
@@ -62,13 +81,15 @@ export function parseLessons(markdown: string): ReflectedLesson[] {
     if (m === null) return [];
     const rule = cleanRule(m[1] as string);
     if (rule === '') return [];
-    return [{ rule, evidence: cleanEvidence((m[2] as string).split(',')), firstSeen: m[3] as string, confidence: m[4] as Confidence }];
+    // Read as written: whether an id is still in the graph is asked when the lesson is made, not each time it is read.
+    const about = (m[5] ?? '').split(',').flatMap((i) => (parseEntityId(i.trim()) === undefined ? [] : [i.trim()]));
+    return [{ rule, evidence: cleanEvidence((m[2] as string).split(',')), firstSeen: m[3] as string, confidence: m[4] as Confidence, ...(about.length === 0 ? {} : { about }) }];
   });
 }
 
 /** The file orchestrators read. Sorted strongest first, so what is cut off a short read is the weakest. */
 export function renderLessons(lessons: readonly ReflectedLesson[], date: string): string {
-  const lines = sortLessons(lessons).map((l) => `- ${l.rule} | evidence: ${l.evidence.join(', ')} | first seen: ${l.firstSeen} | confidence: ${l.confidence}`);
+  const lines = sortLessons(lessons).map((l) => `- ${l.rule} | evidence: ${l.evidence.join(', ')} | first seen: ${l.firstSeen} | confidence: ${l.confidence}${l.about === undefined || l.about.length === 0 ? '' : ` | about: ${l.about.join(', ')}`}`);
   return [
     '# Lessons',
     '',
@@ -92,6 +113,7 @@ const draftLessonSchema = z.object({
   rule: z.string(),
   evidence: z.array(z.string()).default([]),
   confidence: z.enum(CONFIDENCES).default('low'),
+  about: z.array(z.string()).optional(),
 });
 const draftSkillSchema = z.object({ name: z.string(), text: z.string(), evidenceJob: z.string() });
 
@@ -156,20 +178,22 @@ interface Slot {
  * id, or repeats an existing rule, updates it and keeps its first-seen date; any other is new. A retired id goes. Over
  * the bound, the weakest are cut. Pure: the draft is cleaned here, so nothing it carries reaches the result unscrubbed.
  */
-export function mergeLessons(existing: readonly ReflectedLesson[], draft: Pick<Draft, 'lessons' | 'retire'>, today: string, max = MAX_REFLECTED_LESSONS): MergeResult {
+export function mergeLessons(existing: readonly ReflectedLesson[], draft: Pick<Draft, 'lessons' | 'retire'>, today: string, max = MAX_REFLECTED_LESSONS, knownEntity?: (id: string) => boolean): MergeResult {
   const retire = new Set(draft.retire);
   const slots: Slot[] = existing.map((lesson, i) => ({ lesson, existing: true, updated: false, retired: retire.has(lessonId(i)) }));
   const named = slots.length;
   for (const d of draft.lessons) {
     const rule = cleanRule(d.rule);
     const evidence = cleanEvidence(d.evidence);
+    const about = cleanAbout(d.about ?? [], knownEntity);
     if (rule === '' || evidence.length === 0) continue;
     const n = d.id === undefined ? NaN : Number(/^L(\d+)$/.exec(d.id.trim())?.[1]);
     const slot = (n >= 1 && n <= named ? slots[n - 1] : undefined) ?? slots.find((s) => key(s.lesson.rule) === key(rule));
     if (slot === undefined) {
-      slots.push({ lesson: { rule, evidence, firstSeen: today, confidence: d.confidence }, existing: false, updated: false, retired: false });
+      slots.push({ lesson: { rule, evidence, firstSeen: today, confidence: d.confidence, ...(about.length === 0 ? {} : { about }) }, existing: false, updated: false, retired: false });
     } else if (!slot.retired) {
-      slot.lesson = { rule, evidence: cleanEvidence([...evidence, ...slot.lesson.evidence]), firstSeen: slot.lesson.firstSeen, confidence: d.confidence };
+      const kept = [...new Set([...about, ...(slot.lesson.about ?? [])])].slice(0, MAX_ABOUT);
+      slot.lesson = { rule, evidence: cleanEvidence([...evidence, ...slot.lesson.evidence]), firstSeen: slot.lesson.firstSeen, confidence: d.confidence, ...(kept.length === 0 ? {} : { about: kept }) };
       slot.updated = slot.existing;
     }
   }

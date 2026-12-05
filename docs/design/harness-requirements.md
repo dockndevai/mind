@@ -95,6 +95,7 @@ Each agent should see what it needs and nothing stale. That prevents context rot
 | H5.4 | MIND home is backed up daily: state, memory, config. A restore is tested. | Must | Gap | Backup job plus a restore test into a temporary home |
 | H5.5 | Logs and state files are rotated, and old worktrees pruned, so the disk never fills from MIND. | Must | Building (`mind-ops`) | Ops checks and safe fixes |
 | H5.6 | Long-term memory has four separate records with clear owners: lessons (user-taught and reflected), decisions, routing, and the ledger of who did what. | Must | Done | `services/memory`; `reflect.ts` |
+| H5.8 | One typed vocabulary links what MIND knows (jobs, repositories, projects, agents, skills, issues, schedules, lessons, decisions, routing records, approvals, machines), derived from existing state with nothing recorded by hand. Banner can ask cross-cutting questions of it, estimates and lessons use it, and the memory wiki shows it. | Should | Done | `services/graph`, `packages/contracts/src/ontology.ts`; `mind_graph_find`, `mind_graph_neighbors`, `mind_graph_similar_jobs`; `mind graph`; ARCHITECTURE.md, Ontology and graph |
 | H5.7 | Banner knows the machine (hardware, apps, tools, repos) and refreshes it daily, with live readings on demand. | Should | Done | `services/inventory`; `mind_machine_live` |
 
 ## 6. Evaluation and feedback loops

@@ -27,7 +27,7 @@ import { bootedAt } from './awake.js';
 import { budgetScale, jobBreach } from './budgets.js';
 import { localDayStart, spendSince } from './spend.js';
 import { check } from './checks.js';
-import { estimateJob } from './estimate.js';
+import { estimateJob, SIMILAR_ASKED, type SimilarJobs } from './estimate.js';
 import { openGates } from './gates.js';
 import type { GitleaksPort } from './secrets.js';
 import type { CommandRunner } from './verify.js';
@@ -74,6 +74,8 @@ export interface HarnessDeps {
   gitleaks?: GitleaksPort;
   /** Runs a test command of the plan for the verify gate. Defaults to `/bin/sh -c`. */
   verifyRunner?: CommandRunner;
+  /** Finds past jobs like a new one, so its estimate rests on comparable history. Without it the estimate uses the project's or the type's. */
+  similarJobs?: SimilarJobs;
 }
 
 /** What `recover` did. `idle`: nobody runs the job, and no agent died: starting a runner is all it needs. */
@@ -242,7 +244,9 @@ export function openHarness(deps: HarnessDeps) {
     const at = now();
     const id = `${at.toISOString().slice(0, 10).replaceAll('-', '')}-${slugify(input.title)}-${randomBytes(2).toString('hex')}`;
     const { jobs: others } = await jobs.list();
-    const estimate = estimateJob(others, { type: input.type ?? 'feature', project, repo });
+    const type = input.type ?? 'feature';
+    const similar = await deps.similarJobs?.({ repo, project, type, text: input.title }, SIMILAR_ASKED).catch(() => undefined);
+    const estimate = estimateJob(others, { type, project, repo, similar });
     await jobs.create({
       id,
       type: input.type ?? 'feature',
