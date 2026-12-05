@@ -2,9 +2,9 @@ import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { ReposFile } from '@openclaw-mind/contracts';
-import { machinePaths, type ScanSummary } from '@openclaw-mind/inventory';
+import { machinePaths, type LiveSnapshot, type ScanSummary } from '@openclaw-mind/inventory';
 import { describe, expect, it } from 'vitest';
-import { machineScan, repoFind } from '../src/machine.js';
+import { machineLive, machineScan, repoFind } from '../src/machine.js';
 
 const tmp = (): Promise<string> => mkdtemp(join(tmpdir(), 'mind-core-'));
 
@@ -67,5 +67,26 @@ describe('mind_repo_find', () => {
 
   it('rejects a bad query', async () => {
     await expect(repoFind('/h', { name: '' })).rejects.toThrow(/Invalid input/);
+  });
+});
+
+describe('mind_machine_live', () => {
+  const live: LiveSnapshot = { takenAt: '2026-12-05T10:00:00.000Z', uptimeSeconds: 3600, battery: 'unavailable' };
+
+  it('passes the sections to the snapshot and returns text plus the structured snapshot', async () => {
+    const calls: unknown[] = [];
+    const r = await machineLive({ sections: ['uptime', 'battery'] }, async (o) => (calls.push(o), live));
+    expect(calls).toEqual([{ sections: ['uptime', 'battery'] }]);
+    expect(r.snapshot).toBe(live);
+    expect(r.text).toContain('Uptime: 1h 0m');
+    expect(r.text).toContain('Battery: unavailable');
+  });
+
+  it('reads everything when no sections are given, and refuses unknown input', async () => {
+    const calls: unknown[] = [];
+    await machineLive({}, async (o) => (calls.push(o), live));
+    expect(calls).toEqual([{}]);
+    await expect(machineLive({ sections: ['shell'] }, async () => live)).rejects.toThrow(/Invalid input/);
+    await expect(machineLive({ command: 'df' }, async () => live)).rejects.toThrow(/Invalid input/);
   });
 });

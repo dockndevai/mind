@@ -1,7 +1,7 @@
 {
   "name": "@openclaw-mind/mind-core",
-  "version": "0.3.0",
-  "description": "MIND core extension for OpenClaw: the mind_status, mind_machine_scan and mind_repo_find agent tools",
+  "version": "0.4.0",
+  "description": "MIND core extension for OpenClaw: the mind_status, mind_machine_scan, mind_machine_live and mind_repo_find agent tools",
   "type": "module",
   "license": "Apache-2.0",
   "files": [

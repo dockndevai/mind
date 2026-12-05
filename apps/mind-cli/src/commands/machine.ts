@@ -1,4 +1,4 @@
-import { runMachineScan, type ScanOptions, type ScanSummary } from '@openclaw-mind/inventory';
+import { liveSnapshot, renderLive, runMachineScan, type LiveOptions, type LiveSnapshot, type ScanOptions, type ScanSummary } from '@openclaw-mind/inventory';
 
 type Print = (line: string) => void;
 
@@ -11,12 +11,23 @@ export interface MachineOptions {
 
 const USAGE = `Usage:
   mind machine scan [--root <dir>]... [--home <dir>]
+  mind machine live
 scan looks at this Mac and writes machine.md (hardware, disks, apps, tools, load) and repos.md (every git repository, newest
 commit first) into each orchestrator's workspace memory/ folder, and the repository list as state/machine/repos.json.
+live prints the machine as it is right now: free disk, memory, CPU load, the busiest programs, battery, thermal state and uptime.
 It reads git metadata only. --root sets where to look for repositories (default: your home directory, 4 levels deep).`;
 
 /** `mind machine scan`. `scan` is replaced in tests. */
-export async function runMachine(opts: MachineOptions, print: Print, scan: (o: ScanOptions) => Promise<ScanSummary> = runMachineScan): Promise<number> {
+export async function runMachine(
+  opts: MachineOptions,
+  print: Print,
+  scan: (o: ScanOptions) => Promise<ScanSummary> = runMachineScan,
+  live: (o: LiveOptions) => Promise<LiveSnapshot> = liveSnapshot,
+): Promise<number> {
+  if (opts.action === 'live') {
+    print(renderLive(await live({})));
+    return 0;
+  }
   if (opts.action !== 'scan') {
     print(USAGE);
     return opts.action === undefined ? 0 : 2;

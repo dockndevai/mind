@@ -66,6 +66,7 @@ const USAGE = `Usage:
   mind projects [--home <dir>]
   mind notify test [--dry-run] [--channel whatsapp|telegram] [--account id] [--profile <name>] [--home <dir>]
   mind machine scan [--root <dir>]... [--home <dir>]   look at this Mac and tell the orchestrators what is on it and where every git repository lives
+  mind machine live   print free disk, memory, CPU load, busiest programs and battery right now
   mind watch [--once] [--home <dir>]   sweep running jobs for stalls, dead agents and free queue slots, and message you
   mind watch --install-service [--home <dir>]   write the user service for the watcher, a launchd agent on macOS or a systemd unit on Linux (it does not start it)
   mind worker add|list|remove|serve|connect|status ...   run a project's jobs on another machine that connects out   (mind worker for details)

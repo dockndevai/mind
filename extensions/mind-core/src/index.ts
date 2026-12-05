@@ -2,7 +2,8 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { defineToolPlugin } from 'openclaw/plugin-sdk/tool-plugin';
 import { Type } from 'typebox';
-import { machineScan, repoFind } from './machine.js';
+import { LIVE_SECTIONS } from '@openclaw-mind/inventory';
+import { machineLive, machineScan, repoFind } from './machine.js';
 import { CONFIG_FILE_NAME, readStatus } from './status.js';
 
 /**
@@ -12,7 +13,7 @@ import { CONFIG_FILE_NAME, readStatus } from './status.js';
 export default defineToolPlugin({
   id: 'mind-core',
   name: 'MIND core',
-  description: 'Reports the state of the MIND platform on this machine, and what is on the Mac: its tools, its load and where every git repository lives.',
+  description: 'Reports the state of the MIND platform on this machine, and what is on the Mac: its tools, its load and where every git repository lives, plus a live read of disk, memory, CPU and battery.',
   configSchema: Type.Object({
     mindHome: Type.String({ minLength: 1, description: 'Absolute path of the MIND home directory.' }),
   }),
@@ -52,6 +53,17 @@ export default defineToolPlugin({
       parameters: Type.Object({}),
       workspaceAccess: false,
       execute: (params, config) => machineScan(config.mindHome, params),
+    }),
+    tool({
+      name: 'mind_machine_live',
+      label: 'Machine right now',
+      description:
+        'Read the Mac as it is right now, read-only: free disk per volume, memory pressure and swap, CPU load, the top 5 programs by CPU and by memory, battery and charging state, thermal state and uptime. Use it for anything about the present (free disk, memory, battery, what is hogging the CPU) instead of the scan files, which say what is installed and where repos are. Pass sections to limit the answer. A section the Mac cannot report says unavailable.',
+      parameters: Type.Object({
+        sections: Type.Optional(Type.Array(Type.Union(LIVE_SECTIONS.map((s) => Type.Literal(s))), { minItems: 1, description: 'Only these sections. Defaults to all of them.' })),
+      }),
+      workspaceAccess: false,
+      execute: (params) => machineLive(params),
     }),
     tool({
       name: 'mind_repo_find',

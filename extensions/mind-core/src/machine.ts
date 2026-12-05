@@ -1,7 +1,8 @@
-import { findRepos, machinePaths, readRepos, runMachineScan, type ScanOptions } from '@openclaw-mind/inventory';
+import { findRepos, liveSnapshot, LIVE_SECTIONS, machinePaths, readRepos, renderLive, runMachineScan, type LiveOptions, type ScanOptions } from '@openclaw-mind/inventory';
 import { z } from 'zod';
 
 const noInput = z.object({}).strict();
+const liveInput = z.object({ sections: z.array(z.enum(LIVE_SECTIONS)).min(1).optional() }).strict();
 const findInput = z.object({ name: z.string().trim().min(1).max(200), limit: z.number().int().min(1).max(20).optional() }).strict();
 
 function parse<S extends z.ZodType>(schema: S, input: unknown): z.output<S> {
@@ -38,4 +39,11 @@ export async function repoFind(home: string, input: unknown) {
         ? `No repository on this machine matches "${name}" (${file.repos.length} known, scanned ${file.scannedAt}). Call mind_machine_scan if it was cloned recently, then ask the user where it lives before you clone it.`
         : `${matches.length} match${matches.length === 1 ? '' : 'es'} for "${name}", best first. Use the existing checkout instead of cloning.`,
   };
+}
+
+/** `mind_machine_live`: current disk, memory, CPU, processes, battery, thermal state and uptime. `snapshot` is replaced in tests. */
+export async function machineLive(input: unknown, snapshot: (o: LiveOptions) => ReturnType<typeof liveSnapshot> = liveSnapshot) {
+  const { sections } = parse(liveInput, input);
+  const live = await snapshot(sections === undefined ? {} : { sections });
+  return { text: renderLive(live), snapshot: live };
 }
