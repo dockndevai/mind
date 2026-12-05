@@ -11,6 +11,7 @@ export * from './policy.js';
 export * from './probe.js';
 export * from './progress.js';
 export * from './schedules.js';
+export * from './stop.js';
 export * from './steps.js';
 export * from './versions.js';
 export * from './workers.js';

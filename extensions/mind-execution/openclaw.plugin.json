@@ -34,6 +34,8 @@
       "mind_job_brief",
       "mind_job_cancel",
       "mind_job_recover",
+      "mind_stop_all",
+      "mind_resume_all",
       "mind_approval_answer"
     ]
   }

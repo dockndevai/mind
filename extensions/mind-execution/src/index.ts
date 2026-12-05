@@ -4,7 +4,7 @@ import { defineToolPlugin } from 'openclaw/plugin-sdk/tool-plugin';
 import { jsonResult } from 'openclaw/plugin-sdk/tool-results';
 import { Type } from 'typebox';
 import { detachedRunner } from './runner.js';
-import { approvalAnswer, jobAnswer, jobBrief, jobCancel, jobEstimate, jobNew, jobRecover, jobStatus, type Execution } from './tools.js';
+import { approvalAnswer, jobAnswer, jobBrief, jobCancel, jobEstimate, jobNew, jobRecover, jobStatus, resumeAllTool, stopAllTool, type Execution } from './tools.js';
 
 const open = (config: { mindHome: string; mindCli: string }): Execution => ({
   home: config.mindHome,
@@ -124,6 +124,23 @@ export default defineToolPlugin({
       parameters: Type.Object({ id: jobIdParam('The job id.') }),
       workspaceAccess: false,
       execute: (params, config) => jobRecover(open(config), params),
+    }),
+    tool({
+      name: 'mind_stop_all',
+      label: 'Stop everything',
+      description:
+        "The kill switch. Call it IMMEDIATELY, before anything else, when the user says stop, stop all, stop everything, kill switch or anything like it. It stops every running agent, holds new launches, automatic recovery and scheduled fires, and keeps each job's work and session so nothing is lost. Safe to call twice. Then tell the user what it says. Never call mind_resume_all unless the user explicitly says resume.",
+      parameters: Type.Object({ reason: Type.Optional(Type.String({ minLength: 1, maxLength: 500, description: "Why, in the user's words, if they said." })) }),
+      workspaceAccess: false,
+      execute: (params, config) => stopAllTool(open(config), params),
+    }),
+    tool({
+      name: 'mind_resume_all',
+      label: 'Resume after a stop',
+      description: 'Lift the kill switch: stopped jobs go back to work where they left off, in the same Claude sessions, and launches, recovery and schedules start again. Use it ONLY when the user explicitly says resume (or says to start everything again). Never to be helpful on your own.',
+      parameters: Type.Object({}),
+      workspaceAccess: false,
+      execute: (params, config) => resumeAllTool(open(config), params),
     }),
     tool({
       name: 'mind_approval_answer',

@@ -173,6 +173,8 @@ const approvalNote = (approvals: readonly ParkApproval[]): string => approvals.m
 
 export const RECOVERY_NOTE = 'Your process stopped because the machine slept or restarted. Look at your worktree and the files you have written, then carry on from where you stopped.';
 
+export const STOPPED_NOTE = 'You were stopped on purpose and the user has now resumed MIND. Look at your worktree and the files you have written, then carry on from where you stopped.';
+
 export const BUDGET_APPROVED_NOTE = 'The user raised the budget. Carry on from where you stopped.';
 
 const HANDLERS: { [T in JobEventType]: Handler<T> } = {
@@ -200,7 +202,9 @@ const HANDLERS: { [T in JobEventType]: Handler<T> } = {
   },
 
   agent_exited(job, event) {
-    const agents = recordExit(job, event);
+    // An agent the kill switch stopped stays `stopped` when its runner reports the exit, so recovery never takes it for a crash.
+    const killed = job.park?.kind === 'stopped' && job.agents.find((a) => a.id === event.agentId)?.status === 'stopped';
+    const agents = recordExit(job, event, killed ? 'stopped' : undefined);
     if (agents === undefined) return refuse(job, event, `no agent ${event.agentId} on this job`);
     const who = agents.find((a) => a.id === event.agentId);
     if (event.code !== 0 && who?.kind === 'phase' && isActive(job.phase) && who.phase === job.phase) {
@@ -317,6 +321,7 @@ const HANDLERS: { [T in JobEventType]: Handler<T> } = {
     const rule: { retry: boolean; approveTo?: AgentPhase | 'done'; otherwise?: AgentPhase } = PARK_KINDS[job.park.kind];
     const { from, kind } = job.park;
     if (kind === 'awaiting_approval') return refuse(job, event, 'answer its approval requests with "mind approve <id>" or "mind deny <id>", or cancel the job');
+    if (kind === 'stopped') return refuse(job, event, 'MIND was stopped on purpose. Run "mind resume" to bring it back, or cancel the job');
     const resumed = (at: AgentPhase, feedback: string | undefined, patch: Partial<Job> = {}): Job => moved(job, event, 'queued', { park: undefined, resumeAt: at, feedback, ...patch }, `${kind} answered`);
     if (kind === 'budget_exceeded') {
       if (!approves(event.answer)) return refuse(job, event, 'reply approve to raise the budget and carry on, or cancel the job');
@@ -364,6 +369,21 @@ const HANDLERS: { [T in JobEventType]: Handler<T> } = {
     if (event.push.ok) return moved(job, event, 'done', { park: undefined, feedback: undefined, checkout }, `pushed ${commitsOf(event.push.commits)} to ${event.push.remote} ${event.push.target}`);
     const reason = `the push to ${event.push.remote} failed: ${event.push.detail.trim() || 'git gave no reason'}. Fix it and reply push to try again, or done to finish without pushing`;
     return park(job, event, 'push_approval', reason, {}, [...job.agents], { checkout });
+  },
+
+  stop(job, event) {
+    const bad = needsAgentPhase(job, event);
+    if (bad) return bad;
+    const agents = job.agents.map((a) => (a.status === 'running' ? { ...a, pid: undefined, status: 'stopped' as const, endedAt: event.at } : a));
+    if (agents.every((a, i) => a === job.agents[i])) return refuse(job, event, 'no agent is running');
+    return park(job, event, 'stopped', event.reason === undefined ? 'MIND was stopped' : `MIND was stopped: ${event.reason}`, event.session === undefined ? {} : { session: event.session }, agents);
+  },
+
+  unstop(job, event) {
+    if (job.phase !== 'need_human' || job.park?.kind !== 'stopped') return refuse(job, event, 'the job was not stopped');
+    const { from, session } = job.park;
+    const resume = session === undefined ? {} : { resume: { ...session, note: STOPPED_NOTE } };
+    return moved(job, event, 'queued', { park: undefined, resumeAt: from, feedback: undefined, ...resume }, 'stopped: resumed');
   },
 
   cancel(job, event) {

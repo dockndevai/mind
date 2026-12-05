@@ -9,6 +9,7 @@ import { currentEvents } from './events.js';
 import { paths, readHarnessConfig } from './files.js';
 import type { Harness } from './harness.js';
 import { openSchedules, type ScheduleLaunchers } from './schedules.js';
+import { isStopped } from './stop.js';
 
 /** What the sweep saw about one job's agents. Gathered by the adapter, so `detect` stays pure. */
 export interface Observation {
@@ -74,6 +75,8 @@ export interface SweepReport {
   at: string;
   /** Alerts raised by this sweep. */
   raised: Finding[];
+  /** The kill switch is thrown: the sweep detected nothing, recovered nothing and launched nothing. */
+  stopped: boolean;
   /** Jobs the sweep started from the queue. */
   promoted: string[];
   /** Agents the sweep marked lost. */
@@ -139,7 +142,9 @@ export function openWatcher(opts: {
     const { jobs: all } = await harness.jobs.list();
     const { entries } = await openMemory(home).ledger.read();
     // A job on a remote worker is the worker's to watch. Its alerts and its end arrive in the worker's reports (ADR-0019).
-    const live = all.filter((j) => j.worker === undefined && isActive(j.phase) && j.phase !== 'intake');
+    const stopped = await isStopped(home);
+    // While stopped nothing runs on purpose, so there is no stall to find, no dead agent to recover and no runner to start.
+    const live = stopped ? [] : all.filter((j) => j.worker === undefined && isActive(j.phase) && j.phase !== 'intake');
     const found = detect({ observations: await Promise.all(live.map(observe)), failing: failingRoles(entries), now: at.getTime(), config });
 
     // A job whose agents died is resumed, up to the limit. Only what cannot be resumed is marked lost and alerted.
@@ -198,7 +203,7 @@ export function openWatcher(opts: {
     }
 
     const launched: string[] = [];
-    if (opts.launch !== undefined) {
+    if (opts.launch !== undefined && !stopped) {
       for (const job of (await harness.jobs.list()).jobs) {
         if (job.worker !== undefined || !isActive(job.phase) || job.phase === 'intake' || job.agents.some((a) => a.status === 'running') || (await harness.runnerOf(job.id)) !== undefined) continue;
         await opts.launch(job.id);
@@ -217,7 +222,7 @@ export function openWatcher(opts: {
 
     const after = (await harness.jobs.list()).jobs;
     const stillOpen = await harness.alerts.active();
-    const text = renderReport({ at, jobs: after, raised, promoted, lost, recovered, launched, pruned, pruneFailed, scheduled, scheduleFailed, open: stillOpen });
+    const text = renderReport({ at, stopped, jobs: after, raised, promoted, lost, recovered, launched, pruned, pruneFailed, scheduled, scheduleFailed, open: stillOpen });
     await mkdir(dirname(p.report), { recursive: true });
     await writeFile(p.report, text);
     const events = [...(await currentEvents(home, after, stillOpen, at)), ...scheduleEvents];
@@ -235,19 +240,20 @@ export function openWatcher(opts: {
       events.push(...summary.events);
       await writeJsonAtomic(p.dailySummary, summary.state);
     }
-    return { at: at.toISOString(), raised, promoted, lost, recovered, pruned, launched, scheduled, events, text };
+    return { at: at.toISOString(), stopped, raised, promoted, lost, recovered, pruned, launched, scheduled, events, text };
   }
 
   return { sweep };
 }
 export type Watcher = ReturnType<typeof openWatcher>;
 
-function renderReport(r: { at: Date; jobs: readonly Job[]; raised: readonly Finding[]; promoted: readonly string[]; lost: readonly string[]; recovered: readonly string[]; launched: readonly string[]; pruned: readonly string[]; pruneFailed: string | undefined; scheduled: readonly RunRecord[]; scheduleFailed: string | undefined; open: readonly { subject: string; kind: string; message: string }[] }): string {
+function renderReport(r: { at: Date; stopped: boolean; jobs: readonly Job[]; raised: readonly Finding[]; promoted: readonly string[]; lost: readonly string[]; recovered: readonly string[]; launched: readonly string[]; pruned: readonly string[]; pruneFailed: string | undefined; scheduled: readonly RunRecord[]; scheduleFailed: string | undefined; open: readonly { subject: string; kind: string; message: string }[] }): string {
   const count = (f: (j: Job) => boolean): number => r.jobs.filter(f).length;
   const lines = [
     `MIND watcher sweep at ${r.at.toISOString()}`,
     `Jobs: ${count((j) => isActive(j.phase))} active, ${count((j) => j.phase === 'queued')} queued, ${count((j) => j.phase === 'need_human')} waiting for you`,
   ];
+  if (r.stopped) lines.splice(1, 0, 'MIND IS STOPPED: nothing starts, recovers or resumes until "mind resume".');
   for (const j of r.jobs.filter((x) => isActive(x.phase))) lines.push(`  ${j.id} ${j.phase}: ${j.title} (${minutes(r.at.getTime() - phaseSince(j))} minutes in phase)`);
   for (const j of r.jobs.filter((x) => x.phase === 'need_human')) lines.push(`  ${j.id} needs you: ${j.park?.reason ?? 'unknown'}`);
   if (r.promoted.length > 0) lines.push('', `Started from the queue: ${r.promoted.join(', ')}`);

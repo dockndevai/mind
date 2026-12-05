@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { RunRecord, ScheduleCommandName } from '@openclaw-mind/contracts';
 import { openJobs } from '../src/store.js';
 import { openSchedules, schedulePaths } from '../src/schedules.js';
+import { resumeAll, stopAll } from '../src/stop.js';
 import { openWatcher } from '../src/watcher.js';
 import { agent, fixture, harnessFor, job } from './helpers.js';
 
@@ -247,5 +248,22 @@ describe('editing schedules', () => {
     expect((await t.s.update(id, { maxCostUsdPerRun: null })).maxCostUsdPerRun).toBeUndefined();
     expect((await t.s.remove(id)).id).toBe(id);
     expect(await t.s.list()).toEqual([]);
+  });
+});
+
+describe('the kill switch', () => {
+  it('holds every schedule while MIND is stopped, refuses a manual run, and fires only the latest missed slot after resume', async () => {
+    const t = await setup();
+    const added = await t.s.add({ title: 'Check', cadence: 'every 30m', action: { kind: 'command', name: 'ops-check' } }, { owner: 'bruce', createdBy: 'bruce' });
+    await stopAll({ home: t.home, harness: t.harness, by: 'user-cli', now: () => t.clock.t });
+    for (const h of [9, 10, 11]) {
+      t.clock.t = at(2, h, 1);
+      expect((await t.s.sweep()).fired).toEqual([]);
+    }
+    await expect(t.s.runNow(added.id)).rejects.toThrow(/stopped/);
+    expect(t.calls.command).toEqual([]);
+    await resumeAll({ home: t.home, harness: t.harness });
+    expect((await t.s.sweep()).fired).toHaveLength(1);
+    expect(t.calls.command).toHaveLength(1);
   });
 });

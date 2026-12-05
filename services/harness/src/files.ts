@@ -12,6 +12,8 @@ export const paths = (home: string) => ({
   projectConfig: (project: string): string => join(home, 'projects', project, 'project.json'),
   /** Agents' worktrees stay under their project, so one project's checkouts can be found and pruned together. */
   worktree: (project: string, job: string, agent: string): string => join(home, 'projects', project, 'worktrees', job, agent),
+  /** The kill switch: present means MIND is stopped (ARCHITECTURE: Kill switch). */
+  stop: join(home, 'state', 'stop.json'),
   lock: (project: string): string => join(home, 'state', 'locks', `${project}.json`),
   alerts: join(home, 'state', 'watcher', 'alerts.jsonl'),
   report: join(home, 'state', 'watcher', 'last-report.txt'),

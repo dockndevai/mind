@@ -44,7 +44,8 @@ function parkedEvent(job: Job): UserEvent | undefined {
   if (job.phase !== 'need_human' || park === undefined) return undefined;
   const base = { job: job.id, title: job.title, at: lastEntry(job, 'need_human') };
   // The watcher tells the user about a dead agent itself, and the approval requests a job waits on speak for themselves.
-  if (park.lost === true || park.kind === 'awaiting_approval') return undefined;
+  // The kill switch speaks for itself, once, in the `stopped` notice, not once per job.
+  if (park.lost === true || park.kind === 'awaiting_approval' || park.kind === 'stopped') return undefined;
   if (park.kind === 'agent_question') return { type: 'question', asker: park.asker ?? park.from, question: park.reason, ...base };
   if (park.kind === 'plan_hold') return { type: 'plan_hold', ...base };
   return { type: 'parked', kind: park.kind, from: park.from, reason: park.reason, missing: park.missing, ...base };

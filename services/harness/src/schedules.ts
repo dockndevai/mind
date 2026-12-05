@@ -30,6 +30,7 @@ import { readHarnessConfig } from './files.js';
 import type { Harness } from './harness.js';
 import { openProjects } from './projects.js';
 import { localDate, localDayStart, spendSince } from './spend.js';
+import { isStopped } from './stop.js';
 
 /** Where schedules live under `<MIND home>` (ARCHITECTURE: Schedules). */
 export const schedulePaths = (home: string) => ({
@@ -280,6 +281,7 @@ export function openSchedules(deps: SchedulesDeps) {
 
     /** Runs a schedule now, as if its slot were this moment. The skip rules apply. It does not move the schedule's own clock. */
     async runNow(id: string): Promise<RunRecord> {
+      if (await isStopped(home)) throw new Error('MIND is stopped (kill switch). Run `mind resume` first.');
       return locked(async () => {
         const all = await readAll();
         const s = find(all, id);
@@ -298,6 +300,8 @@ export function openSchedules(deps: SchedulesDeps) {
      */
     async sweep(at: Date = now()): Promise<SweepResult> {
       const result: SweepResult = { fired: [], events: [] };
+      // The kill switch holds schedules. Nothing is recorded, so after `mind resume` only the latest missed slot fires.
+      if (await isStopped(home)) return result;
       return locked(async () => {
         let all = await readAll();
         const runs = await readRuns();

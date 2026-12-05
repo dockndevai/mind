@@ -104,6 +104,10 @@ export type UserEvent =
   | ({ type: 'triage'; items: TriageNoticeItem[] } & About)
   /** Something a schedule has to say: a resident's reply to a scheduled prompt, or why scheduled work was skipped. `owner` is the orchestrator that speaks it; `key` makes it say-once. Informational. */
   | ({ type: 'schedule_notice'; schedule: string; owner: string; title: string; text: string; key: string } & About)
+  /** The kill switch was thrown. `halted` are the jobs whose agents were stopped. Informational. */
+  | ({ type: 'stopped'; by: 'user-cli' | 'persona'; reason?: string; halted: { job: string; title: string; phase: string }[]; queued: number } & About)
+  /** The kill switch was lifted. `resumed` are the jobs that go on from where they stopped. Informational. */
+  | ({ type: 'resumed'; resumed: { job: string; title: string; phase: string }[] } & About)
   /** `mind notify test`: proves a message reaches the user. Nothing is waiting on it. */
   | ({ type: 'test' } & About);
 
@@ -127,6 +131,9 @@ export function eventKey(e: UserEvent): string {
       return `triage:${e.at}`;
     case 'schedule_notice':
       return `schedule_notice:${e.key}`;
+    case 'stopped':
+    case 'resumed':
+      return `${e.type}:${e.at}`;
     case 'done':
     case 'cancelled':
       return `${e.type}:${e.job}`;
