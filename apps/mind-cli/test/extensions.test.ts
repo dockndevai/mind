@@ -257,3 +257,14 @@ describe('doctor and extension health', () => {
     expect(h.out.join('\n')).toContain('mind-core is not installed');
   });
 });
+
+describe('tool names across extensions', () => {
+  it('gives every tool exactly one owner, so no extension shadows another', async () => {
+    const owners = new Map<string, string[]>();
+    for (const ext of MIND_EXTENSIONS) {
+      const manifest = JSON.parse(await readFile(join(ext.path, 'openclaw.plugin.json'), 'utf8')) as { contracts?: { tools?: string[] } };
+      for (const tool of manifest.contracts?.tools ?? []) owners.set(tool, [...(owners.get(tool) ?? []), ext.name]);
+    }
+    expect([...owners].filter(([, by]) => by.length > 1)).toEqual([]);
+  });
+});
