@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { jobId } from './agents.js';
+import { jobId, TIERS } from './agents.js';
 import { WORK_MODES } from './jobs.js';
 import { PROGRESS_MODES } from './progress.js';
 
@@ -59,6 +59,21 @@ export const sandboxConfigSchema = z.object({
 });
 export type SandboxConfig = z.infer<typeof sandboxConfigSchema>;
 
+/**
+ * The nightly reflection that turns the routing record and ended jobs into lessons (ARCHITECTURE: Learning). The
+ * watcher starts it once per local day at or after `hour`. It is one run on `tier` that may spend up to `maxCostUsd`.
+ */
+export const learningConfigSchema = z.object({
+  enabled: z.boolean().default(true),
+  /** Local hour of day, 0 to 23. The default is before the orchestrators' 4am session reset. */
+  hour: z.number().int().min(0).max(23).default(3),
+  /** The most days of records one reflection reads. */
+  windowDays: z.number().int().min(1).max(90).default(14),
+  tier: z.enum(TIERS).default('mid'),
+  maxCostUsd: z.number().positive().default(1),
+});
+export type LearningConfig = z.infer<typeof learningConfigSchema>;
+
 /** `<MIND home>/harness.json`. Every key is optional. */
 export const harnessConfigSchema = z.object({
   /** An agent still running after this long is stopped and the job parks. */
@@ -73,6 +88,7 @@ export const harnessConfigSchema = z.object({
   budgets: budgetsConfigSchema.default(budgetsConfigSchema.parse({})),
   sandbox: sandboxConfigSchema.default(sandboxConfigSchema.parse({})),
   notify: notifyConfigSchema.default(notifyConfigSchema.parse({})),
+  learning: learningConfigSchema.default(learningConfigSchema.parse({})),
 });
 export type HarnessConfig = z.infer<typeof harnessConfigSchema>;
 

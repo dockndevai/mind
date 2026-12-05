@@ -24,6 +24,8 @@ export const MIND_EXTENSIONS: readonly MindExtension[] = [
   { name: 'mind-observability', path: join(extensionsDir, 'mind-observability'), configFor: (answers) => ({ mindHome: answers.mindHome }) },
   // Jobs run in a detached `mind job run`, so this one also needs to know where the CLI is: the copy setup installs in MIND home.
   { name: 'mind-execution', path: join(extensionsDir, 'mind-execution'), configFor: (answers) => ({ mindHome: answers.mindHome, mindCli: runtimeCliFile(answers.mindHome) }) },
+  // Reflections run in a detached `mind reflect`, so this one also needs the CLI.
+  { name: 'mind-learning', path: join(extensionsDir, 'mind-learning'), configFor: (answers) => ({ mindHome: answers.mindHome, mindCli: runtimeCliFile(answers.mindHome) }) },
 ];
 
 const packageSchema = z.object({ version: z.string() });

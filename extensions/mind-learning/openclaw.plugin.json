@@ -1,0 +1,34 @@
+{
+  "id": "mind-learning",
+  "name": "MIND learning",
+  "description": "Lets an orchestrator read the lessons it reflected from its own record, and start a reflection.",
+  "version": "0.1.0",
+  "configSchema": {
+    "type": "object",
+    "required": [
+      "mindHome",
+      "mindCli"
+    ],
+    "properties": {
+      "mindHome": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Absolute path of the MIND home directory."
+      },
+      "mindCli": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Absolute path of the mind CLI that runs a reflection in the background: the self-contained copy setup installs in MIND home (<mindHome>/runtime/main.js)."
+      }
+    }
+  },
+  "activation": {
+    "onStartup": true
+  },
+  "contracts": {
+    "tools": [
+      "mind_lessons",
+      "mind_reflect"
+    ]
+  }
+}

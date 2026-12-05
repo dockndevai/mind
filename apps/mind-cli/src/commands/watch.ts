@@ -20,6 +20,8 @@ export interface WatchOptions {
   launch?: (jobId: string) => void | Promise<void>;
   /** Refreshes the machine inventory when it is stale. Without it the watcher leaves the inventory alone. */
   rescan?: (home: string) => Promise<unknown>;
+  /** Starts the nightly reflection when it is due. It only hands the work to a detached process, so a sweep does not wait on a reflection. Without it the watcher leaves learning alone. */
+  reflect?: (home: string, now: Date) => Promise<unknown>;
 }
 
 /**
@@ -52,6 +54,7 @@ export async function runWatch(
   const sweepAndSpeak = async (quiet: boolean): Promise<void> => {
     // Not awaited: a scan takes tens of seconds and must never hold up a sweep or fail it.
     if (opts.rescan !== undefined) void opts.rescan(opts.home).catch(() => undefined);
+    if (opts.reflect !== undefined) await opts.reflect(opts.home, (opts.now ?? (() => new Date()))()).catch(() => undefined);
     const report = await watcher.sweep();
     const told = opts.notifier === undefined ? [] : await speak({ home: opts.home, report, notifier: opts.notifier, ...(opts.now === undefined ? {} : { now: opts.now }) });
     const news = report.raised.length > 0 || report.promoted.length > 0 || report.lost.length > 0 || report.launched.length > 0;

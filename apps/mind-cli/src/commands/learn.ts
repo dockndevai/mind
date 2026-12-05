@@ -1,4 +1,5 @@
 import { openMemory } from '@openclaw-mind/memory';
+import { printReflectedLessons } from './reflect.js';
 
 type Print = (line: string) => void;
 
@@ -16,5 +17,6 @@ export async function runLessons(opts: { home: string }, print: Print): Promise<
   const lessons = await openMemory(opts.home).lessons.all();
   if (lessons.length === 0) print('No lessons yet. Add one with: mind learn "<lesson>"');
   lessons.forEach((l, i) => print(`${String(i + 1).padStart(2)}. ${l.text}  (${l.addedAt.slice(0, 10)})`));
+  await printReflectedLessons(opts.home, print);
   return 0;
 }
