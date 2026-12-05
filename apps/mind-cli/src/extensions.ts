@@ -31,6 +31,8 @@ export const MIND_EXTENSIONS: readonly MindExtension[] = [
   { name: 'mind-triage', path: join(extensionsDir, 'mind-triage'), configFor: (answers) => ({ mindHome: answers.mindHome, mindCli: runtimeCliFile(answers.mindHome) }) },
   // `mind_schedule_run_now` starts a schedule's work in a detached `mind` process, so this one also needs the CLI.
   { name: 'mind-schedules', path: join(extensionsDir, 'mind-schedules'), configFor: (answers) => ({ mindHome: answers.mindHome, mindCli: runtimeCliFile(answers.mindHome) }) },
+  // The steward's fresh check and its fixes run in `mind ops`, so this one also needs the CLI.
+  { name: 'mind-ops', path: join(extensionsDir, 'mind-ops'), configFor: (answers) => ({ mindHome: answers.mindHome, mindCli: runtimeCliFile(answers.mindHome) }) },
 ];
 
 const packageSchema = z.object({ version: z.string() });

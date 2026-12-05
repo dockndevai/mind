@@ -23,6 +23,7 @@
     "@openclaw-mind/inventory": "workspace:*",
     "@openclaw-mind/memory": "workspace:*",
     "@openclaw-mind/notify": "workspace:*",
+    "@openclaw-mind/ops": "workspace:*",
     "@openclaw-mind/policy": "workspace:*",
     "@openclaw-mind/triage": "workspace:*",
     "esbuild": "^0.28.2",

@@ -297,3 +297,26 @@ describe('formatForUser: the daily spend summary', () => {
     ]);
   });
 });
+
+describe('formatForUser: the system steward', () => {
+  const at = '2026-12-05T08:00:00.000Z';
+  it('says what is wrong and the exact command, and when there is none says so', () => {
+    expect(formatForUser({ type: 'ops_alert', check: 'gateway', title: 'OpenClaw Gateway', status: 'fail', detail: 'The Gateway is not running.', fix: 'openclaw gateway start', at })).toBe(
+      'MIND system check: OpenClaw Gateway is failing. The Gateway is not running.\nTo fix it, run: openclaw gateway start',
+    );
+    expect(formatForUser({ type: 'ops_alert', check: 'disk', title: 'Free disk space', status: 'warn', detail: '8.0 GB free', at })).toBe(
+      'MIND system check: Free disk space is worth a look. 8.0 GB free.\nMIND has no safe fix for it.',
+    );
+  });
+  it('says a check recovered, and lays the morning report out in headed lists', () => {
+    expect(formatForUser({ type: 'ops_recovered', check: 'gateway', title: 'OpenClaw Gateway', at })).toBe('MIND system check: OpenClaw Gateway is fine again. Nothing to do.');
+    expect(formatForUser({ type: 'ops_report', date: '2026-12-05', sections: [{ heading: 'Spend', lines: ['Yesterday $1.00'] }, { heading: 'Schedules', lines: ['a', 'b'] }], at }).split('\n')).toEqual([
+      'MIND system report for 2026-12-05.',
+      'Spend:',
+      '- Yesterday $1.00',
+      'Schedules:',
+      '- a',
+      '- b',
+    ]);
+  });
+});

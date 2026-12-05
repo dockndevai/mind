@@ -12,6 +12,7 @@ import { runHire } from './commands/hire.js';
 import { runJob } from './commands/job.js';
 import { runMachine } from './commands/machine.js';
 import { runNotify } from './commands/notify.js';
+import { runOps, runOpsTick } from './commands/ops.js';
 import { runOrchestrator } from './commands/orchestrator.js';
 import { runProject, runProjects } from './commands/project.js';
 import { runReflect } from './commands/reflect.js';
@@ -85,6 +86,7 @@ const USAGE = `Usage:
   mind schedule list [--json] | add --cadence "daily 09:00" --title "..." <action> | pause|resume|remove|run <id>   recurring jobs, agent check-ins and maintenance (mind schedule for details)
   mind machine scan [--root <dir>]... [--home <dir>]   look at this Mac and tell the orchestrators what is on it and where every git repository lives
   mind machine live   print free disk, memory, CPU load, busiest programs and battery right now
+  mind ops check [--json] | report [--send] | fix <fix-id>   check the system's health, print the morning report, or apply a safe fix   (mind ops for details)
   mind watch [--once] [--home <dir>]   sweep running jobs for stalls, dead agents and free queue slots, and message you
   mind watch --install-service [--home <dir>]   write the user service for the watcher, a launchd agent on macOS or a systemd unit on Linux (it does not start it)
   mind worker add|list|remove|serve|connect|status ...   run a project's jobs on another machine that connects out   (mind worker for details)
@@ -160,6 +162,7 @@ async function main(argv: string[]): Promise<number> {
       once: { type: 'boolean', default: false },
       all: { type: 'boolean', default: false },
       reason: { type: 'string' },
+      send: { type: 'boolean', default: false },
       source: { type: 'string' },
       cwd: { type: 'string' },
       worktree: { type: 'string' },
@@ -364,6 +367,10 @@ async function main(argv: string[]): Promise<number> {
     }
     case 'audit':
       return runAudit({ home, job: values.job, since: values.since, actor: values.actor, effect: values.effect }, deps.print);
+    case 'ops': {
+      const [action, ...args] = positionals;
+      return runOps({ home, action, args, json: values.json, send: values.send, profile: values.profile }, deps, deps.print);
+    }
     case 'watch': {
       if (values['install-service']) {
         await installService({ home, mindCli: serviceCli(home), ...serviceDirs }, deps.print);
@@ -372,7 +379,7 @@ async function main(argv: string[]): Promise<number> {
       const stop = new AbortController();
       process.once('SIGINT', () => stop.abort());
       process.once('SIGTERM', () => stop.abort());
-      return runWatch({ home, once: values.once, signal: stop.signal, notifier: await resolveNotifier(home, deps), launch: detachedJobRunner(home), schedules: detachedScheduleLaunchers({ home, cli: serviceCli(home), job: false }), rescan: (h) => rescanIfStale({ home: h }), reflect: (h, now) => triggerReflection(h, detachedReflector(h, serviceCli(h)), now), settleTriage: (h) => settleTriage(h, { github: ghCli() }) }, deps.print);
+      return runWatch({ home, once: values.once, signal: stop.signal, notifier: await resolveNotifier(home, deps), launch: detachedJobRunner(home), schedules: detachedScheduleLaunchers({ home, cli: serviceCli(home), job: false }), rescan: (h) => rescanIfStale({ home: h }), reflect: (h, now) => triggerReflection(h, detachedReflector(h, serviceCli(h)), now), settleTriage: (h) => settleTriage(h, { github: ghCli() }), ops: (h, now, send) => runOpsTick(h, deps, now, send) }, deps.print);
     }
     case 'worker': {
       const [action, ...args] = positionals;

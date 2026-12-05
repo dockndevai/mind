@@ -1,5 +1,6 @@
 import { approvalEvent, defaultRunners, openHarness, openWatcher, readHarnessConfig, type Harness, type ScheduleLaunchers, type SweepReport } from '@openclaw-mind/harness';
-import { createDispatcher, type Notifier } from '@openclaw-mind/notify';
+import type { UserEvent } from '@openclaw-mind/contracts';
+import { createDispatcher, type Delivery, type Notifier } from '@openclaw-mind/notify';
 import { openPolicy } from '@openclaw-mind/policy';
 import { rolesDir } from '../paths.js';
 
@@ -26,6 +27,8 @@ export interface WatchOptions {
   reflect?: (home: string, now: Date) => Promise<unknown>;
   /** Carries out the GitHub writes the user has said yes to, wherever they said it. Without it the watcher leaves triage alone. */
   settleTriage?: (home: string) => Promise<unknown>;
+  /** The system steward's turn: runs the health checks when they are due and sends the alerts and the morning report through `send`. Without it the watcher leaves system health alone. */
+  ops?: (home: string, now: Date, send: ((event: UserEvent) => Promise<Delivery>) | undefined) => Promise<unknown>;
 }
 
 /**
@@ -55,6 +58,24 @@ export async function runWatch(
   makeHarness: (home: string) => Harness = (home) => openHarness({ home, runners: defaultRunners(), rolesDir }),
 ): Promise<number> {
   const watcher = openWatcher({ home: opts.home, harness: makeHarness(opts.home), ...(opts.now === undefined ? {} : { now: opts.now }), ...(opts.isAlive === undefined ? {} : { isAlive: opts.isAlive }), ...(opts.launch === undefined ? {} : { launch: opts.launch }), ...(opts.schedules === undefined ? {} : { schedules: opts.schedules }) });
+  // The checks take seconds (they ask OpenClaw), so a sweep never waits on them and one runs at a time. A failure is the steward's to record, never the sweep's.
+  let opsRun: Promise<void> | undefined;
+  const startOps = (): Promise<void> | undefined => {
+    if (opts.ops === undefined) return undefined;
+    if (opsRun !== undefined) return opsRun;
+    const now = (opts.now ?? (() => new Date()))();
+    const dispatcher = opts.notifier === undefined ? undefined : createDispatcher({ home: opts.home, notifier: opts.notifier, ...(opts.now === undefined ? {} : { now: opts.now }) });
+    const send = dispatcher === undefined ? undefined : async (event: UserEvent): Promise<Delivery> => {
+      const r = await dispatcher.notify(event);
+      if (r.delivery === 'sent') print(`Told you: ${r.text.split('\n')[0] ?? ''}`);
+      else if (r.delivery === 'failed') print(`Could not tell you (${event.type}): ${r.error ?? 'unknown error'}. It will be tried again.`);
+      return r.delivery;
+    };
+    opsRun = opts.ops(opts.home, now, send).then(() => undefined, () => undefined).finally(() => {
+      opsRun = undefined;
+    });
+    return opsRun;
+  };
   const sweepAndSpeak = async (quiet: boolean): Promise<void> => {
     // Not awaited: a scan takes tens of seconds and must never hold up a sweep or fail it.
     if (opts.rescan !== undefined) void opts.rescan(opts.home).catch(() => undefined);
@@ -65,6 +86,8 @@ export async function runWatch(
     const news = report.raised.length > 0 || report.promoted.length > 0 || report.lost.length > 0 || report.launched.length > 0 || report.scheduled.length > 0;
     if (!quiet || news) print(report.text.trimEnd());
     for (const line of told) print(line);
+    const ops = startOps();
+    if (opts.once) await ops;
   };
   await sweepAndSpeak(false);
   if (opts.once) return 0;

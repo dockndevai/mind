@@ -16,6 +16,7 @@ An extension is publishable when a person who has never run `mind setup` can ins
 | `mind-observability` | no | `mind_cost` and `mind_whos_doing_what` read the harness's job and cost records and the watcher's alerts. |
 | `mind-budget` | no | `mind_budget` reads the harness's job records and `harness.json` and changes nothing. |
 | `mind-schedules` | no | Schedules create MIND jobs and start the `mind` CLI that setup installs, and the watcher fires them. |
+| `mind-ops` | no | Reads `state/ops` and runs the `mind` CLI that setup installs in `<MIND home>/runtime`; the checks ask the local OpenClaw. |
 
 Revisit the list when an extension stops depending on the harness. The list lives in `PUBLISHABLE` in `scripts/release-dry-run.sh`.
 

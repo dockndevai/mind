@@ -1,6 +1,6 @@
 import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { AgentInfo, AgentModel, Binding, ConfigOp, ExecPolicy, OpenClaw, PluginInfo, SessionInfo } from '../src/openclaw/port.js';
+import type { AgentInfo, AgentModel, Binding, ChannelStatus, ConfigOp, ExecPolicy, OpenClaw, PluginInfo, SessionInfo } from '../src/openclaw/port.js';
 
 export type FakePlugin = PluginInfo;
 
@@ -115,6 +115,11 @@ export class FakeOpenClaw implements OpenClaw {
   }
   async allBindings() {
     return this.bound.map((b) => ({ ...b }));
+  }
+  /** What `channels status` reports per channel. A channel with no entry is not listed. */
+  channelStates = new Map<string, ChannelStatus>();
+  async channelStatus(channel: string) {
+    return this.channelStates.get(channel) ?? null;
   }
   async chatAccounts(channel: string) {
     return this.chat.get(channel) ?? [];

@@ -8,8 +8,8 @@ import type { Notifier } from './notifier.js';
 
 /** At most one message per job per kind in this long. */
 export const RATE_WINDOW_MS = 10 * 60_000;
-/** Kinds the window does not hold back: a checkpoint is one of a series that should all arrive, and a digest keeps its own clock. Each is still sent once. */
-const UNLIMITED: readonly string[] = ['checkpoint', 'digest', 'schedule_notice', 'stopped', 'resumed'];
+/** Kinds the window does not hold back: a checkpoint is one of a series that should all arrive, and a digest keeps its own clock, and each system check is its own subject. Each is still sent once. */
+const UNLIMITED: readonly string[] = ['checkpoint', 'digest', 'ops_alert', 'ops_recovered', 'ops_report', 'schedule_notice', 'stopped', 'resumed'];
 
 const sentSchema = z.object({ ts: z.iso.datetime({ offset: true }), key: z.string().min(1), job: z.string().min(1), kind: z.string().min(1), text: z.string() });
 export type SentRecord = z.infer<typeof sentSchema>;

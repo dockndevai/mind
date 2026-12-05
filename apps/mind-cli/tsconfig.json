@@ -11,6 +11,7 @@
       "@openclaw-mind/inventory": ["../../services/inventory/src/index.ts"],
       "@openclaw-mind/memory": ["../../services/memory/src/index.ts"],
       "@openclaw-mind/notify": ["../../services/notify/src/index.ts"],
+      "@openclaw-mind/ops": ["../../services/ops/src/index.ts"],
       "@openclaw-mind/policy": ["../../services/policy/src/index.ts"],
       "@openclaw-mind/triage": ["../../services/triage/src/index.ts"]
     }

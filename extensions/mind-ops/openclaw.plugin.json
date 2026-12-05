@@ -1,0 +1,35 @@
+{
+  "id": "mind-ops",
+  "name": "MIND system steward",
+  "description": "Lets the persona say how the system is doing, read the morning system report and apply the steward's safe fixes. Nothing else changes.",
+  "version": "0.1.0",
+  "configSchema": {
+    "type": "object",
+    "required": [
+      "mindHome",
+      "mindCli"
+    ],
+    "properties": {
+      "mindHome": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Absolute path of the MIND home directory."
+      },
+      "mindCli": {
+        "type": "string",
+        "minLength": 1,
+        "description": "Absolute path of the mind CLI that runs a fresh check or a fix: the self-contained copy setup installs in MIND home (<mindHome>/runtime/main.js)."
+      }
+    }
+  },
+  "activation": {
+    "onStartup": true
+  },
+  "contracts": {
+    "tools": [
+      "mind_system_health",
+      "mind_system_report",
+      "mind_ops_fix"
+    ]
+  }
+}

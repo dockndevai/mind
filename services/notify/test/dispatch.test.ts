@@ -166,3 +166,19 @@ describe('the fake notifier', () => {
     expect(n.sent).toEqual(['one', 'two\nlines']);
   });
 });
+
+describe('system steward notices', () => {
+  const alert = (check: string, at: string): UserEvent => ({ type: 'ops_alert', check, title: check, status: 'fail', detail: 'broken', at });
+  it('are not held back by the ten-minute window, because each check is its own subject, and each is sent once', async () => {
+    const notifier = createFakeNotifier();
+    const d = createDispatcher({ home: await home(), notifier });
+    expect((await d.notify(alert('gateway', '2026-12-05T08:00:00.000Z'))).delivery).toBe('sent');
+    expect((await d.notify(alert('disk', '2026-12-05T08:01:00.000Z'))).delivery).toBe('sent');
+    expect((await d.notify(alert('gateway', '2026-12-05T08:00:00.000Z'))).delivery).toBe('duplicate');
+    // The same check breaking again later is a new occurrence.
+    expect((await d.notify(alert('gateway', '2026-12-05T09:00:00.000Z'))).delivery).toBe('sent');
+    expect((await d.notify({ type: 'ops_report', date: '2026-12-05', sections: [], at: '2026-12-05T08:05:00.000Z' })).delivery).toBe('sent');
+    expect((await d.notify({ type: 'ops_report', date: '2026-12-05', sections: [], at: '2026-12-05T08:06:00.000Z' })).delivery).toBe('duplicate');
+    expect(notifier.sent).toHaveLength(4);
+  });
+});
