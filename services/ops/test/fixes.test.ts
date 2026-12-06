@@ -61,7 +61,7 @@ describe('clear-stale-locks', () => {
     await mkdir(deadDir, { recursive: true });
     await longAgo(deadDir);
 
-    const r = await applyFix(f.ctx({ now: new Date() }), 'clear-stale-locks', 'user');
+    const r = await applyFix({ ...f.ctx({ now: new Date() }), uptimeSeconds: () => 86_400 }, 'clear-stale-locks', 'user');
     expect(r.detail).toContain('Removed 2 stale locks');
     expect(await exists(dead)).toBe(false);
     expect(await exists(deadDir)).toBe(false);

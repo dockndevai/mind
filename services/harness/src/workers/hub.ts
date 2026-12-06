@@ -73,6 +73,9 @@ export function openHub(opts: HubOptions) {
     const before = await jobs.read(entry.id).catch(() => undefined);
     if (before !== undefined && before.worker !== worker.id) return { problems: [`job ${entry.id} already exists here and is not this worker's, so its copy was not written`] };
     if (before === undefined && after === undefined) return { problems: [] };
+    // The worker's report and command loops each send snapshots, so an older one can land after a newer one. Filing it
+    // would move the copy back, and the next report would move it forward again and tell the user twice.
+    if (before !== undefined && after !== undefined && (after.history.length < before.history.length || after.updatedAt < before.updatedAt)) return { problems: [] };
     const dir = paths(home).jobDir(entry.id);
     await mkdir(dir, { recursive: true });
     for (const [name, text] of Object.entries(entry.files)) if (name !== 'job.json') await writeFile(join(dir, name), text);
@@ -102,34 +105,43 @@ export function openHub(opts: HubOptions) {
     if (changed) await workers.setMirror(workerId, mirror);
   }
 
+  /** Each worker's reports are filed one at a time: two at once would both read a job's old phase and both tell the user of the move. */
+  const filing = new Map<string, Promise<unknown>>();
+
+  async function fileReport(worker: WorkerRecord, report: WorkerReport): Promise<string[]> {
+    await workers.seen(worker, report.info);
+    const problems: string[] = [];
+    const moves: Array<{ before: Job; after: Job }> = [];
+    for (const entry of report.jobs) {
+      const filed = await mirrorJob(worker, entry).catch((e: unknown) => ({ problems: [`job ${entry.id}: ${e instanceof Error ? e.message : String(e)}`] }) as Awaited<ReturnType<typeof mirrorJob>>);
+      problems.push(...filed.problems);
+      if (filed.moved !== undefined) moves.push(filed.moved);
+    }
+    problems.push(...(await mirrorApprovals(worker, report.approvals)));
+    // Told after the files and the requests are in place: what a notice says can depend on both.
+    if (opts.onEvent !== undefined) {
+      for (const { before, after } of moves) {
+        try {
+          for (const e of await transitionEvents(home, before, after)) await opts.onEvent(e);
+        } catch (e) {
+          problems.push(`could not tell the user about job ${after.id}: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
+    }
+    if (report.alerts !== undefined) await mirrorAlerts(worker, report.alerts);
+    for (const r of report.results) await workers.record(worker.id, r);
+    await forwardAnswers(worker.id);
+    return problems;
+  }
+
   return {
     workers,
     forwardAnswers,
     /** Files one report. Returns what it could not file, one line each. */
-    async accept(worker: WorkerRecord, report: WorkerReport): Promise<string[]> {
-      await workers.seen(worker, report.info);
-      const problems: string[] = [];
-      const moves: Array<{ before: Job; after: Job }> = [];
-      for (const entry of report.jobs) {
-        const filed = await mirrorJob(worker, entry).catch((e: unknown) => ({ problems: [`job ${entry.id}: ${e instanceof Error ? e.message : String(e)}`] }) as Awaited<ReturnType<typeof mirrorJob>>);
-        problems.push(...filed.problems);
-        if (filed.moved !== undefined) moves.push(filed.moved);
-      }
-      problems.push(...(await mirrorApprovals(worker, report.approvals)));
-      // Told after the files and the requests are in place: what a notice says can depend on both.
-      if (opts.onEvent !== undefined) {
-        for (const { before, after } of moves) {
-          try {
-            for (const e of await transitionEvents(home, before, after)) await opts.onEvent(e);
-          } catch (e) {
-            problems.push(`could not tell the user about job ${after.id}: ${e instanceof Error ? e.message : String(e)}`);
-          }
-        }
-      }
-      if (report.alerts !== undefined) await mirrorAlerts(worker, report.alerts);
-      for (const r of report.results) await workers.record(worker.id, r);
-      await forwardAnswers(worker.id);
-      return problems;
+    accept(worker: WorkerRecord, report: WorkerReport): Promise<string[]> {
+      const filed = (filing.get(worker.id) ?? Promise.resolve()).catch(() => undefined).then(() => fileReport(worker, report));
+      filing.set(worker.id, filed);
+      return filed;
     },
   };
 }

@@ -4,7 +4,7 @@ import { mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createStubRunner, openHarness, openJobs, openProjects, openWorkers, readLink, runWorker, saveLink, serveHub, snapshotJobs, withWorkers, type Harness } from '../src/index.js';
+import { createStubRunner, openHarness, openHub, openJobs, openProjects, openWorkers, readLink, runWorker, saveLink, serveHub, snapshotJobs, withWorkers, type Harness } from '../src/index.js';
 import { fixture, rolesDir, writeStub } from './helpers.js';
 
 const stopAll: Array<() => Promise<void> | void> = [];
@@ -99,6 +99,29 @@ describe('a job on a remote worker', () => {
     expect(after.worker).toBe('w1');
     await until('done after the answer', async () => ((await phaseOf(t.coordinator, created.id)()) === 'done' ? true : undefined));
     expect((await openJobs(t.worker.home).read(created.id)).history.some((h) => h.event === 'human_answer')).toBe(true);
+  });
+
+  it('keeps a job where it is when an older report arrives late, so the user hears of the end once', async () => {
+    const worker = await fixture();
+    const coordinator = await mkdtemp(join(tmpdir(), 'mind-coordinator-'));
+    const events: UserEvent[] = [];
+    const hub = openHub({ home: coordinator, onEvent: (e) => void events.push(e) });
+    await hub.workers.add('w1');
+    const record = await hub.workers.read('w1');
+    if (record === undefined) throw new Error('no worker record');
+    const real = openJobs(worker.home);
+    const job = await openAt(worker.home).create({ repo: worker.repo, project: 'app', title: 'Twice', runner: 'stub' });
+    const report = async () => ({ jobs: [{ id: job.id, files: { 'job.json': await readFile(join(worker.home, 'state', 'jobs', job.id, 'job.json'), 'utf8') } }], approvals: [], results: [] });
+    const older = await report();
+    await hub.accept(record, older);
+    await real.apply(job.id, { type: 'cancel' });
+    const cancelled = await report();
+    // The worker's report loop and its command loop each send a snapshot, and the older one can land second.
+    await hub.accept(record, cancelled);
+    await hub.accept(record, older);
+    await hub.accept(record, cancelled);
+    expect((await openJobs(coordinator).read(job.id)).phase).toBe('cancelled');
+    expect(events.filter((e) => e.type === 'cancelled')).toHaveLength(1);
   });
 
   it('can be cancelled from the coordinator', async () => {
