@@ -56,6 +56,13 @@ echo "repo=$REPO home=$HOME_DIR"
 
 # ---- the office's mind source, watched while the jobs run -------------------------------------------------------------
 mkdir -p "$HOME_DIR"
+# Jobs work in the project's own checkout by default. This run checks the worktree flow (a branch per agent), which
+# remote workers use, so the project asks for it.
+mkdir -p "$HOME_DIR/projects/dry" && printf '{"workMode":"worktree"}' > "$HOME_DIR/projects/dry/project.json"
+# Milestone notices and the timed reports (morning, evening summary, nightly learning) have their own tests. Here the
+# user hears only of parks and ends, whatever the hour, so each message can be counted.
+QUIET='"notify":{"progress":"quiet"},"ops":{"reportHour":null},"learning":{"enabled":false}'
+printf '{%s,"budgets":{"dailySummaryHour":null}}' "$QUIET" > "$HOME_DIR/harness.json"
 "${MIND[@]}" office --source mind --no-openclaw --port 0 --home "$HOME_DIR" > "$TMP/office.log" 2>&1 &
 OFFICE_PID=$!
 for _ in $(seq 1 50); do URL="$(sed -n 's/.* at \(http:\/\/[^ ]*\)$/\1/p' "$TMP/office.log" | head -1)"; [[ -z "$URL" ]] || break; sleep 0.1; done
@@ -89,7 +96,7 @@ git -C "$REPO" log --format=%s "$(field "$A" j.baseRef)..mind/$A/builder" | grep
 pass "builder branch has a commit beyond the base"
 expect_eq "$(field "$B" j.phase)" plan "second job was promoted when the first ended"
 expect_eq "$(sent_count)" 1 "job A produced exactly one message: it was done, nothing for its phases or its helpers"
-expect_eq "$(sent_at 0)" "Job $A (Add a greeting helper) is done. The reviewer passed it. The work is on branch mind/$A/builder, which is not pushed." "the done message names the outcome and the branch"
+expect_eq "$(sent_at 0)" "$(printf '✅ "Add a greeting helper" is done.\nThe reviewer passed it.\nNot pushed. Branch: mind/%s/builder' "$A")" "the done message names the outcome and the branch"
 expect_eq "$(field "$C" j.phase)" queued "third job still waits"
 
 # ---- job B: the plan is rejected once ---------------------------------------------------------------------------------
@@ -102,7 +109,7 @@ has_file "$B" plan-review.round1.md; has_file "$B" plan.round1.md
 grep -q 'acceptance criteria are not testable' "$HOME_DIR/state/jobs/$B/agents/planner.prompt.md" || fail "the second planner prompt should carry the critique"
 pass "the critique reached the planner"
 expect_eq "$(sent_count)" 2 "job B added one message, none for its rejected plan"
-expect_eq "$(sent_at 1)" "Job $B (Rework the parser) is done. The reviewer passed it. The work is on branch mind/$B/builder, which is not pushed. It cost \$0.60." "the done message carries the job's cost, summed over every attempt"
+expect_eq "$(sent_at 1)" "$(printf '✅ "Rework the parser" is done.\nThe reviewer passed it. Cost $0.60.\nNot pushed. Branch: mind/%s/builder' "$B")" "the done message carries the job's cost, summed over every attempt"
 mind job status "$B"; grep -q 'cost \$0.60 so far (6.0k in, 600 out)' <<<"$LAST" || fail "job status should show the summed cost and tokens"
 pass "mind job status shows what job B cost"
 
@@ -112,7 +119,10 @@ expect_eq "$(field "$C" j.phase)" need_human "job C is held"
 expect_eq "$(field "$C" j.park.kind)" plan_hold "job C is held as a plan hold"
 grep -q 'mind job answer' <<<"$LAST" || fail "the CLI should say how to answer"
 expect_eq "$(sent_count)" 3 "the plan-first hold produced one message"
-expect_eq "$(sent_at 2)" "$(printf 'Job %s (Careful change) has a plan that passed review. It is paused before any code is written.\nBuild it as planned, or change the plan? Reply: approve %s, or say what to change.' "$C" "$C")" "the hold message asks to build or change, and how to reply"
+# The middle line is the estimate from past jobs, whose time depends on how fast this run went.
+expect_eq "$(sent_at 2 | head -n 1)" '⏸ The plan for "Careful change" passed review.' "the hold message says the plan passed review"
+grep -q '^Nothing.s built yet. Jobs like it take .* and \$0.60 (from 2 past jobs).$' <<<"$(sent_at 2)" || fail "the hold message should carry the estimate from past jobs: $(sent_at 2)"
+expect_eq "$(sent_at 2 | tail -n 1)" "Build it? Reply \"approve $C\", or tell me what to change." "the hold message asks to build or change, and how to reply"
 mind watch --once; expect_rc 0 "watch while C is held"
 expect_eq "$(sent_count)" 3 "the watcher does not repeat what the job runner already said"
 sleep 2.5   # long enough for the office to show who the held job is waiting on
@@ -121,14 +131,14 @@ mind job run "$C"; expect_rc 0 "run C after approval"
 expect_eq "$(field "$C" j.phase)" done "job C ends in done after approval"
 expect_eq "$(field "$C" 'j.history.map(h=>h.from+">"+h.to).join(" ")')" "intake>queued queued>plan plan>plan_review plan_review>need_human need_human>queued queued>build build>review review>done" "job C transitions"
 expect_eq "$(sent_count)" 4 "job C's approval and completion produced one more message"
-expect_eq "$(sent_at 3)" "Job $C (Careful change) is done. The reviewer passed it. The work is on branch mind/$C/builder, which is not pushed." "the done message follows the approval"
+expect_eq "$(sent_at 3)" "$(printf '✅ "Careful change" is done.\nThe reviewer passed it.\nNot pushed. Branch: mind/%s/builder' "$C")" "the done message follows the approval"
 
 # ---- a question from an agent, answered in chat ---------------------------------------------------------------------
 mind job new --repo "$REPO" --title "Pick a style" --project dry --runner stub; D="$(job_id)"
 stub "$D" '{"behavior":{"builder":{"ask":"Formal or casual?"}}}'
 mind job run "$D"; expect_rc 3 "run D parks on the builder's question"
 expect_eq "$(sent_count)" 5 "the question produced one message"
-expect_eq "$(sent_at 4)" "$(printf 'Job %s (Pick a style) is paused: the builder has a question for you.\nFormal or casual? Reply with your answer, or: answer %s <your answer>' "$D" "$D")" "the question message ends on the question and how to answer"
+expect_eq "$(sent_at 4)" "$(printf '⏸ The builder on "Pick a style" has a question:\nFormal or casual?\nJust reply, or "answer %s <your answer>".' "$D")" "the question message ends on the question and how to answer"
 mind job answer "$D" "casual"; expect_rc 0 "answer D"
 grep -q casual "$HOME_DIR/state/jobs/$D/a2a/inbox/builder.jsonl" || fail "the user's answer should reach the builder through the bus"
 pass "the reply reached the job that asked"
@@ -143,12 +153,12 @@ expect_eq "$(field "$E" j.project)" dry "a job in a registered repository belong
 expect_eq "$(field "$E" j.phase)" plan "the registry's limit of one job leaves a free slot once the others ended"
 mind job cancel "$E"; expect_rc 0 "cancel E"
 expect_eq "$(sent_count)" 7 "cancelling produced one message"
-expect_eq "$(sent_at 6)" "Job $E (Changed my mind) was cancelled. Its branches and files are kept." "the cancelled message"
+expect_eq "$(sent_at 6)" "$(printf '"Changed my mind" is cancelled.\nIts branches and files are kept.')" "the cancelled message"
 mind policy authorize "curl https://example.com" --role persona --cwd "$REPO" --job "$A"; expect_rc 3 "authorize asks about curl"
 AP="$(sed -n 's/^Waiting for you: \(ap_[0-9a-f]*\)\..*/\1/p' <<<"$LAST")"
 [[ -n "$AP" ]] || fail "authorize should file a request"
 expect_eq "$(sent_count)" 8 "the approval request produced one message"
-expect_eq "$(sent_at 7 | tail -n 1)" "Should it go ahead? Reply: approve $AP, or deny $AP." "the approval message ends on the question and both answers"
+expect_eq "$(sent_at 7 | tail -n 1)" "Reply \"approve $AP\" or \"deny $AP\"." "the approval message ends on the question and both answers"
 mind watch --once; expect_rc 0 "watch with an approval waiting"
 expect_eq "$(sent_count)" 8 "the watcher does not repeat the approval"
 mind approve "$AP"; expect_rc 0 "approve"
@@ -157,7 +167,7 @@ expect_eq "$(sent_count)" 8 "answering an approval says nothing more"
 mind audit --job "$A"; grep -q "approve\|allow" <<<"$LAST" || fail "the answer should be in the audit trail"
 mind notify test; expect_rc 0 "notify test"
 expect_eq "$(sent_count)" 9 "notify test sends one test message"
-expect_eq "$(sent_at 8)" "This is a test message from MIND. If you can read it, job updates will reach you here. There is nothing to answer." "the test message"
+expect_eq "$(sent_at 8)" "Test from MIND. If you can read this, job updates will reach you here. No need to reply." "the test message"
 
 # ---- the watcher as a user service: written, not started ---------------------------------------------------------------
 FAKE_HOME="$TMP/fake-home"
@@ -208,7 +218,7 @@ grep -q 'mind approve ap_' <<<"$LAST" || fail "the CLI should say how to approve
 expect_eq "$(field "$F" 'j.agents.find(a=>a.id==="builder").status')" stopped "the blocked builder is stopped, not failed"
 AP_F="$(field "$F" 'j.park.approvals[0].id')"
 expect_eq "$(sent_count)" "$((BASE + 1))" "the approval produced one message"
-expect_eq "$(sent_at "$BASE" | tail -n 1)" "Should it go ahead? Reply: approve $AP_F, or deny $AP_F." "the message asks the question and how to answer"
+expect_eq "$(sent_at "$BASE" | tail -n 1)" "Reply \"approve $AP_F\" or \"deny $AP_F\"." "the message asks the question and how to answer"
 grep -q 'pnpm add left-pad' <<<"$(sent_at "$BASE")" || fail "the message should name the command"
 mind approvals; grep -q "$AP_F" <<<"$LAST" || fail "mind approvals should list the request"
 mind watch --once; expect_eq "$(sent_count)" "$((BASE + 1))" "the watcher does not repeat the approval"
@@ -233,7 +243,7 @@ expect_eq "$(field "$G" '(j.grants||[]).length')" 0 "a denial grants nothing"
 pass "a denial resumed the agent with the refusal explained"
 
 # ---- a budget runs out: park naming it, raise it by approving ----------------------------------------------------------
-printf '{"budgets":{"jobCostUsd":0.5}}' > "$HOME_DIR/harness.json"
+printf '{%s,"budgets":{"dailySummaryHour":null,"jobCostUsd":0.5}}' "$QUIET" > "$HOME_DIR/harness.json"
 mind job new --repo "$REPO" --title "Expensive work" --project dry --runner stub; H="$(job_id)"
 stub "$H" '{"usage":{"costUsd":0.3,"inputTokens":1000,"outputTokens":100}}'
 BASE="$(sent_count)"
@@ -248,7 +258,7 @@ mind job answer "$H" approve; expect_rc 0 "approve the budget"
 mind job run "$H"; expect_rc 0 "run H after raising the budget"
 expect_eq "$(field "$H" j.phase)" done "job H ends after the budget was raised"
 expect_eq "$(field "$H" j.budgetRaises)" 1 "the raise is recorded"
-rm -f "$HOME_DIR/harness.json"
+printf '{%s,"budgets":{"dailySummaryHour":null}}' "$QUIET" > "$HOME_DIR/harness.json"
 
 # ---- the watcher starts runners: for a job it promotes, with nobody to run it ------------------------------------------
 mind job new --repo "$REPO" --title "Left alone" --project dry --runner stub; I="$(job_id)"

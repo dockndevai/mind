@@ -87,4 +87,12 @@ describe('memory plugins', () => {
     expect((await h.fake.plugin('active-memory'))?.config).toBeUndefined();
     expect((await h.fake.plugin('memory-wiki'))?.enabled).toBe(false);
   });
+
+  it('enables the memory wiki in config even when OpenClaw already reports it on because active memory pulls it in', async () => {
+    const h = await makeHarness();
+    h.fake.pulledIn.add('memory-wiki');
+    expect(await setupWith(h, answersFor(h.home, {}))).toBe(0);
+    // Without `enabled: true`, `openclaw plugins doctor` warns that the wiki is configured but disabled.
+    expect(await h.fake.getConfig('plugins.entries.memory-wiki.enabled')).toBe(true);
+  });
 });

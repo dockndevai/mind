@@ -43,6 +43,13 @@ export function memorySettings(answers: SetupAnswers): Setting[] {
   ];
 }
 
+/**
+ * On means enabled in OpenClaw's config. `plugins inspect` also reports a bundled plugin as enabled when another plugin
+ * pulls it in, but `plugins doctor` then warns that its config is present while it is disabled.
+ */
+const isOn = async (ctx: Parameters<Step['check']>[0], id: string): Promise<boolean> =>
+  (await ctx.openclaw.plugin(id))?.enabled === true && (await ctx.openclaw.getConfig(`plugins.entries.${id}.enabled`)) === true;
+
 export const memoryPlugins: Step = {
   id: 'memory-plugins',
   needs: ['orchestrator-delegation'],
@@ -52,7 +59,7 @@ export const memoryPlugins: Step = {
     for (const id of PLUGINS) {
       const p = await ctx.openclaw.plugin(id);
       if (!p) return { kind: 'blocked', reason: `OpenClaw has no ${id} plugin`, fix: 'Upgrade OpenClaw, then run `mind setup` again.' };
-      if (!p.enabled) off.push(id);
+      if (!(await isOn(ctx, id))) off.push(id);
     }
     const missing = (await unmet(ctx.openclaw, memorySettings(ctx.answers))).map((s) => s.path);
     const todo = [...off.map((id) => `${id} is off`), ...missing.map((p) => `${p} is not set`)];
@@ -62,7 +69,7 @@ export const memoryPlugins: Step = {
     await applySettings(ctx.openclaw, memorySettings(ctx.answers), ctx.restore, RECORD);
     const enabled = new Set<string>(ctx.restore[ENABLED_RECORD] ? (JSON.parse(ctx.restore[ENABLED_RECORD]) as string[]) : []);
     for (const id of PLUGINS) {
-      if ((await ctx.openclaw.plugin(id))?.enabled) continue;
+      if (await isOn(ctx, id)) continue;
       await ctx.openclaw.enablePlugin(id);
       enabled.add(id);
     }

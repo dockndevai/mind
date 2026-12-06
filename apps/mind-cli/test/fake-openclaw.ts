@@ -202,9 +202,14 @@ export class FakeOpenClaw implements OpenClaw {
     this.bound = this.bound.filter((b) => !(b.agentId === agentId && b.channel === channel && b.accountId === accountId));
   }
 
+  /**
+   * Plugins `plugins inspect` reports as enabled while their config holds no `enabled: true`, as the real CLI does for a
+   * bundled plugin another enabled plugin pulls in. `plugins doctor` still counts such a plugin as disabled.
+   */
+  pulledIn = new Set<string>();
   async plugin(id: string) {
     const p = this.plugins.get(id);
-    return p ? structuredClone(p) : null;
+    return p ? { ...structuredClone(p), enabled: p.enabled || this.pulledIn.has(id) } : null;
   }
   /** Like the real CLI: replaces an install of the same id, and leaves a plugin that needs config disabled and unconfigured. */
   async installPlugin(dir: string) {

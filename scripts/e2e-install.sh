@@ -124,13 +124,14 @@ while read -r id _; do
 done <<<"$EXPECTED_EXTENSIONS"
 [[ "$(plugin_config mind-execution mindCli)" == "$HOME_DIR/runtime/main.js" ]] || fail "mind-execution does not run the runtime in MIND home: $(plugin_config mind-execution mindCli)"
 [[ "$(plugin_ids)" == "$(echo "$BASE_PLUGINS $(cut -d' ' -f1 <<<"$EXPECTED_EXTENSIONS" | paste -sd' ' -)" | tr ' ' '\n' | sort | paste -sd' ' -)" ]] || fail "setup changed plugins other than the MIND extensions: $(plugin_ids)"
-"${OC[@]}" plugins doctor --json 2>/dev/null | node -e 'const j=JSON.parse(require("fs").readFileSync(0,"utf8"));process.exit(j.ok&&j.pluginErrors.length===0?0:1)' || fail "openclaw plugins doctor reports a plugin error"
+DOCTOR="$("${OC[@]}" plugins doctor --json 2>/dev/null || true)"
+node -e 'const j=JSON.parse(process.argv[1]);process.exit(j.ok&&j.pluginErrors.length===0?0:1)' "$DOCTOR" || fail "openclaw plugins doctor reports a plugin error: $(node -e 'const j=JSON.parse(process.argv[1]);console.log(JSON.stringify({...j,compatibility:j.compatibility.filter((c)=>c.severity!=="info")}).slice(0,4000))' "$DOCTOR")"
 pass "MIND extensions installed, enabled, loaded, tools registered: $(cut -d' ' -f1 <<<"$EXPECTED_EXTENSIONS" | paste -sd' ' -)"
 
 # 2d. The persona's exec allowlist is exactly what the policy service says, and the persona's notifier reaches the
 # channel's owner. Policy is the source: `mind policy show` lists the patterns it would install.
 allowlist_of() { "${OC[@]}" approvals get --json 2>/dev/null | node -e 'const s=require("fs").readFileSync(0,"utf8");const j=JSON.parse(s.slice(s.indexOf("{")));console.log(((j.file.agents[process.argv[1]]||{}).allowlist||[]).map((e)=>e.pattern).sort().join(" "))' "$1"; }
-policy_patterns() { "${MIND[@]}" policy show --home "$HOME_DIR" | sed -n '/^OpenClaw exec allowlist/,/^Broader/p' | grep '^  /' | sed 's/^  //' | sort | paste -sd' ' -; }
+policy_patterns() { "${MIND[@]}" policy show --home "$HOME_DIR" | sed -n '/^OpenClaw exec allowlist/,/^Broader/p' | grep '^  [^ ]' | sed 's/^  //' | sort | paste -sd' ' -; }
 [[ -n "$(policy_patterns)" ]] || fail "mind policy show listed no allowlist patterns"
 [[ "$(allowlist_of ada)" == "$(policy_patterns)" ]] || fail "the persona's allowlist is not the policy's: $(allowlist_of ada) vs $(policy_patterns)"
 pass "the persona's exec allowlist is exactly what the policy service lists ($(policy_patterns | wc -w | tr -d ' ') programs)"
@@ -142,7 +143,7 @@ pass "the persona's exec allowlist is exactly what the policy service lists ($(p
 "${MIND[@]}" notify test --channel telegram --dry-run --profile "$PROFILE" --home "$HOME_DIR" >"$TMP/notify-telegram.out" 2>&1 || { cat "$TMP/notify-telegram.out"; fail "mind notify test --dry-run failed"; }
 cat "$TMP/notify-telegram.out"
 grep -q '^Dry run: nothing was delivered' "$TMP/notify-telegram.out" || fail "notify test did not say it was a dry run"
-grep -q 'This is a test message from MIND' "$TMP/notify-telegram.out" || fail "notify test did not show the message"
+grep -q 'Test from MIND' "$TMP/notify-telegram.out" || fail "notify test did not show the message"
 grep -q '"dryRun": true' "$TMP/notify-telegram.out" && grep -q '"to": "telegram:123456789"' "$TMP/notify-telegram.out" || fail "the dry run payload does not address the owner from the channel's allowlist"
 pass "a telegram dry run addressed the owner from the allowlist and delivered nothing"
 "${OC[@]}" config set channels.whatsapp.allowFrom '["+15550100123"]' --strict-json >/dev/null 2>&1 || fail "could not set the whatsapp allowlist on the throwaway profile"
