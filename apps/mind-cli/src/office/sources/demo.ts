@@ -1,4 +1,4 @@
-import type { OfficeAgent, OfficeSnapshot } from '@openclaw-mind/contracts';
+import { OFFICE_USER_ID, type OfficeAgent, type OfficeLink, type OfficeSnapshot } from '@openclaw-mind/contracts';
 import type { OfficeSource } from '../source.js';
 
 export const DEMO_LOOP_SECONDS = 160;
@@ -36,29 +36,44 @@ const CAST: readonly Actor[] = [
     id: 'maren', name: 'Maren', role: 'Planner', kind: 'resident', jobId: 'job-142', arrive: 7, leave: 66,
     beats: [
       [7, 'working', 'Drafting the plan for session export'],
-      [24, 'working', 'Plan review: checking the rollback path'],
+      [20, 'idle', 'Plan is with Sable for review'],
+      [28, 'working', 'Adding the rollback path Sable asked for'],
+      [34, 'idle', 'Plan is back with Sable'],
       [42, 'working', 'Writing the Agents needed section'],
       [56, 'idle', 'Plan handed to the harness'],
     ],
   },
   {
-    id: 'otto', name: 'Otto', role: 'Builder', kind: 'resident', jobId: 'job-142', arrive: 16, leave: 124,
+    id: 'sable', name: 'Sable', role: 'Plan reviewer', kind: 'resident', jobId: 'job-142', arrive: 18, leave: 50,
     beats: [
-      [16, 'working', 'Implementing session export'],
-      [44, 'working', 'Refactoring the job store'],
-      [64, 'waiting-human', 'Migrate the schema now or after release?'],
-      [82, 'working', 'Applying your decision, migrating schema'],
-      [104, 'working', 'Fixing lint errors'],
-      [116, 'idle', 'Pushed, waiting for review'],
+      [18, 'idle', 'Waiting for the plan'],
+      [20, 'working', 'Reviewing the plan'],
+      [28, 'idle', 'Sent it back: no rollback path'],
+      [34, 'working', 'Re-reviewing the plan'],
+      [42, 'idle', 'Plan approved'],
     ],
   },
   {
-    id: 'e2e-scout', name: 'E2E Scout', role: 'Temporary hire', kind: 'hire', jobId: 'job-142', arrive: 32, leave: 100,
+    id: 'otto', name: 'Otto', role: 'Builder', kind: 'resident', jobId: 'job-142', arrive: 40, leave: 138,
     beats: [
-      [32, 'working', 'Writing Playwright checks for export'],
+      [40, 'working', 'Reading the approved plan'],
+      [46, 'working', 'Implementing session export'],
+      [56, 'working', 'Refactoring the job store'],
+      [64, 'waiting-human', 'Migrate the schema now or after release?'],
+      [82, 'working', 'Applying your decision, migrating schema'],
+      [100, 'working', 'Fixing lint errors'],
+      [106, 'idle', 'Build handed to Juno'],
+      [110, 'working', 'Fixing 6 review comments'],
+      [124, 'idle', 'Fixes handed back to Juno'],
+    ],
+  },
+  {
+    id: 'e2e-scout', name: 'E2E Scout', role: 'Temporary hire', kind: 'hire', jobId: 'job-142', arrive: 44, leave: 100,
+    beats: [
+      [44, 'working', 'Writing Playwright checks for export'],
       [60, 'working', 'Running the e2e suite, 14 of 32'],
       [80, 'working', 'Triaging 2 flaky tests'],
-      [94, 'idle', 'Report filed'],
+      [94, 'idle', 'Report filed for Otto'],
     ],
   },
   {
@@ -70,27 +85,54 @@ const CAST: readonly Actor[] = [
     ],
   },
   {
-    id: 'juno', name: 'Juno', role: 'Reviewer', kind: 'resident', jobId: 'job-142', arrive: 88, leave: 144,
+    id: 'juno', name: 'Juno', role: 'Reviewer', kind: 'resident', jobId: 'job-142', arrive: 104, leave: 146,
     beats: [
-      [88, 'working', 'Reviewing the diff'],
-      [110, 'working', 'Leaving 6 review comments'],
-      [128, 'idle', 'Waiting for fixes'],
-      [134, 'working', 'Re-checking the fixes'],
+      [104, 'idle', 'Waiting for the build'],
+      [106, 'working', 'Reviewing the diff'],
+      [110, 'idle', 'Sent back 6 comments'],
+      [124, 'working', 'Re-checking the fixes'],
+      [136, 'idle', 'Approved'],
+    ],
+  },
+  {
+    id: 'rook', name: 'Rook', role: 'Builder', kind: 'resident', jobId: 'job-143', arrive: 98, leave: 154,
+    beats: [
+      [98, 'working', 'Writing the store migration'],
+      [126, 'working', 'Running the migration on a copy'],
+      [144, 'idle', 'Migration verified'],
     ],
   },
   {
     id: 'quill', name: 'Quill', role: 'Temporary hire', kind: 'hire', jobId: 'job-143', arrive: 104, leave: 150,
     beats: [
-      [104, 'working', 'Drafting the migration script'],
-      [126, 'working', 'Dry-running it on a copy'],
-      [142, 'idle', 'Migration verified'],
+      [104, 'working', 'Collecting old job files to migrate'],
+      [126, 'working', 'Checking every file still reads'],
+      [142, 'idle', 'All 312 files read'],
     ],
   },
 ];
 
+/** How long a hand-off or a send-back stays on screen. Feeds and questions last as long as their span. */
+const PASS_SECONDS = 6;
+type Pass = readonly [from: number, to: number, kind: OfficeLink['kind'], giver: string, taker: string, label: string];
+const PASSES: readonly Pass[] = [
+  [20, 20 + PASS_SECONDS, 'handoff', 'maren', 'sable', 'plan'],
+  [28, 28 + PASS_SECONDS, 'review', 'sable', 'maren', 'changes'],
+  [34, 34 + PASS_SECONDS, 'handoff', 'maren', 'sable', 'plan'],
+  [42, 42 + PASS_SECONDS, 'handoff', 'sable', 'otto', 'approved plan'],
+  [46, 94, 'feeds', 'e2e-scout', 'otto', 'test notes'],
+  [52, 84, 'feeds', 'docs-scribe', 'otto', 'docs'],
+  [64, 82, 'asks', 'otto', OFFICE_USER_ID, 'question'],
+  [82, 82 + PASS_SECONDS, 'handoff', OFFICE_USER_ID, 'otto', 'your answer'],
+  [106, 106 + PASS_SECONDS, 'handoff', 'otto', 'juno', 'build'],
+  [110, 110 + PASS_SECONDS, 'review', 'juno', 'otto', 'changes'],
+  [124, 124 + PASS_SECONDS, 'handoff', 'otto', 'juno', 'fixes'],
+  [106, 142, 'feeds', 'quill', 'rook', 'file list'],
+];
+
 const JOBS = [
-  { id: 'job-142', title: 'Export sessions to JSON', from: 7, to: 146, phases: [[7, 'plan'], [24, 'plan review'], [44, 'build'], [88, 'review'], [140, 'done']] },
-  { id: 'job-143', title: 'Migrate the job store schema', from: 104, to: 152, phases: [[104, 'build'], [128, 'test'], [144, 'review']] },
+  { id: 'job-142', title: 'Export sessions to JSON', from: 7, to: 146, phases: [[7, 'plan'], [20, 'plan review'], [28, 'plan'], [34, 'plan review'], [42, 'build'], [64, 'needs you'], [82, 'build'], [106, 'review'], [110, 'build'], [124, 'review'], [140, 'done']] },
+  { id: 'job-143', title: 'Migrate the job store schema', from: 98, to: 154, phases: [[98, 'build'], [126, 'test'], [144, 'review']] },
 ] as const;
 
 const iso = (ms: number): string => new Date(ms).toISOString();
@@ -115,7 +157,8 @@ export function demoSnapshot(elapsedSeconds: number, loopStartMs: number): Offic
     title: j.title,
     phase: j.phases.findLast(([from]) => from <= t)?.[1] ?? j.phases[0][1],
   }));
-  return { at: at(t), agents, jobs, source: 'demo' };
+  const links = PASSES.filter(([from, to]) => t >= from && t < to).map(([from, , kind, giver, taker, label]) => ({ id: `${giver}>${taker}@${from}`, from: giver, to: taker, kind, label, at: at(from) }));
+  return { at: at(t), agents, links, jobs, source: 'demo' };
 }
 
 export function createDemoSource(now: () => number = Date.now): OfficeSource {

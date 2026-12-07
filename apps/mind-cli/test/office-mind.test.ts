@@ -1,4 +1,4 @@
-import { parseOfficeSnapshot, type AgentRecord, type Job } from '@openclaw-mind/contracts';
+import { OFFICE_USER_ID, parseOfficeSnapshot, type AgentRecord, type Job } from '@openclaw-mind/contracts';
 import { describe, expect, it } from 'vitest';
 import { mergeSources, mapJobs } from '../src/office/sources/mind.js';
 import { sourceRegistry } from '../src/office/sources/index.js';
@@ -64,6 +64,43 @@ describe('mapJobs', () => {
   it('shows two agents of one role on different jobs as different people', () => {
     const snap = mapJobs([job({ id: 'a', agents: [agent({})] }), job({ id: 'b', agents: [agent({})] })], T0);
     expect(snap.agents.map((a) => a.id)).toEqual(['a/planner', 'b/planner']);
+  });
+});
+
+describe('mapJobs: work passing between agents', () => {
+  const move = (from: Job['phase'], to: Job['phase'], at: number) => ({ at: iso(at), from, to, event: 'x' });
+  const planner = agent({ status: 'done', endedAt: iso(10) });
+  const planReviewer = agent({ id: 'plan-reviewer', role: 'plan-reviewer', phase: 'plan_review', startedAt: iso(11) });
+  const builder = agent({ id: 'builder', role: 'builder', phase: 'build', startedAt: iso(30) });
+  const reviewer = agent({ id: 'reviewer', role: 'reviewer', phase: 'review', status: 'done', startedAt: iso(40), endedAt: iso(50) });
+
+  it('shows a plan handed to its reviewer while the hand-off is recent, and not after', () => {
+    const j = job({ phase: 'plan_review', agents: [planner, planReviewer], history: [move('plan', 'plan_review', 10)] });
+    expect(mapJobs([j], T0 + 15_000).links).toEqual([{ id: `j1:${iso(10)}:plan>plan_review`, from: 'j1/planner', to: 'j1/plan-reviewer', kind: 'handoff', label: 'plan', at: iso(10) }]);
+    expect(mapJobs([j], T0 + 600_000).links).toEqual([]);
+    expect(parseOfficeSnapshot(mapJobs([j], T0 + 15_000)).ok).toBe(true);
+  });
+
+  it('shows work sent back by a reviewer as a review link, to the agent who redoes it', () => {
+    const j = job({ phase: 'build', agents: [builder, reviewer], history: [move('build', 'review', 40), move('review', 'build', 50)] });
+    expect(mapJobs([j], T0 + 52_000).links).toEqual([
+      expect.objectContaining({ from: 'j1/builder', to: 'j1/reviewer', kind: 'handoff', label: 'build' }),
+      expect.objectContaining({ from: 'j1/reviewer', to: 'j1/builder', kind: 'review', label: 'changes' }),
+    ]);
+  });
+
+  it('links a helper to the builder it works for, while it runs', () => {
+    const helper = agent({ id: 'hire-scout', role: 'helper', kind: 'helper', phase: 'build', feeds: 'builder' });
+    const j = job({ phase: 'build', agents: [builder, helper] });
+    expect(mapJobs([j], T0 + 600_000).links).toEqual([{ id: 'j1:hire-scout>builder', from: 'j1/hire-scout', to: 'j1/builder', kind: 'feeds', label: 'notes', at: iso(0) }]);
+    expect(mapJobs([job({ phase: 'build', agents: [builder, { ...helper, status: 'done', endedAt: iso(5) }] })], T0 + 600_000).links).toEqual([]);
+  });
+
+  it('links an agent that waits on the user to the user, and the answer back to it', () => {
+    const asking = job({ phase: 'need_human', updatedAt: iso(31), park: { from: 'build', kind: 'agent_question', reason: 'Which database?', missing: [], asker: 'builder' }, agents: [builder], history: [move('build', 'need_human', 31)] });
+    expect(mapJobs([asking], T0 + 600_000).links).toEqual([{ id: `j1:asks:${iso(31)}`, from: 'j1/builder', to: OFFICE_USER_ID, kind: 'asks', label: 'question', at: iso(31) }]);
+    const answered = job({ phase: 'build', agents: [builder], history: [move('build', 'need_human', 31), move('need_human', 'build', 40)] });
+    expect(mapJobs([answered], T0 + 45_000).links).toEqual([expect.objectContaining({ from: OFFICE_USER_ID, to: 'j1/builder', kind: 'handoff', label: 'your answer' })]);
   });
 });
 

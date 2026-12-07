@@ -1,5 +1,5 @@
-import type { AgentRecord, Job, OfficeAgent, OfficeSnapshot } from '@openclaw-mind/contracts';
-import { isActive, jobCost } from '@openclaw-mind/contracts';
+import type { AgentPhase, AgentRecord, Job, OfficeAgent, OfficeLink, OfficeSnapshot } from '@openclaw-mind/contracts';
+import { AGENT_PHASES, OFFICE_USER_ID, PHASE_SPECS, isActive, jobCost } from '@openclaw-mind/contracts';
 import { openJobs } from '@openclaw-mind/harness';
 import { OfficeSourceUnavailable, type OfficeSource } from '../source.js';
 
@@ -29,6 +29,43 @@ function officeAgent(job: Job, a: AgentRecord, status: OfficeAgent['status'], ac
 const waitingOn = (job: Job): AgentRecord | undefined =>
   job.agents.find((a) => a.id === job.park?.asker) ?? job.agents.findLast((a) => a.kind === 'phase' && a.phase === job.park?.from);
 
+/** A hand-off or a send-back stays on screen this long after the job moved. */
+const LINK_MS = 45_000;
+/** What a phase hands on when it ends. */
+const HANDS_ON: Record<AgentPhase, string> = { plan: 'plan', plan_review: 'approved plan', build: 'build', test: 'tests', review: 'review', execute: 'result' };
+const ASKS: Partial<Record<NonNullable<Job['park']>['kind'], string>> = { agent_question: 'question', review_question: 'question', awaiting_approval: 'approval', push_approval: 'approval', plan_hold: 'approval' };
+
+const isAgentPhase = (p: string): p is AgentPhase => (AGENT_PHASES as readonly string[]).includes(p);
+/** The office id of the agent that works a phase: its latest record, or the phase's role when none started yet. */
+const phaseAgentId = (job: Job, phase: AgentPhase): string => `${job.id}/${job.agents.findLast((a) => a.kind === 'phase' && a.phase === phase)?.id ?? PHASE_SPECS[phase].role}`;
+
+/**
+ * Work passing between a job's agents, from its history and records. A phase moving forward hands its output on; moving
+ * back is a reviewer sending work back. A parked job's agent asks the user, and the answer goes back to the phase it
+ * resumes. A running helper that feeds the builder works for it.
+ */
+export function linksOf(job: Job, nowMs: number): OfficeLink[] {
+  const links: OfficeLink[] = [];
+  for (const e of job.history) {
+    if (nowMs - Date.parse(e.at) >= LINK_MS) continue;
+    const id = `${job.id}:${e.at}:${e.from}>${e.to}`;
+    if (e.from === 'need_human' && isAgentPhase(e.to)) {
+      links.push({ id, from: OFFICE_USER_ID, to: phaseAgentId(job, e.to), kind: 'handoff', label: 'your answer', at: e.at });
+    } else if (isAgentPhase(e.from) && isAgentPhase(e.to)) {
+      const back = AGENT_PHASES.indexOf(e.to) < AGENT_PHASES.indexOf(e.from);
+      links.push({ id, from: phaseAgentId(job, e.from), to: phaseAgentId(job, e.to), kind: back ? 'review' : 'handoff', label: back ? 'changes' : HANDS_ON[e.from], at: e.at });
+    }
+  }
+  for (const a of job.agents) {
+    if (a.status === 'running' && a.feeds !== undefined) links.push({ id: `${job.id}:${a.id}>${a.feeds}`, from: `${job.id}/${a.id}`, to: phaseAgentId(job, 'build'), kind: 'feeds', label: 'notes', at: a.startedAt ?? job.updatedAt });
+  }
+  const asker = job.phase === 'need_human' ? waitingOn(job) : undefined;
+  if (asker !== undefined && job.park !== undefined) {
+    links.push({ id: `${job.id}:asks:${job.updatedAt}`, from: `${job.id}/${asker.id}`, to: OFFICE_USER_ID, kind: 'asks', label: ASKS[job.park.kind] ?? 'decision', at: job.updatedAt });
+  }
+  return links;
+}
+
 /**
  * Who is in the office, read from job directories. An agent is working while its record says running,
  * waiting for you while its job is parked on it, and idle while it stands by for the rest of a job. A job
@@ -36,7 +73,9 @@ const waitingOn = (job: Job): AgentRecord | undefined =>
  */
 export function mapJobs(jobs: readonly Job[], nowMs: number): OfficeSnapshot {
   const agents: OfficeAgent[] = [];
+  const links: OfficeLink[] = [];
   for (const job of jobs) {
+    if (isActive(job.phase) || job.phase === 'need_human' || job.phase === 'done') links.push(...linksOf(job, nowMs));
     if (job.phase === 'need_human') {
       const a = waitingOn(job);
       if (a !== undefined) agents.push(officeAgent(job, a, 'waiting-human', job.park?.reason ?? 'Waiting for you', job.updatedAt));
@@ -55,7 +94,7 @@ export function mapJobs(jobs: readonly Job[], nowMs: number): OfficeSnapshot {
       const costUsd = jobCost(j).costUsd;
       return { id: j.id, title: j.title, phase: j.phase === 'need_human' ? 'needs you' : words(j.phase), ...(costUsd > 0 ? { costUsd } : {}) };
     });
-  return { at: new Date(nowMs).toISOString(), agents, jobs: shown, source: 'mind' };
+  return { at: new Date(nowMs).toISOString(), agents, links, jobs: shown, source: 'mind' };
 }
 
 /** Reads `<MIND home>/state/jobs`. Never writes. */
@@ -86,7 +125,7 @@ export function mergeSources(primary: OfficeSource, secondary: OfficeSource | un
       const [own, other] = await Promise.all([primary.read(), secondary === undefined ? Promise.resolve(undefined) : secondary.read().catch(() => undefined)]);
       if (other === undefined) return own;
       const seen = new Set(own.agents.map((a) => a.id));
-      return { ...own, agents: [...own.agents, ...other.agents.filter((a) => !seen.has(a.id))] };
+      return { ...own, agents: [...own.agents, ...other.agents.filter((a) => !seen.has(a.id))], links: [...own.links, ...other.links] };
     },
   };
 }

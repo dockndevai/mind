@@ -8,6 +8,7 @@ import { OfficeSourceUnavailable, type OfficeSource } from '../src/office/source
 const snapshot: OfficeSnapshot = {
   at: '2026-12-02T10:00:00.000Z',
   agents: [{ id: 'a', name: 'A', kind: 'resident', status: 'working', since: '2026-12-02T10:00:00.000Z' }],
+  links: [],
   jobs: [],
   source: 'demo',
 };

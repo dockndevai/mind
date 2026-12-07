@@ -2,6 +2,7 @@ import type { OfficeAgent, OfficeAgentStatus, OfficeFeedMessage, OfficeSnapshot 
 import { appearanceFor } from './appearance.js';
 import { diffSnapshots } from './diff.js';
 import { drawBackdrop } from './draw.js';
+import { Flow, readFlowColors, type FlowColors } from './flow.js';
 import { WORLD } from './geometry.js';
 import { readPalette, type Palette } from './palette.js';
 import { Room } from './room.js';
@@ -15,9 +16,20 @@ const $ = <T extends HTMLElement>(id: string): T => {
 const canvas = $<HTMLCanvasElement>('room');
 const ctx = canvas.getContext('2d') as CanvasRenderingContext2D;
 const room = new Room();
+const flow = new Flow();
 const reducedQuery = matchMedia('(prefers-reduced-motion: reduce)');
-room.reducedMotion = reducedQuery.matches;
-reducedQuery.addEventListener('change', () => (room.reducedMotion = reducedQuery.matches));
+const setReduced = (): void => {
+  room.reducedMotion = reducedQuery.matches;
+  flow.reducedMotion = reducedQuery.matches;
+};
+setReduced();
+reducedQuery.addEventListener('change', setReduced);
+
+/** Flow, the floating bots, is the default. The office floor plan is one click away and remembered. */
+type ViewName = 'flow' | 'room';
+const VIEW_KEY = 'mind-office-view';
+let view: ViewName = localStorage.getItem(VIEW_KEY) === 'room' ? 'room' : 'flow';
+let selectedId: string | null = null;
 
 const STATUS_LABEL: Record<OfficeAgentStatus, string> = { working: 'Working', idle: 'Idle', 'waiting-human': 'Needs you', done: 'Done' };
 const KIND_LABEL: Record<OfficeAgent['kind'], string> = { resident: 'Resident', hire: 'Temporary hire', watcher: 'Watcher' };
@@ -32,6 +44,7 @@ const state: State = { snapshot: null, unavailable: null, connected: false };
 
 // ---- canvas sizing and theme ----
 let palette: Palette = readPalette(document.documentElement);
+let flowColors: FlowColors = readFlowColors(document.documentElement);
 let backdrop = document.createElement('canvas');
 let scale = 1;
 let dpr = 1;
@@ -49,6 +62,13 @@ function resize(): void {
   const cssWidth = canvas.clientWidth;
   if (cssWidth === 0) return;
   dpr = Math.min(2.5, window.devicePixelRatio || 1);
+  if (view === 'flow') {
+    canvas.width = Math.round(cssWidth * dpr);
+    canvas.height = Math.round(canvas.clientHeight * dpr);
+    flowColors = readFlowColors(document.documentElement);
+    flow.resize(cssWidth, canvas.clientHeight);
+    return;
+  }
   scale = cssWidth / WORLD.w;
   room.compact = scale < 0.5;
   canvas.width = Math.round(cssWidth * dpr);
@@ -68,7 +88,14 @@ let last = performance.now();
 function frame(now: number): void {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
+  flow.tick(dt);
   room.tick(dt);
+  if (view === 'flow') {
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    flow.render(ctx, flowColors);
+    requestAnimationFrame(frame);
+    return;
+  }
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.drawImage(backdrop, 0, 0);
   ctx.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
@@ -87,13 +114,33 @@ requestAnimationFrame(frame);
 
 // ---- selection ----
 function select(id: string | null): void {
-  room.selectedId = room.selectedId === id ? null : id;
+  selectedId = selectedId === id ? null : id;
+  room.selectedId = selectedId;
+  flow.selectedId = selectedId;
   renderPanel();
 }
 canvas.addEventListener('click', (e) => {
   const r = canvas.getBoundingClientRect();
-  select(room.actorAt({ x: ((e.clientX - r.left) / r.width) * WORLD.w, y: ((e.clientY - r.top) / r.height) * WORLD.h }) ?? room.selectedId);
+  const hit = view === 'flow' ? flow.botAt({ x: e.clientX - r.left, y: e.clientY - r.top }) : room.actorAt({ x: ((e.clientX - r.left) / r.width) * WORLD.w, y: ((e.clientY - r.top) / r.height) * WORLD.h });
+  select(hit ?? selectedId);
 });
+canvas.addEventListener('mousemove', (e) => {
+  if (view !== 'flow') return;
+  const r = canvas.getBoundingClientRect();
+  flow.hoverId = flow.botAt({ x: e.clientX - r.left, y: e.clientY - r.top });
+  canvas.style.cursor = flow.hoverId === null ? 'default' : 'pointer';
+});
+canvas.addEventListener('mouseleave', () => (flow.hoverId = null));
+
+function setView(next: ViewName): void {
+  view = next;
+  localStorage.setItem(VIEW_KEY, next);
+  document.body.dataset['view'] = next;
+  for (const b of document.querySelectorAll<HTMLButtonElement>('[data-pick-view]')) b.setAttribute('aria-pressed', String(b.dataset['pickView'] === next));
+  resize();
+}
+for (const b of document.querySelectorAll<HTMLButtonElement>('[data-pick-view]')) b.addEventListener('click', () => setView(b.dataset['pickView'] === 'room' ? 'room' : 'flow'));
+setView(view);
 
 // ---- panel and header ----
 const peopleEl = $('people');
@@ -129,13 +176,17 @@ function swatch(id: string): HTMLElement {
 function renderPanel(): void {
   const snap = state.snapshot;
   const agents = [...(snap?.agents ?? [])].sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || a.name.localeCompare(b.name));
-  if (room.selectedId && !agents.some((a) => a.id === room.selectedId)) room.selectedId = null;
+  if (selectedId && !agents.some((a) => a.id === selectedId)) {
+    selectedId = null;
+    room.selectedId = null;
+    flow.selectedId = null;
+  }
   peopleEl.replaceChildren(
     ...agents.map((a) => {
       const li = el('li');
       const btn = el('button', 'person');
       btn.type = 'button';
-      btn.setAttribute('aria-pressed', String(room.selectedId === a.id));
+      btn.setAttribute('aria-pressed', String(selectedId === a.id));
       const top = el('span', 'person-top');
       top.append(swatch(a.id), el('span', 'person-name', a.name), pill(a.status));
       btn.append(top, el('span', 'person-sub', a.activity ?? a.role ?? KIND_LABEL[a.kind]));
@@ -144,7 +195,7 @@ function renderPanel(): void {
       return li;
     }),
   );
-  const chosen = agents.find((a) => a.id === room.selectedId);
+  const chosen = agents.find((a) => a.id === selectedId);
   if (!chosen) {
     detailEl.hidden = true;
     detailEl.replaceChildren();
@@ -157,6 +208,7 @@ function renderPanel(): void {
       ['Job', job ? `${job.title} (${job.phase})` : (chosen.jobId ?? 'None')],
       ...(job?.costUsd === undefined ? [] : [['Job cost', `$${job.costUsd.toFixed(2)} so far`] as [string, string]]),
       ['In this state', since(chosen.since)],
+      ...workingWith(chosen, snap),
     ];
     const dl = el('dl');
     for (const [k, v] of rows) dl.append(el('dt', undefined, k), el('dd', undefined, v));
@@ -176,6 +228,18 @@ function renderPanel(): void {
   renderNotice();
 }
 
+/** What the agent is passing to or getting from others right now, in words. */
+function workingWith(agent: OfficeAgent, snap: OfficeSnapshot | null): Array<[string, string]> {
+  const name = (id: string): string => (id === 'you' ? 'you' : (snap?.agents.find((a) => a.id === id)?.name ?? 'an agent who left'));
+  const lines = (snap?.links ?? []).flatMap((l) => {
+    const what = l.label ?? l.kind;
+    if (l.from === agent.id) return [l.kind === 'asks' ? `Asking you a ${what}` : l.kind === 'feeds' ? `Feeding ${name(l.to)} ${what}` : l.kind === 'review' ? `Sent ${what} back to ${name(l.to)}` : `Handed the ${what} to ${name(l.to)}`];
+    if (l.to === agent.id) return [l.kind === 'feeds' ? `Getting ${what} from ${name(l.from)}` : l.kind === 'review' ? `Got ${what} from ${name(l.from)}` : `Got the ${what} from ${name(l.from)}`];
+    return [];
+  });
+  return lines.length === 0 ? [] : [['With others', lines.join('. ')]];
+}
+
 function renderNotice(): void {
   const title = el('strong');
   const body = el('p');
@@ -192,7 +256,7 @@ function renderNotice(): void {
     tone = 'quiet';
     const demo = state.snapshot.source === 'demo';
     title.textContent = demo ? 'The demo office is between shifts' : 'No agent is working right now';
-    body.textContent = demo ? 'The next arrivals walk in within a few seconds.' : 'Agents walk in when they start work and leave when they are done.';
+    body.textContent = demo ? 'The next arrivals appear within a few seconds.' : 'Agents appear when they start work and leave when they are done.';
   }
   noticeEl.hidden = tone === null;
   noticeEl.dataset['tone'] = tone ?? '';
@@ -215,6 +279,7 @@ function handle(message: OfficeFeedMessage): void {
   } else {
     state.unavailable = null;
     room.apply(diffSnapshots(state.snapshot, message.snapshot), state.snapshot === null);
+    flow.apply(message.snapshot, state.snapshot === null);
     state.snapshot = message.snapshot;
   }
   renderSource();

@@ -20,9 +20,30 @@ export const officeAgentSchema = z.object({
   since: isoTime,
 });
 
+/**
+ * Work passing between agents. `handoff`: one agent's output goes to the next (a plan to its reviewer, a build to
+ * review). `review`: a reviewer sends work back with changes asked for. `feeds`: a helper works for another agent.
+ * `asks`: an agent waits on the user, whose id is `OFFICE_USER_ID`.
+ */
+export const OFFICE_LINK_KINDS = ['handoff', 'review', 'feeds', 'asks'] as const;
+export const OFFICE_USER_ID = 'you';
+
+export const officeLinkSchema = z.object({
+  /** Stable for as long as the link is shown, so the browser animates each link once. */
+  id: z.string().min(1),
+  from: z.string().min(1),
+  to: z.string().min(1),
+  kind: z.enum(OFFICE_LINK_KINDS),
+  /** A word or two: what passes along the link. */
+  label: z.string().optional(),
+  at: isoTime,
+});
+
 export const officeSnapshotSchema = z.object({
   at: isoTime,
   agents: z.array(officeAgentSchema),
+  /** An end may name an agent that already left: the browser then starts or ends the link at the agent's job. */
+  links: z.array(officeLinkSchema).default([]),
   /** `costUsd` is what the job has spent so far, shown on the whiteboard. Absent until something is spent. */
   jobs: z.array(z.object({ id: z.string(), title: z.string(), phase: z.string(), costUsd: z.number().nonnegative().optional() })),
   source: z.enum(OFFICE_SOURCES),
@@ -32,6 +53,8 @@ export type OfficeAgent = z.infer<typeof officeAgentSchema>;
 export type OfficeSnapshot = z.infer<typeof officeSnapshotSchema>;
 export type OfficeAgentStatus = OfficeAgent['status'];
 export type OfficeAgentKind = OfficeAgent['kind'];
+export type OfficeLink = z.infer<typeof officeLinkSchema>;
+export type OfficeLinkKind = OfficeLink['kind'];
 
 /**
  * What the office server sends down the event stream. The browser never invents

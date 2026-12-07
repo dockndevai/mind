@@ -1,4 +1,4 @@
-import { parseOfficeSnapshot } from '@openclaw-mind/contracts';
+import { OFFICE_USER_ID, parseOfficeSnapshot } from '@openclaw-mind/contracts';
 import { describe, expect, it } from 'vitest';
 import { DEMO_LOOP_SECONDS, createDemoSource, demoSnapshot } from '../src/office/sources/demo.js';
 import { diffSnapshots } from '../src/office/web/diff.js';
@@ -53,5 +53,19 @@ describe('demo source', () => {
     const first = (await source.read()).agents.map((a) => `${a.id}:${a.status}`);
     now += DEMO_LOOP_SECONDS * 1000;
     expect((await source.read()).agents.map((a) => `${a.id}:${a.status}`)).toEqual(first);
+  });
+
+  it('passes work only between agents who are there, or the user', () => {
+    for (let s = 0; s < DEMO_LOOP_SECONDS; s++) {
+      const snap = at(s);
+      const present = new Set([...snap.agents.map((a) => a.id), OFFICE_USER_ID]);
+      for (const l of snap.links) expect([s, present.has(l.from), present.has(l.to)]).toEqual([s, true, true]);
+    }
+  });
+
+  it('shows a plan sent back and handed on again, a question to the user and the answer back', () => {
+    const seen = new Set<string>();
+    for (let s = 0; s < DEMO_LOOP_SECONDS; s++) for (const l of at(s).links) seen.add(`${l.from}>${l.to}:${l.kind}`);
+    expect([...seen]).toEqual(expect.arrayContaining(['maren>sable:handoff', 'sable>maren:review', `otto>${OFFICE_USER_ID}:asks`, `${OFFICE_USER_ID}>otto:handoff`, 'e2e-scout>otto:feeds']));
   });
 });
