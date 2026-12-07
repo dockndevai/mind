@@ -3,12 +3,20 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore: ['docs/**', '**/*.md']
   pull_request:
+    paths-ignore: ['docs/**', '**/*.md']
 
-# One job: macOS runners queue for a long time, so the checks and the install test share a runner.
+# A newer push makes the run for the older one pointless.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# macOS minutes cost ten Linux minutes. Everything that does not need a Mac runs on Linux, and the Mac job starts only
+# when that passes.
 jobs:
-  check-and-install:
-    runs-on: macos-latest
+  check:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -24,5 +32,22 @@ jobs:
       - run: pnpm plugin:validate
       # The job harness end to end with the stub runner: queueing, hiring, plan review, plan-first, the office.
       - run: bash scripts/dry-run.sh
-      # Installs, loads and removes every extension under extensions/ on a throwaway OpenClaw profile.
+      # A job killed mid-build, and one whose dead agent's pid another process holds, are resumed by the watcher.
+      - run: bash scripts/crash-recovery.sh
+
+  install-macos:
+    needs: check
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: npm install -g openclaw@2026.12.4
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # Installs, loads and removes every extension under extensions/ on a throwaway OpenClaw profile, and writes the
+      # watcher's launchd agent.
       - run: pnpm e2e

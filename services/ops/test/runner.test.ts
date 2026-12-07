@@ -121,6 +121,15 @@ describe('throttling', () => {
     expect((await opsTick(f.ctx({ now: at(t0, 31), config }))).checked).toBe(true);
   });
 
+  it('runs no checks when checkEveryMinutes is null', async () => {
+    const f = await fixture();
+    let asked = 0;
+    const probes = fakeProbes({ gatewayRunning: async () => (asked++, false) });
+    const tick = await opsTick(f.ctx({ now: new Date(2026, 11, 5, 12, 0), probes, config: { ops: { checkEveryMinutes: null, reportHour: null } } }));
+    expect(tick.checked).toBe(false);
+    expect(asked).toBe(0);
+  });
+
   it('skips a slow check inside its own minimum interval, but a forced run never does', async () => {
     const f = await fixture();
     const t0 = new Date(2026, 11, 5, 12, 0);

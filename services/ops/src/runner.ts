@@ -20,8 +20,9 @@ const kindOf = (status: 'warn' | 'fail'): string => `ops_${status}`;
 /** The last `health.json`, or undefined when there is none or it cannot be read: the next run writes a fresh one. */
 export const readHealth = (home: string): Promise<HealthFile | undefined> => readJsonFile(opsPaths(home).health, healthFileSchema.nullable(), null).then((h) => h ?? undefined, () => undefined);
 
-/** Whether the sweep should run the checks now: none has run, or the last run is `checkEveryMinutes` old. */
-export function checksDue(health: HealthFile | undefined, now: Date, everyMinutes: number): boolean {
+/** Whether the sweep should run the checks now: they are on, and none has run or the last run is `checkEveryMinutes` old. */
+export function checksDue(health: HealthFile | undefined, now: Date, everyMinutes: number | null): boolean {
+  if (everyMinutes === null) return false;
   return health === undefined || now.getTime() - Date.parse(health.checkedAt) >= everyMinutes * MINUTE_MS;
 }
 

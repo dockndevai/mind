@@ -59,9 +59,10 @@ mkdir -p "$HOME_DIR"
 # Jobs work in the project's own checkout by default. This run checks the worktree flow (a branch per agent), which
 # remote workers use, so the project asks for it.
 mkdir -p "$HOME_DIR/projects/dry" && printf '{"workMode":"worktree"}' > "$HOME_DIR/projects/dry/project.json"
-# Milestone notices and the timed reports (morning, evening summary, nightly learning) have their own tests. Here the
-# user hears only of parks and ends, whatever the hour, so each message can be counted.
-QUIET='"notify":{"progress":"quiet"},"ops":{"reportHour":null},"learning":{"enabled":false}'
+# Milestone notices, the timed reports (morning, evening summary, nightly learning) and the machine checks have their own
+# tests, and the machine checks read the real Gateway. Here the user hears only of parks and ends, whatever the hour and
+# whatever the machine, so each message can be counted.
+QUIET='"notify":{"progress":"quiet"},"ops":{"reportHour":null,"checkEveryMinutes":null},"learning":{"enabled":false}'
 printf '{%s,"budgets":{"dailySummaryHour":null}}' "$QUIET" > "$HOME_DIR/harness.json"
 "${MIND[@]}" office --source mind --no-openclaw --port 0 --home "$HOME_DIR" > "$TMP/office.log" 2>&1 &
 OFFICE_PID=$!

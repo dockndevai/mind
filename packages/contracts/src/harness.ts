@@ -122,12 +122,12 @@ export type TriageConfig = z.infer<typeof triageConfigSchema>;
 
 /**
  * The system steward (ARCHITECTURE: System steward). `checkEveryMinutes` is the longest between two runs of the health
- * checks by the watcher. `reportHour` is the local hour at or after which the morning system report goes out, once a
+ * checks by the watcher; `null` turns them off. `reportHour` is the local hour at or after which the morning system report goes out, once a
  * day; `null` turns it off. `autoFix` lists the ids of the safe fixes the steward may apply by itself: only ids from its
  * own registry take effect, and anything not listed is only reported. The disk limits are free gigabytes.
  */
 export const opsConfigSchema = z.object({
-  checkEveryMinutes: z.number().positive().default(10),
+  checkEveryMinutes: z.number().positive().nullable().default(10),
   reportHour: z.number().int().min(0).max(23).nullable().default(8),
   autoFix: z.array(nonEmpty).default(['clear-stale-locks', 'rotate-logs', 'prune-worktrees']),
   diskWarnGb: z.number().positive().default(10),
