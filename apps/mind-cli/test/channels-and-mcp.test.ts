@@ -134,6 +134,13 @@ describe('mcp servers from claude code', () => {
     expect(JSON.parse((await readConfig(h)).restore['mcp-servers'])).not.toContain('oci');
   });
 
+  it('imports only the servers chosen at setup', async () => {
+    const h = await withClaudeConfig();
+    expect(await runSetup(setup(await writeAnswers(h.home, { mcp: 'claude-code', mcpOnly: ['obsidian', 'context7'] })), h.deps)).toBe(0);
+    expect(Object.keys(h.fake.mcp).sort()).toEqual(['context7', 'obsidian']);
+    expect(h.fake.deny.get('main')).toEqual(['context7__*', 'obsidian__*']);
+  });
+
   it('notices a new agent that can see the servers', async () => {
     const h = await withClaudeConfig();
     expect(await runSetup(setup(await writeAnswers(h.home, { mcp: 'claude-code' })), h.deps)).toBe(0);

@@ -1,0 +1,6 @@
+---
+description: Set up MIND on this Mac (onboard, install, move from another Mac)
+alwaysApply: false
+---
+
+When the person asks to onboard, install or set up MIND on this Mac, read `ONBOARDING.md` at the repository root in full and follow its steps in order, starting at step 0. Its rules apply to the whole session. Stay read-only until the person agrees in step 2, never handle a secret, and ask before each step that is hard to undo. Run shell commands in the terminal and show their output.

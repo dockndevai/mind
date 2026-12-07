@@ -89,9 +89,11 @@ export async function planMcpImport(ctx: StepContext): Promise<McpPlan> {
 
   const servers: Record<string, ServerDef> = {};
   const skipped: Record<string, string> = {};
+  const chosen = ctx.answers.mcpOnly;
   for (const [name, s] of [...found.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     const reason = policy.skip[name];
     if (reason) skipped[name] = reason;
+    else if (chosen !== undefined && !chosen.includes(name)) skipped[name] = 'not chosen at setup';
     else if (!NAME.test(name)) skipped[name] = 'name OpenClaw cannot use';
     else {
       const def = toOpenClaw(s, policy.excludeTools[name]);

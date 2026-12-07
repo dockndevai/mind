@@ -1,0 +1,185 @@
+# Onboarding a new Mac
+
+This is a playbook for a coding agent (Claude Code or Cursor) that sets up MIND on a Mac. The person types `/onboard` in Claude Code, or asks Cursor to "onboard this Mac". The agent then works through the steps below. The person answers one short questionnaire (or replies "same" for the reference setup), says "yes" once, and does the steps only a person may do: sign-ins, tokens and the WhatsApp QR code.
+
+Plan on about 15 minutes. Most of that time is `pnpm install` and the build.
+
+## Rules for the agent
+
+- Stay read-only until the person agrees in step 2. Before that, run only the probe commands in step 1.
+- Never ask for, type, print or store a password, API key, bot token, one-time code or phone number. The person enters each of these into its own prompt. Answers files must not hold them: `mind setup` refuses a file that does.
+- Make no change to macOS privacy or security settings (Full Disk Access, Accessibility, firewall, FileVault, Gatekeeper). Tell the person what to grant and where. They grant it.
+- Leave an existing `~/.openclaw` or `~/mind-home` alone until the person has seen what is in it and said what to do.
+- Ask before each step that is hard to undo: installing a background service, registering a project, or restarting the OpenClaw Gateway.
+- Show each file you write before you run anything that reads it.
+
+## Step 0: pick the coding agent
+
+Ask:
+
+> Which coding agent do you want on this Mac? **Claude Code**, **Cursor**, or **both**? If both, which is the default?
+
+Say plainly what each one does:
+
+- **Claude Code** is MIND's engine. Every job agent and the orchestrator's model run through the Claude Code CLI (`claude`), signed in to the person's Anthropic account. MIND does not work without it.
+- **Cursor** can run this onboarding and is a good editor for the repository. It cannot run MIND's jobs yet.
+
+So "Cursor only" still needs `claude` installed and signed in. The person can use Cursor every day and never open Claude Code themselves.
+
+## Step 1: look at the machine (read-only)
+
+Run these commands and keep the output:
+
+```bash
+sw_vers; uname -m
+sysctl -n hw.memsize | awk '{print $1/1073741824 " GB RAM"}'
+df -h ~ | tail -1
+git --version; node --version; pnpm --version
+claude --version && claude mcp list
+cursor-agent --version
+openclaw --version
+ls -d ~/.openclaw* ~/mind-home 2>/dev/null
+launchctl list | grep -i -e openclaw -e mind
+```
+
+A missing command is a finding, not a failure. Report the result as a short table: what is there, what is missing, and what each gap means. Call out these risks:
+
+| Finding | Why it matters | What to do |
+| --- | --- | --- |
+| Node is not 24.16 to 24.x, or 26.1 or newer | `install.sh` stops | Install it with nvm, fnm or Homebrew. Ask before installing. |
+| `claude` is missing or signed out | No job can run | `npm i -g @anthropic-ai/claude-code`, then the person runs `claude` and signs in |
+| `openclaw` is missing | Setup stops before it asks anything | Install the version in `packages/contracts/src/versions.ts` (`TESTED_OPENCLAW_VERSION`) |
+| `~/.openclaw` already exists | Someone already uses OpenClaw here | Setup adds to it and never takes over an agent it did not create. Show the person `openclaw agents list` first. |
+| `~/mind-home` already exists | MIND was set up here before | Setup is safe to run again. It changes only what is missing. |
+| Repositories under Documents, Desktop or Downloads | Job agents need Full Disk Access for `node` there | Move them to `~/code`, or the person grants access in System Settings |
+| Less than 20 GB free, or less than 16 GB RAM | Several agents at once fill both | Lower `maxActiveJobs` per project |
+| Laptop on battery or with sleep on | Long jobs pause when the Mac sleeps | The person decides whether to keep it plugged in |
+
+## Step 2: explain the repository and get agreement
+
+Give the person this overview in your own words, in about ten lines:
+
+- MIND is a pnpm monorepo that adds a team of agents to an unmodified OpenClaw.
+- `apps/mind-cli` is the `mind` command: setup, doctor, jobs, the office view.
+- `services/*` hold the harness (jobs, budgets), policy (what agents may run), agents (their message bus), memory, notify and ops.
+- `extensions/*` are the OpenClaw plugins MIND installs.
+- `templates/workspace` is the orchestrator's persona: `SOUL.md`, `IDENTITY.md`, `USER.md`, `AGENTS.md`, `MEMORY.md`.
+- Everything MIND makes lives in MIND home (`~/mind-home`). OpenClaw keeps its own state in `~/.openclaw`.
+- `./install.sh` checks the tools, builds, then runs `mind setup`. Running it again is safe.
+- `mind uninstall` undoes what setup added. `mind stop all` halts every agent at once.
+
+Then list what setup will change: new folders in `~/mind-home`, one new OpenClaw agent, MIND's plugins and tools in OpenClaw's config, and the chat channel route. Ask:
+
+> OK to go ahead on these terms? Nothing changes until you say yes.
+
+Stop until the person agrees.
+
+## Step 3: the questionnaire
+
+The defaults are the **reference setup**: the setup MIND's own author runs. Its files are in `onboarding/reference/`:
+
+- `answers.json`: the agent Banner on WhatsApp, on Claude Sonnet, with every MCP server from Claude Code that the safety policy allows.
+- `USER.md`: a working style and an always-do and never-do list, with nothing personal in it.
+- Budgets, sandbox and protected branches are MIND's built-in defaults. The reference setup does not change them.
+
+Ask everything in one message. Show each default in brackets. Say that the person can reply **"same"** to take the reference setup exactly, or change only the answers they want to change.
+
+1. **Agent name** [Banner]. This is the name the person will chat with. Other ideas: Jarvis, Friday, Alfred, Ada, Atlas, Sage.
+2. **Role, in one sentence** [personal AI chief of staff and technical peer: plans work, coordinates specialist agents, verifies results, and escalates consequential decisions].
+3. **Chat channel**: WhatsApp, Telegram or none [WhatsApp].
+4. **Notices**: when a job needs you, stalls or ends, should the agent tell you in its own voice, send plain text, or stay quiet? [in its own voice]
+5. **What is this Mac for?** One or two sentences: the work, the goals, a typical day. This goes into `USER.md`. [nothing yet; the agent learns as it goes]
+6. **Repositories**: which repositories may agents work in, and where are they? [none for now]
+7. **MCP servers**: show the servers from `claude mcp list` and ask which ones the agent may use [all that the policy allows]. Say that `computer-use` and `linkedin` are always left out, and that `mac-control` is read-only for agents (see `apps/mind-cli/data/mcp-policy.json`).
+8. **Always do / never do** [the lists in `onboarding/reference/USER.md`]. Show them and let the person add or remove items.
+9. **Protected branches** [main, master, develop, trunk, release/*, production, prod].
+10. **Spend caps** [$20, 400 turns and 4 hours per job; $30 a day].
+11. **Bundle from another Mac**: did you run `mind export` on another Mac? If yes, where is the folder? Its answers replace the reference defaults, and the questions above only confirm them.
+
+On "same", use `onboarding/reference/answers.json` as it is, and go to step 4.
+
+## Step 4: recommended guardrails
+
+Show this table. Say which items are on already and which are the person's choice.
+
+| Guardrail | Where it lives | Default |
+| --- | --- | --- |
+| Job agents cannot push, merge or deploy. Only you push, by replying "push". | policy service | On |
+| Read-only roles (reviewers, researchers) cannot write | policy service | On |
+| No force push, no `git reset --hard` on shared branches, no branch deletes | policy service | On |
+| MCP tools that type, click, run commands or delete files are hidden | `mcp-policy.json` | On |
+| Secret scan before anything leaves a job | harness | On |
+| Spend per job and per day | `~/mind-home/harness.json` (`mind budget set`) | $20 per job, 400 turns, 4 hours; $30 a day |
+| Job shells run in a sandbox | `harness.json` `sandbox` | On |
+| Kill switch | `mind stop all`, then `mind resume` | Available |
+| Protected branches for a project | `projects/<name>/policy.json` `sharedBranches` | Choose |
+| Websites a project's jobs may reach | `projects/<name>/policy.json` `network.allowedDomains` | Choose |
+| Things the agent must always or never do | `~/mind-home/agents/<id>/USER.md` | Choose |
+
+Suggest these for the "never do" list. The person keeps the ones they want:
+
+- Never send a message to anyone but me without asking.
+- Never buy anything, accept terms, or change an account setting.
+- Never touch production systems, cloud consoles or billing.
+- Never put a phone number, address, password or ID number in a file or a message.
+
+## Step 5: write the answers and run setup
+
+Write the answers to `~/mind-answers.json`, outside the repository. Start from `onboarding/reference/answers.json`, or from the bundle's `answers.json`, and apply the person's changes. Use `~/mind-home`, not an absolute path, so the file works on any Mac. For example, with two MCP servers chosen:
+
+```json
+{
+  "mindHome": "~/mind-home",
+  "mcp": "claude-code",
+  "mcpOnly": ["context7", "obsidian"],
+  "orchestrators": [
+    {
+      "name": "Banner",
+      "role": "personal AI chief of staff and technical peer",
+      "channel": "whatsapp",
+      "model": "anthropic/claude-sonnet-5-5"
+    }
+  ]
+}
+```
+
+- Leave out `mcpOnly` to use all MCP servers. Use `"mcp": "none"` for none.
+- `notify` is `orchestrator` (its own voice), `direct` (plain text) or `none`.
+
+Show the file, then ask:
+
+> This is what setup will use. Run it?
+
+On "yes":
+
+```bash
+./install.sh --config ~/mind-answers.json
+```
+
+During setup, the person does these steps themselves:
+
+- **Telegram**: setup asks for the bot token at a hidden prompt. It can also read it from `MIND_TELEGRAM_TOKEN`, set in the person's own shell.
+- **WhatsApp**: the person runs `openclaw channels login --channel whatsapp` and scans the QR code with their phone. Then run `./install.sh --config ~/mind-answers.json` again to finish.
+
+If setup reports a blocked step, show its fix line, help the person with it, and run setup again.
+
+## Step 6: finish
+
+1. **Projects.** For each repository from question 6, or each entry in the bundle's `projects.json`, ask, then run `mind project add <name> --repo <path>`. Write that project's `policy.json` from questions 9 and 10, or copy it from the bundle's `projects-policy/<name>.json`.
+2. **Budgets.** Run `mind budget set jobCostUsd <n>` and `mind budget set dailyCostUsd <n>`, or copy the bundle's `harness.json` to `~/mind-home/harness.json`.
+3. **USER.md.** Add the answer to question 5, and the always-do and never-do lists from question 8 (`onboarding/reference/USER.md` when the person kept the defaults), to `~/mind-home/agents/<id>/USER.md`. Setup never overwrites a file the person has edited.
+4. **Watcher.** Ask, then run `mind watch --install-service`. Without it, nobody notices a stalled job. Tell the person how to start it, and that `launchctl bootout` stops it.
+5. **Check.** Run `mind doctor` and `mind notify test --dry-run`. If the dry run looks right, ask before a real `mind notify test`.
+6. **Office.** `mind office` opens a live view of the agents at work.
+
+End with a five-line summary: the agent's name and channel, the MCP servers it can use, the projects, the caps, and how to stop everything (`mind stop all`).
+
+## Moving from another Mac
+
+On the old Mac:
+
+```bash
+mind export ~/mind-bundle
+```
+
+Copy `~/mind-bundle` to the new Mac (AirDrop works), then run `/onboard` there and give the folder at question 11. The bundle holds the setup answers, budgets, sandbox settings, projects and their policies. It has no tokens, no phone number, no WhatsApp link and no Claude login: the new Mac sets those up itself.

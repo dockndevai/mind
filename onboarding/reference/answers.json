@@ -1,0 +1,12 @@
+{
+  "mindHome": "~/mind-home",
+  "mcp": "claude-code",
+  "orchestrators": [
+    {
+      "name": "Banner",
+      "role": "personal AI chief of staff and technical peer: plans work, coordinates specialist agents, verifies results, and escalates consequential decisions",
+      "channel": "whatsapp",
+      "model": "anthropic/claude-sonnet-5-5"
+    }
+  ]
+}

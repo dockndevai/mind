@@ -67,6 +67,8 @@ const homeFields = {
   mindHome: z.string().refine((p) => isAbsolute(p), 'must be an absolute path'),
   /** `claude-code` copies the MCP servers Claude Code has configured into OpenClaw for the orchestrators. */
   mcp: z.enum(['claude-code', 'none']).default('none'),
+  /** With `mcp: claude-code`, the names of the servers to copy. Unset copies all of them. */
+  mcpOnly: z.array(z.string().trim().min(1).max(100)).max(100).optional(),
   profile: profileSchema.optional(),
   /**
    * How MIND tells the user a job needs them, stalls or ends. `orchestrator` runs the starting orchestrator's own turn

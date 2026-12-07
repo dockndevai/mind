@@ -52,6 +52,20 @@ describe('setup', () => {
     expect(config.answers.persona).toBeUndefined();
   });
 
+  it('reads ~ in an answers file as the home folder, so one file works on any Mac', async () => {
+    const h = await makeHarness();
+    h.deps.homeDir = join(h.home, '..');
+    const file = join(h.home, '..', 'answers.json');
+    await writeFile(file, JSON.stringify(answersFor('~/mind-home')));
+    expect(await runSetup(setup(file), h.deps)).toBe(0);
+    expect(await exists(join(h.home, 'mind.config.json'))).toBe(true);
+  });
+
+  it('accepts the reference answers that onboarding offers as its defaults', async () => {
+    const raw = JSON.parse(await readFile(join(import.meta.dirname, '..', '..', '..', 'onboarding', 'reference', 'answers.json'), 'utf8'));
+    expect(parseSetupAnswers({ ...raw, mindHome: '/Users/someone/mind-home' })).toMatchObject({ ok: true });
+  });
+
   it('takes the persona allowlist from the policy service, nothing more and nothing less', async () => {
     const h = await makeHarness();
     await runSetup(setup(await writeAnswers(h.home)), h.deps);

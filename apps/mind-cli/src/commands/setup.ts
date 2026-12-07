@@ -32,7 +32,7 @@ export async function readJsonFile(path: string, deps: Deps): Promise<unknown | 
 async function loadConfigFile(path: string, deps: Deps): Promise<SetupAnswers | null> {
   const raw = await readJsonFile(path, deps);
   if (raw === undefined) return null;
-  const parsed = parseSetupAnswers(raw);
+  const parsed = parseSetupAnswers(withExpandedHome(raw, deps.homeDir));
   if (!parsed.ok) {
     deps.print(`Invalid answers in ${path}:`);
     for (const e of parsed.errors) deps.print(`  ${e}`);
@@ -129,7 +129,7 @@ export async function runSetup(opts: SetupOptions, deps: Deps): Promise<number> 
   if (answers === null) {
     const raw = await deps.prompts.askAnswers({ mindHome: defaultMindHome() });
     if (raw === null) return EXIT_INCOMPLETE;
-    const parsed = parseSetupAnswers(withExpandedHome(raw));
+    const parsed = parseSetupAnswers(withExpandedHome(raw, deps.homeDir));
     if (!parsed.ok) {
       for (const e of parsed.errors) deps.print(`  ${e}`);
       return EXIT_BAD_INPUT;
@@ -148,9 +148,9 @@ export async function runSetup(opts: SetupOptions, deps: Deps): Promise<number> 
   return converge(mergeAnswers(config, answers), machine, deps, { confirm: fromFile === null && !opts.yes, askToken: fromFile === null, profile, blockers });
 }
 
-function withExpandedHome(raw: unknown): unknown {
+function withExpandedHome(raw: unknown, home: string): unknown {
   if (typeof raw === 'object' && raw !== null && 'mindHome' in raw && typeof raw.mindHome === 'string') {
-    return { ...raw, mindHome: expandHome(raw.mindHome) };
+    return { ...raw, mindHome: expandHome(raw.mindHome, home) };
   }
   return raw;
 }

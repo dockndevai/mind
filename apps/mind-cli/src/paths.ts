@@ -32,6 +32,6 @@ export const officeAssetsDir = asset('data/office', 'apps/mind-cli/data/office')
 
 export const defaultMindHome = (): string => join(homedir(), 'mind-home');
 
-export function expandHome(p: string): string {
-  return p === '~' ? homedir() : p.startsWith('~/') ? join(homedir(), p.slice(2)) : p;
+export function expandHome(p: string, home: string = homedir()): string {
+  return p === '~' ? home : p.startsWith('~/') ? join(home, p.slice(2)) : p;
 }

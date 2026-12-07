@@ -34,6 +34,7 @@ import { runRoutes } from './commands/routes.js';
 import { runApprovals, runAnswer, runAudit, runPolicy } from './commands/policy.js';
 import { runMoveIn, runSeed, runMoveOut, runResidents } from './commands/residents.js';
 import { runSetup } from './commands/setup.js';
+import { runExport } from './commands/export.js';
 import { runSkill, runSkills } from './commands/skills.js';
 import { runUninstall } from './commands/uninstall.js';
 import type { Deps } from './deps.js';
@@ -51,6 +52,7 @@ import { clackPrompts } from './prompts.js';
 
 const USAGE = `Usage:
   mind setup [--config <file>] [--profile <name>] [--yes]
+  mind export <dir> [--home <dir>]   write this Mac's setup answers, budgets and projects, without secrets, for setting up another Mac (ONBOARDING.md)
   mind orchestrator add [--answers <file>] | list | remove <id>   [--profile <name>] [--home <dir>]
   mind doctor [--profile <name>] [--home <dir>]
   mind uninstall [--purge] [--profile <name>] [--home <dir>]
@@ -213,6 +215,14 @@ async function main(argv: string[]): Promise<number> {
   switch (command) {
     case 'setup':
       return runSetup({ config: values.config, profile: values.profile, yes: values.yes }, deps);
+    case 'export': {
+      const [dir] = positionals;
+      if (dir === undefined) {
+        console.error('Usage: mind export <dir> [--home <dir>]');
+        return 2;
+      }
+      return runExport({ home, dir: expandHome(dir) }, deps);
+    }
     case 'orchestrator': {
       const [action, ...args] = positionals;
       return runOrchestrator({ home, action, args, answers: values.answers, profile: values.profile }, deps);

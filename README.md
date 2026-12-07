@@ -20,6 +20,10 @@ cd mind
 
 The script checks prerequisites and starts `mind setup`, which asks a few questions and configures everything else. It is safe to run again.
 
+### Set up with a coding agent
+
+Open the clone in Claude Code and type `/onboard`, or ask Cursor to "onboard this Mac". The agent checks the machine, explains what setup will change, asks one short questionnaire (agent name, channel, MCP servers, guardrails, spend caps) and runs setup when you say yes. See [ONBOARDING.md](ONBOARDING.md). To copy an existing setup, run `mind export ~/mind-bundle` on the old Mac and give the folder to the agent on the new one. The bundle has no tokens or phone numbers.
+
 ## Orchestrators
 
 You talk only to an orchestrator: an agent with its own name and role (Banner for general work, Bruce for issue triage). It decides whether to answer, to start a job, or to report on one, and follows each job through. Setup creates the first. Add or remove others any time:
