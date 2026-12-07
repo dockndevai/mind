@@ -1,4 +1,4 @@
-import { OFFICE_USER_ID, type OfficeAgent, type OfficeLink, type OfficeSnapshot } from '@openclaw-mind/contracts';
+import { OFFICE_EVERYONE, OFFICE_USER_ID, type OfficeAgent, type OfficeLink, type OfficeMessage, type OfficeSnapshot } from '@openclaw-mind/contracts';
 import type { OfficeSource } from '../source.js';
 
 export const DEMO_LOOP_SECONDS = 160;
@@ -130,6 +130,30 @@ const PASSES: readonly Pass[] = [
   [106, 142, 'feeds', 'quill', 'rook', 'file list'],
 ];
 
+/** What the team says, by second. `to` is a teammate, the whole team, the user, or nobody for a progress note. */
+type Line = readonly [at: number, from: string, to: string | undefined, kind: OfficeMessage['kind'], text: string];
+const TALK: readonly Line[] = [
+  [9, 'maren', undefined, 'progress', 'Read the brief, starting the plan'],
+  [21, 'sable', 'maren', 'chat', 'Reading it now. Where does a failed export roll back to?'],
+  [25, 'maren', 'sable', 'chat', 'Nowhere yet. I will add a rollback step.'],
+  [29, 'sable', 'maren', 'chat', 'Please do, then send it back to me.'],
+  [43, 'sable', OFFICE_EVERYONE, 'chat', 'Plan approved. Otto, it is yours.'],
+  [47, 'otto', 'e2e-scout', 'chat', 'Can you cover the empty-session case?'],
+  [50, 'e2e-scout', 'otto', 'chat', 'On it, adding it to the suite.'],
+  [55, 'docs-scribe', OFFICE_EVERYONE, 'chat', 'Writing the export docs. Shout if a flag changes.'],
+  [64, 'otto', OFFICE_USER_ID, 'question', 'Migrate the schema now or after release?'],
+  [82, OFFICE_USER_ID, 'otto', 'answer', 'Now, before the release.'],
+  [88, 'e2e-scout', 'otto', 'chat', 'Two flaky tests, both timing. They pass on retry.'],
+  [101, 'rook', undefined, 'progress', 'Writing the store migration'],
+  [108, 'quill', 'rook', 'chat', 'Found 312 old job files. The list is in your inbox.'],
+  [111, 'juno', 'otto', 'chat', 'Six comments. The big one: close the file handle on error.'],
+  [114, 'otto', 'juno', 'chat', 'Good catch. Fixing all six.'],
+  [128, 'rook', 'quill', 'chat', 'Thanks. Running it on a copy first.'],
+  [137, 'juno', OFFICE_EVERYONE, 'chat', 'Approved. Nice work, everyone.'],
+];
+/** Talk older than this has scrolled out of the office. */
+const TALK_SECONDS = 60;
+
 const JOBS = [
   { id: 'job-142', title: 'Export sessions to JSON', from: 7, to: 146, phases: [[7, 'plan'], [20, 'plan review'], [28, 'plan'], [34, 'plan review'], [42, 'build'], [64, 'needs you'], [82, 'build'], [106, 'review'], [110, 'build'], [124, 'review'], [140, 'done']] },
   { id: 'job-143', title: 'Migrate the job store schema', from: 98, to: 154, phases: [[98, 'build'], [126, 'test'], [144, 'review']] },
@@ -158,7 +182,13 @@ export function demoSnapshot(elapsedSeconds: number, loopStartMs: number): Offic
     phase: j.phases.findLast(([from]) => from <= t)?.[1] ?? j.phases[0][1],
   }));
   const links = PASSES.filter(([from, to]) => t >= from && t < to).map(([from, , kind, giver, taker, label]) => ({ id: `${giver}>${taker}@${from}`, from: giver, to: taker, kind, label, at: at(from) }));
-  return { at: at(t), agents, links, jobs, source: 'demo' };
+  const jobOf = (id: string | undefined): string | undefined => CAST.find((c) => c.id === id)?.jobId;
+  const messages = TALK.flatMap(([s, from, to, kind, text], i) => {
+    if (s > t || t - s >= TALK_SECONDS) return [];
+    const jobId = jobOf(from) ?? jobOf(to);
+    return [{ id: `talk-${i}`, from, ...(to === undefined ? {} : { to }), kind, text, at: at(s), ...(jobId === undefined ? {} : { jobId }) }];
+  });
+  return { at: at(t), agents, links, messages, jobs, source: 'demo' };
 }
 
 export function createDemoSource(now: () => number = Date.now): OfficeSource {

@@ -64,7 +64,7 @@ export function mapOpenClaw({ agents, sessions, nowMs }: OpenClawReading): Offic
     if (nowMs - last <= LINGER_MS) present.push({ ...base, status: 'idle', activity: 'Wrapping up', since: new Date(last).toISOString() });
   }
   present.sort((a, b) => a.id.localeCompare(b.id));
-  return { at: new Date(nowMs).toISOString(), agents: present, links: [], jobs: [], source: 'openclaw' };
+  return { at: new Date(nowMs).toISOString(), agents: present, links: [], messages: [], jobs: [], source: 'openclaw' };
 }
 
 /**

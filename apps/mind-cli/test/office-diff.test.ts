@@ -6,7 +6,7 @@ import { initialPhase, transition, type Phase, type PhaseEvent } from '../src/of
 const agent = (id: string, over: Partial<OfficeAgent> = {}): OfficeAgent => ({
   id, name: id, kind: 'resident', status: 'working', activity: 'Building', since: '2026-12-02T10:00:00.000Z', ...over,
 });
-const snap = (...agents: OfficeAgent[]): OfficeSnapshot => ({ at: '2026-12-02T10:00:05.000Z', agents, links: [], jobs: [], source: 'demo' });
+const snap = (...agents: OfficeAgent[]): OfficeSnapshot => ({ at: '2026-12-02T10:00:05.000Z', agents, links: [], messages: [], jobs: [], source: 'demo' });
 
 describe('diffSnapshots', () => {
   it('treats every agent in the first snapshot as an arrival', () => {

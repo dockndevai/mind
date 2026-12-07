@@ -48,6 +48,7 @@
   --f-review: #d9577a;
   --f-feeds: #8c6bd6;
   --f-asks: #f0a032;
+  --f-chat: #2f9fb8;
   --f-label: #fffdf7;
   --f-labelInk: #1f2a30;
 
@@ -100,6 +101,7 @@
     --f-review: #f0789a;
     --f-feeds: #ad8ff0;
     --f-asks: #f5b04a;
+    --f-chat: #5cc8e0;
     --f-label: #1a2328;
     --f-labelInk: #e6e9e4;
   }
@@ -288,3 +290,14 @@ body[data-view="flow"] canvas {
 @media (prefers-reduced-motion: reduce) {
   canvas { transition: none; }
 }
+
+.talk { margin-top: 22px; }
+.talk ol { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
+.talk li { padding: 9px 4px 9px 10px; border-bottom: 1px solid var(--rule); border-left: 3px solid var(--f-chat); }
+.talk li[data-kind="question"], .talk li[data-kind="answer"] { border-left-color: var(--f-asks); }
+.talk li[data-kind="progress"] { border-left-color: var(--rule); }
+.talk-head { display: flex; gap: 8px; font: 600 11px/1.4 var(--mono); letter-spacing: 0.04em; color: var(--text-soft); text-transform: uppercase; }
+.talk-head time { margin-left: auto; text-transform: none; }
+.talk-text { margin: 3px 0 0; font-size: 14px; }
+.talk-empty { padding: 10px 4px; color: var(--text-soft); font-size: 14px; }
+

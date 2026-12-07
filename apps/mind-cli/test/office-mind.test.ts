@@ -1,6 +1,9 @@
-import { OFFICE_USER_ID, parseOfficeSnapshot, type AgentRecord, type Job } from '@openclaw-mind/contracts';
+import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { OFFICE_EVERYONE, OFFICE_USER_ID, parseOfficeSnapshot, type AgentRecord, type Job, type Message } from '@openclaw-mind/contracts';
 import { describe, expect, it } from 'vitest';
-import { mergeSources, mapJobs } from '../src/office/sources/mind.js';
+import { mergeSources, mapJobs, readTeamTalk } from '../src/office/sources/mind.js';
 import { sourceRegistry } from '../src/office/sources/index.js';
 import type { OfficeSource } from '../src/office/source.js';
 import { OfficeSourceUnavailable } from '../src/office/source.js';
@@ -136,5 +139,50 @@ describe('mergeSources', () => {
     const s = sourceRegistry.mind({ openclaw: fake, home: '/nonexistent-mind-home', withOpenclaw: false });
     expect(s.id).toBe('mind');
     expect((await s.read()).agents).toEqual([]);
+  });
+});
+
+describe('team talk', () => {
+  const msg = (over: Partial<Message> & Pick<Message, 'type' | 'payload'>): Message => ({ id: 'aaaaaaaaaaaa', from: 'builder', to: 'reviewer', jobId: 'j1', ts: iso(5), ...over }) as Message;
+
+  it('shows chat between agents, posts to the team, progress, questions and answers, and leaves out the harness plumbing', () => {
+    const talk = new Map([[
+      'j1',
+      [
+        msg({ id: '000000000001', type: 'TeamChat', payload: { text: 'Can you check the export path?' } }),
+        msg({ id: '000000000002', type: 'TeamChat', from: 'hire-scout', to: 'all', payload: { text: 'Two flaky tests, both in export.' } }),
+        msg({ id: '000000000003', type: 'Progress', to: 'harness', payload: { status: 'working', text: 'Halfway through the store' } }),
+        msg({ id: '000000000004', type: 'NeedHuman', to: 'harness', payload: { question: 'Migrate now or later?' } }),
+        msg({ id: '000000000005', type: 'HumanAnswer', from: 'user', to: 'builder', payload: { answer: 'Now.' } }),
+        msg({ id: '000000000006', type: 'Assign', from: 'harness', to: 'builder', payload: { phase: 'build', instructions: 'Go' } }),
+      ],
+    ]]);
+    const snap = mapJobs([job({ phase: 'build', agents: [agent({ id: 'builder', role: 'builder', phase: 'build' })] })], T0 + 60_000, talk);
+    expect(snap.messages).toEqual([
+      { id: 'j1:000000000001', from: 'j1/builder', to: 'j1/reviewer', kind: 'chat', text: 'Can you check the export path?', jobId: 'j1', at: iso(5) },
+      { id: 'j1:000000000002', from: 'j1/hire-scout', to: OFFICE_EVERYONE, kind: 'chat', text: 'Two flaky tests, both in export.', jobId: 'j1', at: iso(5) },
+      { id: 'j1:000000000003', from: 'j1/builder', kind: 'progress', text: 'Halfway through the store', jobId: 'j1', at: iso(5) },
+      { id: 'j1:000000000004', from: 'j1/builder', to: OFFICE_USER_ID, kind: 'question', text: 'Migrate now or later?', jobId: 'j1', at: iso(5) },
+      { id: 'j1:000000000005', from: OFFICE_USER_ID, to: 'j1/builder', kind: 'answer', text: 'Now.', jobId: 'j1', at: iso(5) },
+    ]);
+    expect(parseOfficeSnapshot(snap).ok).toBe(true);
+  });
+
+  it('keeps only recent talk, the newest few per job, oldest first', () => {
+    const many = Array.from({ length: 20 }, (_, i) => msg({ id: String(i).padStart(12, '0'), type: 'TeamChat', ts: iso(i * 10), payload: { text: `line ${i}` } }));
+    const texts = mapJobs([job({ phase: 'build' })], T0 + 200_000, new Map([['j1', many]])).messages.map((m) => m.text);
+    expect(texts).toEqual(Array.from({ length: 12 }, (_, i) => `line ${i + 8}`));
+    expect(mapJobs([job({ phase: 'build' })], T0 + 3_600_000, new Map([['j1', many]])).messages).toEqual([]);
+  });
+
+  it('reads a job’s discussion and every inbox, and nothing when the job has no bus', async () => {
+    const home = await mkdtemp(join(tmpdir(), 'office-talk-'));
+    const a2a = join(home, 'state', 'jobs', 'j1', 'a2a');
+    await mkdir(join(a2a, 'inbox'), { recursive: true });
+    const line = (m: Message): string => `${JSON.stringify(m)}\n`;
+    await writeFile(join(a2a, 'discussion.jsonl'), line(msg({ id: '000000000002', type: 'TeamChat', to: 'all', ts: iso(2), payload: { text: 'to all' } })));
+    await writeFile(join(a2a, 'inbox', 'reviewer.jsonl'), line(msg({ id: '000000000001', type: 'TeamChat', ts: iso(1), payload: { text: 'to you' } })) + 'not json\n');
+    expect((await readTeamTalk(home, 'j1')).map((m) => m.id)).toEqual(['000000000001', '000000000002']);
+    expect(await readTeamTalk(home, 'nobody')).toEqual([]);
   });
 });

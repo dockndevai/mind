@@ -1,4 +1,4 @@
-import type { OfficeAgent, OfficeLink, OfficeSnapshot } from '@openclaw-mind/contracts';
+import type { OfficeAgent, OfficeLink, OfficeMessage, OfficeSnapshot } from '@openclaw-mind/contracts';
 
 /**
  * The flow view: every agent is a small floating bot. A job's bots drift together in a soft cloud, hires pop in at
@@ -8,8 +8,10 @@ import type { OfficeAgent, OfficeLink, OfficeSnapshot } from '@openclaw-mind/con
 
 /** OFFICE_USER_ID in the contracts. Browser modules import only types from there. */
 const USER = 'you';
+/** OFFICE_EVERYONE in the contracts: a message to the whole team. */
+const EVERYONE = 'all';
 
-const KEYS = ['bg', 'grid', 'ink', 'inkSoft', 'working', 'waiting', 'idle', 'done', 'handoff', 'review', 'feeds', 'asks', 'label', 'labelInk'] as const;
+const KEYS = ['bg', 'grid', 'ink', 'inkSoft', 'working', 'waiting', 'idle', 'done', 'handoff', 'review', 'feeds', 'asks', 'chat', 'label', 'labelInk'] as const;
 export type FlowColors = Record<(typeof KEYS)[number], string>;
 
 /** Painted from CSS custom properties named --f-<key>, so the stylesheet owns both themes. */
@@ -56,7 +58,15 @@ interface Thread {
   fading: number;
 }
 
+/** Something an agent just said: shown over its head while it is fresh, and carried to whoever it was said to. */
+interface Note {
+  m: OfficeMessage;
+  age: number;
+}
+
 const POP_SECONDS = 0.7;
+const SPEAK_SECONDS = 5.5;
+const CARRY_SECONDS = 1.2;
 const LEAVE_SECONDS = 1.4;
 const PACKET_SECONDS = 1.6;
 const SAY_SECONDS = 4;
@@ -81,6 +91,8 @@ export class Flow {
   private h = 520;
   private readonly bots = new Map<string, Bot>();
   private readonly threads = new Map<string, Thread>();
+  private readonly notes = new Map<string, Note>();
+  private heard = new Set<string>();
   private jobs: OfficeSnapshot['jobs'] = [];
   private readonly anchors = new Map<string, Anchor>();
   /** Speech bubbles placed so far this frame, so the next one moves up instead of covering them. */
@@ -151,6 +163,17 @@ export class Flow {
       }
     }
     for (const [id, t] of this.threads) if (!current.has(id) && t.fading < 0) t.fading = 0;
+
+    // A message is new once: on the first snapshot everything already said is history and nobody speaks it.
+    if (!instant) for (const m of snap.messages) if (!this.heard.has(m.id)) this.notes.set(m.id, { m, age: 0 });
+    this.heard = new Set(snap.messages.map((m) => m.id));
+  }
+
+  /** The newest fresh thing a bot said. */
+  private saying(id: string): Note | undefined {
+    let out: Note | undefined;
+    for (const n of this.notes.values()) if (n.m.from === id && n.age < SPEAK_SECONDS && (out === undefined || n.age < out.age)) out = n;
+    return out;
   }
 
   private homeOf(agent: OfficeAgent): Point {
@@ -185,6 +208,8 @@ export class Flow {
         partners.set(b.agent.id, [...(partners.get(b.agent.id) ?? []), a]);
       }
     }
+    const crowd = new Map<string, number>();
+    for (const b of bots) if (b.leaving < 0) crowd.set(b.agent.jobId ?? '', (crowd.get(b.agent.jobId ?? '') ?? 0) + 1);
     for (const b of bots) {
       b.age += dt;
       b.say = Math.max(0, b.say - dt);
@@ -205,7 +230,9 @@ export class Flow {
       } else {
         const home = this.homeOf(b.agent);
         const off = ((b.seed % 360) * Math.PI) / 180;
-        target = { x: home.x + Math.cos(off) * u * 1.6, y: home.y + Math.sin(off) * u * 1.2 };
+        // A bigger team sits in a wider cloud.
+        const spread = u * 1.3 * Math.sqrt(crowd.get(b.agent.jobId ?? '') ?? 1);
+        target = { x: home.x + Math.cos(off) * spread * 1.3, y: home.y + Math.sin(off) * spread };
         if (b.agent.status === 'waiting-human') target = { x: target.x + (this.user.x - target.x) * 0.55, y: target.y + (this.user.y - target.y) * 0.55 };
       }
       if (b.leaving >= 0) target = { x: b.x, y: b.y - u * 3 };
@@ -257,6 +284,17 @@ export class Flow {
     }
     for (const [id, b] of this.bots) if (b.leaving >= LEAVE_SECONDS) this.bots.delete(id);
 
+    for (const [id, n] of this.notes) {
+      const before = n.age;
+      n.age += dt;
+      if (before < CARRY_SECONDS && n.age >= CARRY_SECONDS && n.m.to !== undefined) {
+        const to = this.bots.get(n.m.to);
+        if (to) to.caught = 0.8;
+        if (n.m.to === EVERYONE) for (const b of this.teammates(n.m)) b.caught = 0.8;
+      }
+      if (n.age >= SPEAK_SECONDS) this.notes.delete(id);
+    }
+
     for (const [id, t] of this.threads) {
       const before = t.age;
       t.age += dt;
@@ -292,10 +330,17 @@ export class Flow {
     this.drawClouds(ctx, colors);
     this.drawUser(ctx, colors);
     for (const t of this.threads.values()) this.drawThread(ctx, colors, t);
+    for (const n of this.notes.values()) this.drawCarry(ctx, colors, n);
     const order = [...this.bots.values()].sort((a, b) => a.y - b.y);
     for (const b of order) this.drawBot(ctx, colors, b);
     // The selected bot speaks first so its bubble keeps its place; the rest stack around it, lowest first.
-    const speaking = [...order].reverse().sort((a, b) => Number(b.agent.id === this.selectedId) - Number(a.agent.id === this.selectedId));
+    const rank = (b: Bot): number => (b.agent.id === this.selectedId ? 2 : this.saying(b.agent.id) === undefined ? 0 : 1);
+    const speaking = [...order].reverse().sort((a, b) => rank(b) - rank(a));
+    const you = this.saying(USER);
+    if (you !== undefined) {
+      const fade = clamp((SPEAK_SECONDS - you.age) / 0.6, 0, 1);
+      this.bubble(ctx, colors, this.user.x, this.user.y - u * 1.6, `“${you.m.text}”`, fade, colors.asks);
+    }
     for (const b of speaking) this.drawWords(ctx, colors, b);
   }
 
@@ -410,6 +455,56 @@ export class Flow {
       const mid = at(0.5);
       if (t.link.kind === 'asks' || settled < 1) this.chip(ctx, colors, mid.x, mid.y, t.link.label ?? t.link.kind, color, fade * (t.link.kind === 'asks' ? 1 : 1 - settled));
     }
+    ctx.restore();
+  }
+
+  /** Everyone else on the speaker's job. */
+  private teammates(m: OfficeMessage): Bot[] {
+    const job = m.jobId ?? this.bots.get(m.from)?.agent.jobId;
+    return [...this.bots.values()].filter((b) => b.agent.id !== m.from && b.leaving < 0 && b.agent.jobId !== undefined && b.agent.jobId === job);
+  }
+
+  /** A message on its way: a small envelope to one listener, or a ripple out to the whole team. */
+  private drawCarry(ctx: CanvasRenderingContext2D, colors: FlowColors, n: Note): void {
+    if (n.m.to === undefined || n.age >= CARRY_SECONDS + 0.3) return;
+    const from = this.endOf(n.m.from);
+    if (from === undefined) return;
+    const u = this.unit;
+    const color = n.m.kind === 'question' || n.m.kind === 'answer' ? colors.asks : colors.chat;
+    const k = this.reducedMotion ? 1 : easeInOut(clamp(n.age / CARRY_SECONDS, 0, 1));
+    ctx.save();
+    if (n.m.to === EVERYONE) {
+      const reach = Math.max(u * 3, ...this.teammates(n.m).map((b) => Math.hypot(b.x - from.x, b.y - from.y)));
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.globalAlpha = 1 - k;
+      ctx.beginPath();
+      ctx.arc(from.x, from.y, reach * k + u, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+    const to = this.endOf(n.m.to);
+    if (to === undefined) {
+      ctx.restore();
+      return;
+    }
+    const p = this.curve(from, to, { id: n.m.id, from: n.m.from, to: n.m.to, kind: 'handoff', at: n.m.at }).at(k);
+    const w = u * 0.62;
+    const h = u * 0.44;
+    ctx.globalAlpha = n.age > CARRY_SECONDS ? 1 - (n.age - CARRY_SECONDS) / 0.3 : 1;
+    ctx.fillStyle = colors.label;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(p.x - w / 2, p.y - h / 2, w, h, 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(p.x - w / 2, p.y - h / 2);
+    ctx.lineTo(p.x, p.y + h * 0.1);
+    ctx.lineTo(p.x + w / 2, p.y - h / 2);
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -568,16 +663,25 @@ export class Flow {
       ctx.font = `800 ${Math.round(u * 0.9)}px ui-sans-serif, system-ui, sans-serif`;
       ctx.fillText('?', b.x + r * 0.95, b.y - r * 0.75 + (this.reducedMotion ? 0 : Math.sin(this.time * 4) * 2));
     }
-    const show = this.selectedId === b.agent.id || this.hoverId === b.agent.id || b.say > 0;
-    const text = b.agent.activity;
-    if (show && text) {
-      const fade = this.selectedId === b.agent.id || this.hoverId === b.agent.id ? 1 : clamp(b.say / 0.6, 0, 1);
-      this.bubble(ctx, colors, b.x, b.y - r - u * 0.5, text, fade);
+    const said = this.saying(b.agent.id);
+    if (said !== undefined) {
+      const fade = clamp((SPEAK_SECONDS - said.age) / 0.6, 0, 1) * clamp(said.age / 0.25, 0, 1);
+      const to = said.m.to === undefined ? '' : said.m.to === EVERYONE ? 'to the team: ' : said.m.to === USER ? 'to you: ' : `to ${this.bots.get(said.m.to)?.agent.name ?? 'a teammate'}: `;
+      const accent = said.m.kind === 'question' || said.m.kind === 'answer' ? colors.asks : said.m.kind === 'progress' ? colors.inkSoft : colors.chat;
+      this.bubble(ctx, colors, b.x, b.y - r - u * 0.5, `${to}“${said.m.text}”`, fade, accent);
+    } else {
+      // While anyone talks, what they say is the story: a changed activity waits for a hover or a click.
+      const show = this.selectedId === b.agent.id || this.hoverId === b.agent.id || (b.say > 0 && this.notes.size === 0);
+      const text = b.agent.activity;
+      if (show && text) {
+        const fade = this.selectedId === b.agent.id || this.hoverId === b.agent.id ? 1 : clamp(b.say / 0.6, 0, 1);
+        this.bubble(ctx, colors, b.x, b.y - r - u * 0.5, text, fade);
+      }
     }
     ctx.restore();
   }
 
-  private bubble(ctx: CanvasRenderingContext2D, colors: FlowColors, x: number, bottom: number, text: string, alpha: number): void {
+  private bubble(ctx: CanvasRenderingContext2D, colors: FlowColors, x: number, bottom: number, text: string, alpha: number, accent?: string): void {
     const u = this.unit;
     ctx.save();
     ctx.globalAlpha *= alpha;
@@ -594,7 +698,8 @@ export class Flow {
       } else line = next;
     }
     if (line !== '') lines.push(line);
-    const shown = lines.slice(0, 3);
+    const shown = lines.slice(0, 4);
+    if (lines.length > shown.length) shown[shown.length - 1] = `${shown[shown.length - 1]}…`;
     const lh = u * 0.78;
     const w = Math.max(...shown.map((l) => ctx.measureText(l).width)) + u * 1.1;
     const h = shown.length * lh + u * 0.6;
@@ -613,8 +718,8 @@ export class Flow {
     top = Math.max(4, top);
     this.placed.push({ l: left, t: top, r: left + w, b: top + h });
     ctx.fillStyle = colors.label;
-    ctx.strokeStyle = colors.inkSoft;
-    ctx.lineWidth = 1;
+    ctx.strokeStyle = accent ?? colors.inkSoft;
+    ctx.lineWidth = accent === undefined ? 1 : 2;
     ctx.beginPath();
     ctx.roundRect(left, top, w, h, u * 0.5);
     ctx.fill();

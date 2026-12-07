@@ -39,11 +39,31 @@ export const officeLinkSchema = z.object({
   at: isoTime,
 });
 
+/**
+ * What agents say on their job's team bus. `chat` is one agent to another or, with `to` set to `OFFICE_EVERYONE`, to
+ * the whole team. `progress` is an agent telling MIND where it is, so it has no `to`. `question` goes to the user and
+ * `answer` comes back from them.
+ */
+export const OFFICE_MESSAGE_KINDS = ['chat', 'progress', 'question', 'answer'] as const;
+export const OFFICE_EVERYONE = 'all';
+
+export const officeMessageSchema = z.object({
+  id: z.string().min(1),
+  from: z.string().min(1),
+  to: z.string().min(1).optional(),
+  kind: z.enum(OFFICE_MESSAGE_KINDS),
+  text: z.string().min(1),
+  jobId: z.string().optional(),
+  at: isoTime,
+});
+
 export const officeSnapshotSchema = z.object({
   at: isoTime,
   agents: z.array(officeAgentSchema),
   /** An end may name an agent that already left: the browser then starts or ends the link at the agent's job. */
   links: z.array(officeLinkSchema).default([]),
+  /** The newest of what agents said, oldest first. The browser shows each id once. */
+  messages: z.array(officeMessageSchema).default([]),
   /** `costUsd` is what the job has spent so far, shown on the whiteboard. Absent until something is spent. */
   jobs: z.array(z.object({ id: z.string(), title: z.string(), phase: z.string(), costUsd: z.number().nonnegative().optional() })),
   source: z.enum(OFFICE_SOURCES),
@@ -55,6 +75,7 @@ export type OfficeAgentStatus = OfficeAgent['status'];
 export type OfficeAgentKind = OfficeAgent['kind'];
 export type OfficeLink = z.infer<typeof officeLinkSchema>;
 export type OfficeLinkKind = OfficeLink['kind'];
+export type OfficeMessage = z.infer<typeof officeMessageSchema>;
 
 /**
  * What the office server sends down the event stream. The browser never invents

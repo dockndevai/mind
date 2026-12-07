@@ -215,6 +215,7 @@ function renderPanel(): void {
     detailEl.hidden = false;
     detailEl.replaceChildren(el('h3', undefined, chosen.name), dl);
   }
+  renderTalk(snap, chosen);
   const counts = { working: 0, 'waiting-human': 0, idle: 0, done: 0 };
   for (const a of agents) counts[a.status]++;
   $('n-working').textContent = String(counts.working);
@@ -226,6 +227,45 @@ function renderPanel(): void {
     `Office with ${agents.length} agents: ${counts.working} working, ${counts['waiting-human']} waiting on you, ${counts.idle} idle.`,
   );
   renderNotice();
+}
+
+const talkEl = $('talk');
+const talkTitle = $('talk-title');
+const TALK_SHOWN = 8;
+
+/** Who a message names: a person in the office, the user, the team, or by id for someone who already left. */
+function who(id: string, snap: OfficeSnapshot | null): string {
+  if (id === 'you') return 'You';
+  if (id === 'all') return 'Team';
+  const known = snap?.agents.find((a) => a.id === id)?.name;
+  if (known !== undefined) return known;
+  const tail = id.slice(id.lastIndexOf('/') + 1).replace(/^hire-/, '').replace(/[-_]+/g, ' ');
+  return tail.charAt(0).toUpperCase() + tail.slice(1);
+}
+
+/** The newest team talk, newest first: all jobs, or the selected agent's job. */
+function renderTalk(snap: OfficeSnapshot | null, chosen: OfficeAgent | undefined): void {
+  const job = chosen?.jobId;
+  const lines = (snap?.messages ?? []).filter((m) => job === undefined || m.jobId === job).slice(-TALK_SHOWN).reverse();
+  const jobTitle = job === undefined ? undefined : snap?.jobs.find((j) => j.id === job)?.title;
+  talkTitle.textContent = jobTitle === undefined ? 'Team talk' : `Team talk: ${jobTitle}`;
+  if (lines.length === 0) {
+    talkEl.replaceChildren(el('li', 'talk-empty', 'Nobody has said anything in the last few minutes.'));
+    return;
+  }
+  talkEl.replaceChildren(
+    ...lines.map((m) => {
+      const li = el('li');
+      li.dataset['kind'] = m.kind;
+      const head = el('div', 'talk-head');
+      const route = m.to === undefined ? `${who(m.from, snap)}, progress` : `${who(m.from, snap)} → ${who(m.to, snap)}`;
+      const time = el('time', undefined, `${since(m.at)} ago`);
+      time.dateTime = m.at;
+      head.append(el('span', undefined, route), time);
+      li.append(head, el('p', 'talk-text', m.text));
+      return li;
+    }),
+  );
 }
 
 /** What the agent is passing to or getting from others right now, in words. */

@@ -1,6 +1,9 @@
-import type { AgentPhase, AgentRecord, Job, OfficeAgent, OfficeLink, OfficeSnapshot } from '@openclaw-mind/contracts';
-import { AGENT_PHASES, OFFICE_USER_ID, PHASE_SPECS, isActive, jobCost } from '@openclaw-mind/contracts';
+import { readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import type { AgentPhase, AgentRecord, Job, Message, OfficeAgent, OfficeLink, OfficeMessage, OfficeSnapshot } from '@openclaw-mind/contracts';
+import { AGENT_PHASES, EVERYONE, OFFICE_EVERYONE, OFFICE_USER_ID, PHASE_SPECS, isActive, jobCost, messageSchema } from '@openclaw-mind/contracts';
 import { openJobs } from '@openclaw-mind/harness';
+import { readJsonl } from '@openclaw-mind/memory';
 import { OfficeSourceUnavailable, type OfficeSource } from '../source.js';
 
 /** An agent that just finished stays seated this long before it walks out. */
@@ -66,15 +69,58 @@ export function linksOf(job: Job, nowMs: number): OfficeLink[] {
   return links;
 }
 
+/** Talk older than this is history, not something happening in the office. */
+const TALK_MS = 10 * 60_000;
+const TALK_PER_JOB = 12;
+const MAX_TEXT = 160;
+
+/**
+ * Everything said on a job's bus: its discussion channel and every inbox, in time order. A job with no bus has said
+ * nothing. Lines that do not parse are skipped: the office only reads.
+ */
+export async function readTeamTalk(home: string, jobId: string): Promise<Message[]> {
+  const dir = join(home, 'state', 'jobs', jobId, 'a2a');
+  const inboxes = await readdir(join(dir, 'inbox')).catch(() => [] as string[]);
+  const files = [join(dir, 'discussion.jsonl'), ...inboxes.filter((f) => f.endsWith('.jsonl')).map((f) => join(dir, 'inbox', f))];
+  const read = await Promise.all(files.map((f) => readJsonl(f, messageSchema).then((r) => r.items, () => [] as Message[])));
+  const seen = new Set<string>();
+  return read.flat().filter((m) => !seen.has(m.id) && seen.add(m.id)).sort((a, b) => a.ts.localeCompare(b.ts));
+}
+
+/** A bus message as the office tells it. The harness's own instructions to agents are plumbing and are left out. */
+function officeMessage(job: Job, m: Message): OfficeMessage | undefined {
+  const agentId = (id: string): string => (id === EVERYONE ? OFFICE_EVERYONE : `${job.id}/${id}`);
+  const base = { id: `${job.id}:${m.id}`, jobId: job.id, at: m.ts };
+  const say = (text: string): string => {
+    const t = text.replace(/\s+/g, ' ').trim();
+    return t.length <= MAX_TEXT ? t : `${t.slice(0, MAX_TEXT - 1)}…`;
+  };
+  switch (m.type) {
+    case 'TeamChat':
+      return { ...base, from: agentId(m.from), to: agentId(m.to), kind: 'chat', text: say(m.payload.text) };
+    case 'Progress':
+      return { ...base, from: agentId(m.from), kind: 'progress', text: say(m.payload.text) };
+    case 'NeedHuman':
+      return { ...base, from: agentId(m.from), to: OFFICE_USER_ID, kind: 'question', text: say(m.payload.question) };
+    case 'HumanAnswer':
+      return { ...base, from: OFFICE_USER_ID, to: agentId(m.to), kind: 'answer', text: say(m.payload.answer) };
+    default:
+      return undefined;
+  }
+}
+
 /**
  * Who is in the office, read from job directories. An agent is working while its record says running,
  * waiting for you while its job is parked on it, and idle while it stands by for the rest of a job. A job
  * between phases has nobody in it.
  */
-export function mapJobs(jobs: readonly Job[], nowMs: number): OfficeSnapshot {
+export function mapJobs(jobs: readonly Job[], nowMs: number, talk: ReadonlyMap<string, readonly Message[]> = new Map()): OfficeSnapshot {
   const agents: OfficeAgent[] = [];
   const links: OfficeLink[] = [];
+  const messages: OfficeMessage[] = [];
   for (const job of jobs) {
+    const recent = (talk.get(job.id) ?? []).filter((m) => nowMs - Date.parse(m.ts) < TALK_MS);
+    messages.push(...recent.flatMap((m) => officeMessage(job, m) ?? []).slice(-TALK_PER_JOB));
     if (isActive(job.phase) || job.phase === 'need_human' || job.phase === 'done') links.push(...linksOf(job, nowMs));
     if (job.phase === 'need_human') {
       const a = waitingOn(job);
@@ -94,7 +140,8 @@ export function mapJobs(jobs: readonly Job[], nowMs: number): OfficeSnapshot {
       const costUsd = jobCost(j).costUsd;
       return { id: j.id, title: j.title, phase: j.phase === 'need_human' ? 'needs you' : words(j.phase), ...(costUsd > 0 ? { costUsd } : {}) };
     });
-  return { at: new Date(nowMs).toISOString(), agents, links, jobs: shown, source: 'mind' };
+  messages.sort((a, b) => a.at.localeCompare(b.at));
+  return { at: new Date(nowMs).toISOString(), agents, links, messages, jobs: shown, source: 'mind' };
 }
 
 /** Reads `<MIND home>/state/jobs`. Never writes. */
@@ -105,7 +152,10 @@ export function createJobsSource(home: string, now: () => number = Date.now): Of
     intervalMs: 1000,
     async read() {
       try {
-        return mapJobs((await store.list()).jobs, now());
+        const { jobs } = await store.list();
+        const live = jobs.filter((j) => isActive(j.phase) || j.phase === 'need_human');
+        const talk = new Map(await Promise.all(live.map(async (j) => [j.id, await readTeamTalk(home, j.id)] as const)));
+        return mapJobs(jobs, now(), talk);
       } catch (e) {
         throw new OfficeSourceUnavailable(`Cannot read MIND jobs in ${home}: ${e instanceof Error ? e.message.split('\n')[0] : String(e)}`);
       }
@@ -125,7 +175,7 @@ export function mergeSources(primary: OfficeSource, secondary: OfficeSource | un
       const [own, other] = await Promise.all([primary.read(), secondary === undefined ? Promise.resolve(undefined) : secondary.read().catch(() => undefined)]);
       if (other === undefined) return own;
       const seen = new Set(own.agents.map((a) => a.id));
-      return { ...own, agents: [...own.agents, ...other.agents.filter((a) => !seen.has(a.id))], links: [...own.links, ...other.links] };
+      return { ...own, agents: [...own.agents, ...other.agents.filter((a) => !seen.has(a.id))], links: [...own.links, ...other.links], messages: [...own.messages, ...other.messages] };
     },
   };
 }
