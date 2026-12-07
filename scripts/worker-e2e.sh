@@ -77,7 +77,7 @@ if [[ "$MODE" == "vm" ]]; then
   # Ubuntu 24.04 stops ordinary users from making the namespaces bubblewrap needs, unless a profile allows it (Claude Code docs, "Sandboxing").
   on_worker 'test -f /etc/apparmor.d/bwrap || { printf "abi <abi/4.0>,\ninclude <tunables/global>\n\nprofile bwrap /usr/bin/bwrap flags=(unconfined) {\n  userns,\n  include if exists <local/bwrap>\n}\n" | sudo tee /etc/apparmor.d/bwrap >/dev/null && sudo apparmor_parser -r /etc/apparmor.d/bwrap; }'
   if [[ -n "${INSTALL_CLAUDE:-}" ]]; then on_worker 'command -v claude >/dev/null || sudo npm install -g @anthropic-ai/claude-code' >/dev/null; fi
-  if [[ -n "${INSTALL_OPENCLAW:-}" ]]; then on_worker 'command -v openclaw >/dev/null || sudo npm install -g openclaw@2026.11.13' >/dev/null; fi
+  if [[ -n "${INSTALL_OPENCLAW:-}" ]]; then on_worker 'command -v openclaw >/dev/null || sudo npm install -g openclaw@2026.12.4' >/dev/null; fi
 fi
 
 # ---- the worker's runtime: the bundled CLI, not a checkout ---------------------------------------------------------

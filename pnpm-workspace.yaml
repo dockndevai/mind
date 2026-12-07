@@ -10,7 +10,7 @@ allowBuilds:
   esbuild: false
   openclaw: false
   protobufjs: false
-# openclaw@2026.11.13 was younger than pnpm's release-age gate when it was added.
+# openclaw@2026.12.4 was younger than pnpm's release-age gate when it was added.
 minimumReleaseAgeExclude:
-  - '@openclaw/ai@2026.11.13'
-  - openclaw@2026.11.13
+  - '@openclaw/ai@2026.12.4'
+  - openclaw@2026.12.4

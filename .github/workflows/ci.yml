@@ -17,7 +17,7 @@ jobs:
           node-version: 24
           cache: pnpm
       # Pinned to the version in packages/contracts. Raise it together with TESTED_OPENCLAW_VERSION.
-      - run: npm install -g openclaw@2026.11.13
+      - run: npm install -g openclaw@2026.12.4
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       # The extension manifest is generated from the plugin code. Fail when it is stale or the SDK rejects it.

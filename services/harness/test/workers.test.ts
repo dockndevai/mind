@@ -75,7 +75,8 @@ describe('a job on a remote worker', () => {
     const created = await t.harness.create({ repo: '', project: 'app', title: 'Remote thing', runner: 'stub', orchestrator: 'banner' });
     expect(created).toMatchObject({ project: 'app', worker: 'w1', orchestrator: 'banner' });
     // The repository, the worktrees and the logs are on the worker.
-    await until('done on the coordinator', async () => ((await phaseOf(t.coordinator, created.id)()) === 'done' ? true : undefined));
+    // The copy is written before the user is told, so wait for the notice, not the phase.
+    await until('the done notice', async () => (t.events.some((e) => e.type === 'done') ? true : undefined));
     const mirror = await openJobs(t.coordinator).read(created.id);
     const real = await openJobs(t.worker.home).read(created.id);
     expect(real.worker).toBeUndefined();
@@ -93,7 +94,8 @@ describe('a job on a remote worker', () => {
   it('parks on the worker, tells the user from the coordinator, and an answer given on the coordinator reaches it', async () => {
     const t = await pair({ launchStub: (home, id) => writeStub(home, id, { planReviewVerdicts: [] }) });
     const created = await t.harness.create({ repo: '', project: 'app', title: 'Plan first', runner: 'stub', planFirst: true });
-    await until('the plan hold', async () => ((await phaseOf(t.coordinator, created.id)()) === 'need_human' ? true : undefined));
+    await until('the plan hold notice', async () => (t.events.some((e) => e.type === 'plan_hold') ? true : undefined));
+    expect(await phaseOf(t.coordinator, created.id)()).toBe('need_human');
     expect(t.events.filter((e) => e.type === 'plan_hold')).toEqual([expect.objectContaining({ type: 'plan_hold', job: created.id })]);
     const after = await t.harness.answer(created.id, 'approve');
     expect(after.worker).toBe('w1');

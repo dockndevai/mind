@@ -28,7 +28,7 @@
     "@openclaw-mind/harness": "workspace:*",
     "@openclaw-mind/policy": "workspace:*",
     "esbuild": "^0.28.2",
-    "openclaw": "2026.11.13"
+    "openclaw": "2026.12.4"
   },
   "openclaw": {
     "extensions": [
@@ -39,7 +39,7 @@
       "minGatewayVersion": "2026.11.13"
     },
     "build": {
-      "openclawVersion": "2026.11.13"
+      "openclawVersion": "2026.12.4"
     }
   }
 }
