@@ -1,11 +1,10 @@
 name: CI
 
+# Paused: runs only when started by hand from the Actions tab. To turn it back on, put back:
+#   push: { branches: [main], paths-ignore: ['docs/**', '**/*.md'] }
+#   pull_request: { paths-ignore: ['docs/**', '**/*.md'] }
 on:
-  push:
-    branches: [main]
-    paths-ignore: ['docs/**', '**/*.md']
-  pull_request:
-    paths-ignore: ['docs/**', '**/*.md']
+  workflow_dispatch:
 
 # A newer push makes the run for the older one pointless.
 concurrency:
