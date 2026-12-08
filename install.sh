@@ -47,4 +47,12 @@ if [[ -n "$openclaw_target" ]]; then
   npm install -g "openclaw@$openclaw_target" || die "Could not install OpenClaw. If npm needs permission, run: sudo npm install -g openclaw@$openclaw_target. Then run ./install.sh again."
 fi
 
+# A config written by an older OpenClaw can hold keys the new one rejects, and then every openclaw command fails.
+# OpenClaw's own doctor moves them to their new names and keeps a backup of the file.
+if ! validate_out="$(openclaw config validate 2>&1)" && [[ "$validate_out" != *"Config file not found"* ]]; then
+  printf '%s\nmind: OpenClaw config has settings from an older version. Migrating them with: openclaw doctor --non-interactive\n' "$validate_out"
+  openclaw doctor --non-interactive || true
+  openclaw config validate || die "OpenClaw's config is still invalid. Run: openclaw doctor --fix, then ./install.sh again."
+fi
+
 exec node apps/mind-cli/dist/main.js setup "$@"
