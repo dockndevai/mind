@@ -66,6 +66,15 @@ describe('setup', () => {
     expect(parseSetupAnswers({ ...raw, mindHome: '/Users/someone/mind-home' })).toMatchObject({ ok: true });
   });
 
+  it('says what it is doing while the steps run, so a slow plugin install does not look stuck', async () => {
+    const h = await makeHarness();
+    expect(await runSetup(setup(await writeAnswers(h.home)), h.deps)).toBe(0);
+    const working = h.out.indexOf('  ... MIND extensions in OpenClaw');
+    expect(working).toBeGreaterThan(-1);
+    expect(h.out.slice(working).some((l) => l.includes('installing mind-core'))).toBe(true);
+    expect(working).toBeLessThan(h.out.findIndex((l) => l.includes('Setup complete')));
+  });
+
   it('takes the persona allowlist from the policy service, nothing more and nothing less', async () => {
     const h = await makeHarness();
     await runSetup(setup(await writeAnswers(h.home)), h.deps);

@@ -21,6 +21,7 @@ export function buildContext(opts: {
   return {
     answers: opts.answers,
     openclaw: opts.openclaw,
+    progress: deps.print,
     mindVersion: MIND_VERSION,
     templatesDir: deps.templatesDir,
     extensions: deps.extensions,

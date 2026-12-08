@@ -27,6 +27,8 @@ export interface StepContext {
   claudeCode: ClaudeCodeProbe;
   /** Only ever held in memory. Absent when the user has not supplied one. */
   telegramToken: string | undefined;
+  /** Prints a line while steps run, so a step that takes minutes shows what it is doing. */
+  progress?: (line: string) => void;
   /** Where Claude Code keeps its MCP server definitions (`~/.claude.json`). */
   claudeConfigFile: string;
   /** Which imported MCP servers are skipped or have tools hidden. */
@@ -111,6 +113,7 @@ export async function runSteps(steps: PlannedStep[], ctx: StepContext): Promise<
         reports.push({ id, title, result: 'blocked', reason: before.reason, fix: before.fix });
         continue;
       }
+      ctx.progress?.(`  ... ${title}`);
       await step.apply(ctx);
       const after = await step.check(ctx);
       if (after.kind !== 'satisfied') {

@@ -74,6 +74,7 @@ export const mindExtensions: Step = {
       let have = await ctx.openclaw.plugin(ext.name);
       const loadsBadly = have !== null && problems(ext, ctx, want, have).length === 0 && (await loadProblems(ext, have)).length > 0;
       if (have?.version !== want || loadsBadly) {
+        ctx.progress?.(`      installing ${ext.name}`);
         await ctx.openclaw.installPlugin(ext.path);
         ctx.restore[RECORD] = JSON.stringify([...ours(ctx).add(ext.name)].sort());
         have = await ctx.openclaw.plugin(ext.name);
