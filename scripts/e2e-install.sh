@@ -88,7 +88,7 @@ neg=$?
 set -e
 [[ $neg -ne 0 ]] || fail "setup should stop when OpenClaw is older than the minimum"
 grep -q 'older than the minimum 2099.1.1' "$TMP/neg.out" || fail "no upgrade instruction"
-grep -q 'npm install -g openclaw@latest' "$TMP/neg.out" || fail "no install command"
+grep -q 'npm install -g openclaw@[0-9]' "$TMP/neg.out" || fail "no install command"
 [[ ! -e "$HOME_DIR" ]] || fail "setup created MIND home before stopping"
 [[ "$(agent_ids)" == "$BASELINE" ]] || fail "setup changed agents before stopping"
 pass "setup stops on an old OpenClaw before any step"

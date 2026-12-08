@@ -46,9 +46,11 @@ A missing command is a finding, not a failure. Report the result as a short tabl
 
 | Finding | Why it matters | What to do |
 | --- | --- | --- |
-| Node is not 24.16 to 24.x, or 26.1 or newer | `install.sh` stops | Install it with nvm, fnm or Homebrew. Ask before installing. |
+| Node is not 24.22.1 to 24.x, or 26.12.1 or newer | `install.sh` stops. Older ones lack a certificate security fix that OpenClaw asks for. | Install it with nvm, fnm or Homebrew. Ask before installing. |
 | `claude` is missing or signed out | No job can run | `npm i -g @anthropic-ai/claude-code`, then the person runs `claude` and signs in |
-| `openclaw` is missing | Setup stops before it asks anything | Install the version in `packages/contracts/src/versions.ts` (`TESTED_OPENCLAW_VERSION`) |
+| `openclaw` is missing | Nothing to do | `install.sh` installs the tested version (`TESTED_OPENCLAW_VERSION` in `packages/contracts/src/versions.ts`) |
+| `openclaw` is older than `MIN_OPENCLAW_VERSION`, or newer than `TESTED_OPENCLAW_VERSION` | `install.sh` upgrades an old one to the tested version, which changes an OpenClaw someone already uses; a newer one is untested | Tell the person before step 5. After an upgrade, run `openclaw doctor` to migrate its config. |
+| A work Mac managed by an employer (a security agent, MDM profile or company VPN) | Company policy may forbid personal chat channels, MCP servers or background agents | The person checks the policy before choosing a channel and MCP servers. Default to `channel: none` and no MCP servers until they confirm. |
 | `~/.openclaw` already exists | Someone already uses OpenClaw here | Setup adds to it and never takes over an agent it did not create. Show the person `openclaw agents list` first. |
 | `~/mind-home` already exists | MIND was set up here before | Setup is safe to run again. It changes only what is missing. |
 | Repositories under Documents, Desktop or Downloads | Job agents need Full Disk Access for `node` there | Move them to `~/code`, or the person grants access in System Settings |

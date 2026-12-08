@@ -4,7 +4,8 @@ export const MIN_OPENCLAW_VERSION = '2026.11.13';
 export const TESTED_OPENCLAW_VERSION = '2026.12.4';
 /** The persona's model. It runs through the local Claude Code login, not an API key. */
 export const DEFAULT_PERSONA_MODEL = 'anthropic/claude-sonnet-5-5';
-export const OPENCLAW_INSTALL_COMMAND = 'npm install -g openclaw@latest';
+/** Installs the version MIND is tested against, not `latest`, which may be newer than anything MIND has run on. */
+export const OPENCLAW_INSTALL_COMMAND = `npm install -g openclaw@${TESTED_OPENCLAW_VERSION}`;
 
 const OPENCLAW_VERSION = /^(\d{4})\.(\d{1,2})\.(\d+)(?:-beta\.(\d+))?$/;
 
@@ -48,11 +49,16 @@ export function compareOpenClawVersions(a: string, b: string): -1 | 0 | 1 {
   return pa.beta < pb.beta ? -1 : 1;
 }
 
-/** Node ranges MIND supports: >=24.16 <25, or >=26.1. */
+/**
+ * Node ranges MIND supports: 24.22.1 or newer on 24.x, or 26.12.1 or newer. These are the security patch levels
+ * OpenClaw asks for (older ones may trust certificates from the October 2026 eMudhra key compromise).
+ */
+export const SUPPORTED_NODE = '>=24.22.1 <25 or >=26.12.1';
+
 export function isSupportedNode(version: string): boolean {
-  const m = /^v?(\d+)\.(\d+)/.exec(version);
+  const m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(version);
   if (!m) return false;
-  const major = Number(m[1]);
-  const minor = Number(m[2]);
-  return (major === 24 && minor >= 16) || major > 26 || (major === 26 && minor >= 1);
+  const v = [Number(m[1]), Number(m[2]), Number(m[3])] as const;
+  const atLeast = (min: readonly [number, number, number]) => v[0] > min[0] || (v[0] === min[0] && (v[1] > min[1] || (v[1] === min[1] && v[2] >= min[2])));
+  return (v[0] === 24 && atLeast([24, 22, 1])) || atLeast([26, 12, 1]);
 }

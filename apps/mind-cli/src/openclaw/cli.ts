@@ -102,7 +102,8 @@ export class OpenClawCli implements OpenClaw {
     const r = await execCapture('openclaw', full);
     if (r.status !== 0) {
       const redact = (s: string) => secrets.reduce((acc, secret) => acc.split(secret).join('<redacted>'), s);
-      const detail = redact((r.stderr || r.stdout).trim().split('\n').slice(-6).join('\n'));
+      // OpenClaw may print a warning on stderr and the reason it failed on stdout, so show the end of both.
+      const detail = redact([r.stderr, r.stdout].map((s) => s.trim()).filter(Boolean).join('\n').split('\n').slice(-6).join('\n'));
       throw new OpenClawError(`openclaw ${redact(full.join(' '))} failed (${r.status}): ${detail}`);
     }
     return r.stdout;

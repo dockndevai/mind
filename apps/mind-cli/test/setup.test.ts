@@ -127,7 +127,7 @@ describe('setup', () => {
     expect(code).toBe(1);
     expect(h.promptCalls).toEqual([]);
     expect(h.fake.mutations).toEqual([]);
-    expect(h.out.join('\n')).toMatch(/older than the minimum 2026\.11\.13[\s\S]*npm install -g openclaw@latest/);
+    expect(h.out.join('\n')).toMatch(/older than the minimum 2026\.11\.13[\s\S]*npm install -g openclaw@2026\.12\.4/);
   });
 
   it('honours the test-only minimum override', async () => {
@@ -140,7 +140,7 @@ describe('setup', () => {
   it('stops with the install command when OpenClaw is missing', async () => {
     const h = await makeHarness({ fake: new FakeOpenClaw(null) });
     expect(await runSetup(setup(await writeAnswers(h.home)), h.deps)).toBe(1);
-    expect(h.out.join('\n')).toContain('npm install -g openclaw@latest');
+    expect(h.out.join('\n')).toContain('npm install -g openclaw@2026.12.4');
   });
 
   it('rejects answers that contain a token', async () => {

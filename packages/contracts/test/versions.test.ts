@@ -46,11 +46,14 @@ describe('extractOpenClawVersion', () => {
 describe('isSupportedNode', () => {
   it.each([
     ['v24.23.0', true],
-    ['24.16.0', true],
-    ['v24.15.9', false],
+    ['24.22.1', true],
+    ['v24.22.0', false],
+    ['v24.16.0', false],
     ['v25.0.0', false],
-    ['v26.0.9', false],
-    ['v26.1.0', true],
+    ['v26.8.2', false],
+    ['v26.12.0', false],
+    ['v26.12.1', true],
+    ['v26.13.0', true],
     ['v27.0.0', true],
     ['v22.12.0', false],
     ['garbage', false],

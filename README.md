@@ -18,7 +18,7 @@ cd mind
 ./install.sh
 ```
 
-The script checks prerequisites and starts `mind setup`, which asks a few questions and configures everything else. It is safe to run again.
+The script checks prerequisites, installs OpenClaw when it is missing or too old, and starts `mind setup`, which asks a few questions and configures everything else. It is safe to run again.
 
 ### Set up with a coding agent
 

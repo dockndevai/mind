@@ -1,5 +1,6 @@
 import {
   OPENCLAW_INSTALL_COMMAND,
+  SUPPORTED_NODE,
   type MachineProbe,
   type MindHomeProbe,
   type SetupAnswers,
@@ -18,7 +19,7 @@ export function machineBlockers(machine: MachineProbe): Blocker[] {
   if (machine.node.kind === 'unsupported') {
     out.push({
       message: `Node ${machine.node.version} is not supported.`,
-      fix: 'Install Node >=24.16 <25 or >=26.1, then run ./install.sh again.',
+      fix: `Install Node ${SUPPORTED_NODE}, then run ./install.sh again.`,
     });
   }
   const oc = machine.openclaw;
