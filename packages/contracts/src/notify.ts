@@ -10,7 +10,7 @@ export const NOTIFY_MODES = ['orchestrator', 'direct', 'none'] as const;
 export type NotifyMode = (typeof NOTIFY_MODES)[number];
 
 /** Channels MIND can message the user on. */
-export const NOTIFY_CHANNELS = ['whatsapp', 'telegram'] as const;
+export const NOTIFY_CHANNELS = ['whatsapp', 'telegram', 'msteams'] as const;
 
 /** `notify` from the setup answers, or its default: `orchestrator` when an orchestrator has a chat channel MIND can message on, else none. */
 export function notifyMode(answers: { orchestrators: readonly { channel: string }[]; notify?: NotifyMode | undefined }): NotifyMode {

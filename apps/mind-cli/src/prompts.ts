@@ -21,12 +21,13 @@ export const clackPrompts: Prompts = {
             options: [
               { value: 'whatsapp', label: 'WhatsApp (the number already linked in OpenClaw)' },
               { value: 'telegram', label: 'Telegram' },
+              { value: 'msteams', label: 'Microsoft Teams (a Teams app you registered in Entra ID)' },
               { value: 'none', label: 'Not yet (OpenClaw Control UI only)' },
             ],
           }),
         // Only asked when MIND has a chat to message on. The answer is `orchestrator` or `none`; unset means orchestrator there.
         notify: ({ results }) =>
-          results.channel === 'whatsapp' || results.channel === 'telegram'
+          results.channel === 'whatsapp' || results.channel === 'telegram' || results.channel === 'msteams'
             ? p.confirm({ message: 'Should it tell you in chat when a job needs you, stalls or finishes?', initialValue: true })
             : Promise.resolve(undefined),
         mcp: () =>
@@ -56,6 +57,7 @@ export const clackPrompts: Prompts = {
             options: [
               { value: 'telegram', label: 'Telegram (its own bot)' },
               { value: 'whatsapp', label: 'WhatsApp (needs its own linked account)' },
+              { value: 'msteams', label: 'Microsoft Teams (needs its own Teams app)' },
               { value: 'none', label: 'Not yet (OpenClaw Control UI only)' },
             ],
           }),

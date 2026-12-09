@@ -62,6 +62,8 @@ describe('the openclaw notifier', () => {
     ['whatsapp', '15550100123@s.whatsapp.net', '+15550100123'],
     ['telegram', '123456789', '123456789'],
     ['telegram', 'tg:123456789', '123456789'],
+    ['msteams', '00000000-0000-0000-0000-000000000003', 'user:00000000-0000-0000-0000-000000000003'],
+    ['msteams', 'user:00000000-0000-0000-0000-000000000003', 'user:00000000-0000-0000-0000-000000000003'],
   ])('writes the %s owner %s as %s', (channel, owner, target) => {
     expect(ownerTarget(channel, owner)).toBe(target);
   });

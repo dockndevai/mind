@@ -141,6 +141,8 @@ export interface OpenClaw {
    * A plugin whose manifest requires config is left disabled until `setPluginConfig` and `enablePlugin`.
    */
   installPlugin(dir: string): Promise<void>;
+  /** Installs a plugin published on npm, such as `@openclaw/msteams`. */
+  installPackage(spec: string): Promise<void>;
   setPluginConfig(id: string, config: Record<string, unknown>): Promise<void>;
   enablePlugin(id: string): Promise<void>;
   /** Removes the install, its settings and its files. */

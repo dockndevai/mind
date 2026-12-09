@@ -87,7 +87,7 @@ const USAGE = `Usage:
   mind policy authorize "<command>" [--role r] [--project p] [--job id] [--actor a] [--cwd dir] [--worktree dir] [--branch b] [--home <dir>]
   mind project add <name> --repo <path> [--max-active <n>] [--policy <file>] [--worker <id>] [--home <dir>]
   mind projects [--home <dir>]
-  mind notify test [--dry-run] [--channel whatsapp|telegram] [--account id] [--profile <name>] [--home <dir>]
+  mind notify test [--dry-run] [--channel whatsapp|telegram|msteams] [--account id] [--profile <name>] [--home <dir>]
   mind schedule list [--json] | add --cadence "daily 09:00" --title "..." <action> | pause|resume|remove|run <id>   recurring jobs, agent check-ins and maintenance (mind schedule for details)
   mind machine scan [--root <dir>]... [--home <dir>]   look at this Mac and tell the orchestrators what is on it and where every git repository lives
   mind machine live   print free disk, memory, CPU load, busiest programs and battery right now

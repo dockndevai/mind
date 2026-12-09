@@ -62,6 +62,44 @@ describe('whatsapp channel', () => {
   });
 });
 
+describe('microsoft teams channel', () => {
+  it('routes the Teams app to the orchestrator, sends notices to the owner and gives the route back on uninstall', async () => {
+    const h = await makeHarness();
+    h.fake.chat.set('msteams', ['default']);
+    h.fake.owners.set('msteams', 'owner-object-id');
+    h.fake.bound.push({ agentId: 'main', channel: 'msteams', accountId: '*' });
+    expect(await runSetup(setup(await writeAnswers(h.home, { channel: 'msteams' })), h.deps)).toBe(0);
+    expect(h.fake.bound).toEqual([{ agentId: 'jarvis', channel: 'msteams', accountId: 'default' }]);
+    const config = await readConfig(h);
+    expect(config.orchestrators[0].restore).toMatchObject({ 'msteams-channel': 'main' });
+    expect(config.notify ?? 'orchestrator').toBe('orchestrator');
+
+    expect(await uninstall(h)).toBe(0);
+    expect(h.fake.bound).toEqual([{ agentId: 'main', channel: 'msteams', accountId: 'default' }]);
+  });
+
+  it('installs the Teams plugin, then asks for the Teams app settings it cannot supply', async () => {
+    const h = await makeHarness();
+    expect(await runSetup(setup(await writeAnswers(h.home, { channel: 'msteams' })), h.deps)).toBe(1);
+    expect(h.fake.mutations).toContain('installPackage @openclaw/msteams');
+    expect(await h.fake.plugin('msteams')).not.toBeNull();
+    const out = h.out.join('\n');
+    expect(out).toContain('Microsoft Teams is not linked in OpenClaw');
+    expect(out).toContain('channels.msteams');
+
+    h.fake.mutations.length = 0;
+    await runSetup(setup(await writeAnswers(h.home, { channel: 'msteams' })), h.deps);
+    expect(h.fake.mutations).not.toContain('installPackage @openclaw/msteams');
+  });
+
+  it('is blocked until it knows which Teams user gets the notices', async () => {
+    const h = await makeHarness();
+    h.fake.chat.set('msteams', ['default']);
+    expect(await runSetup(setup(await writeAnswers(h.home, { channel: 'msteams' })), h.deps)).toBe(1);
+    expect(h.out.join('\n')).toContain('channels.msteams.allowFrom is empty');
+  });
+});
+
 describe('mcp servers from claude code', () => {
   async function withClaudeConfig(): Promise<Harness> {
     const h = await makeHarness();

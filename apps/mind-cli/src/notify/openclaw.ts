@@ -14,7 +14,7 @@ export interface OpenClawNotifierOptions {
   exec?: (file: string, args: string[], timeoutMs?: number) => Promise<ExecResult>;
 }
 
-/** WhatsApp wants E.164. The allowlist may hold the number with or without the plus, or as a `whatsapp:` address. */
+/** WhatsApp wants E.164. The allowlist may hold the number with or without the plus, or as a `whatsapp:` address. Teams wants `user:<object id>`. */
 export function ownerTarget(channel: string, owner: string): string {
   const raw = owner.trim();
   if (channel === 'whatsapp') {
@@ -22,6 +22,8 @@ export function ownerTarget(channel: string, owner: string): string {
     return `+${digits}`;
   }
   if (channel === 'telegram') return raw.replace(/^(telegram|tg):/i, '');
+  // The allowlist holds the bare Entra object id; without `user:` OpenClaw reads a target as a group chat.
+  if (channel === 'msteams') return /^(user|conversation):/i.test(raw) ? raw : `user:${raw.replace(/^msteams:/i, '')}`;
   return raw;
 }
 

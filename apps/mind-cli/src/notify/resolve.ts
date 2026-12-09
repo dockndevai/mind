@@ -4,7 +4,7 @@ import { createFakeNotifier, type Notifier } from '@openclaw-mind/notify';
 import { readConfig } from '../config-io.js';
 import type { ExecResult } from '../exec.js';
 import type { OpenClaw } from '../openclaw/port.js';
-import { whatsappAccount } from '../steps/whatsapp-channel.js';
+import { linkedAccount } from '../steps/linked-channel.js';
 import { createOpenClawNotifier, type OpenClawNotifier } from './openclaw.js';
 import { chooseRoute, createOrchestratorNotifier, type Route } from './orchestrator.js';
 
@@ -24,9 +24,9 @@ export const NOTIFY_FILE_ENV = 'MIND_NOTIFY_FILE';
 /** `1` makes every OpenClaw send a `--dry-run`: the payload is printed and nothing is delivered. */
 export const NOTIFY_DRY_RUN_ENV = 'MIND_NOTIFY_DRY_RUN';
 
-/** The channel account an orchestrator's notices go out on: the linked WhatsApp account, or the Telegram account setup named after it. */
+/** The channel account an orchestrator's notices go out on: the linked WhatsApp or Teams account, or the Telegram account setup named after it. */
 export const noticeAccount = (o: Pick<Orchestrator, 'id' | 'channel' | 'account'>): string | undefined =>
-  o.channel === 'whatsapp' ? whatsappAccount(o) : o.channel === 'telegram' ? o.id : undefined;
+  o.channel === 'whatsapp' || o.channel === 'msteams' ? linkedAccount(o) : o.channel === 'telegram' ? o.id : undefined;
 
 export interface NotifyOverride {
   /** Send on this channel whatever the home's config says. For trying a channel before setup. */
@@ -53,7 +53,7 @@ export async function resolveNotifier(home: string, deps: NotifyDeps, override: 
   const exec = deps.exec === undefined ? {} : { exec: deps.exec };
   if (override.channel !== undefined) {
     const { channel } = override;
-    const account = override.account ?? (channel === 'whatsapp' ? 'default' : undefined);
+    const account = override.account ?? (channel === 'whatsapp' || channel === 'msteams' ? 'default' : undefined);
     const openclaw = deps.makeOpenClaw(override.profile);
     return createOpenClawNotifier({ profile: override.profile, channel, account, owner: () => openclaw.chatOwner(channel, account ?? 'default'), dryRun, ...exec });
   }

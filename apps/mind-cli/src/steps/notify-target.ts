@@ -2,11 +2,11 @@ import { notifyMode, NOTIFY_CHANNELS } from '@openclaw-mind/contracts';
 import { noticeAccount } from '../notify/resolve.js';
 import type { Step } from '../step.js';
 
-const CHANNEL_SETTING: Record<string, string> = { whatsapp: 'channels.whatsapp.allowFrom', telegram: 'channels.telegram.allowFrom' };
+const CHANNEL_SETTING: Record<string, string> = { whatsapp: 'channels.whatsapp.allowFrom', telegram: 'channels.telegram.allowFrom', msteams: 'channels.msteams.allowFrom' };
 
 /**
  * Checks that MIND knows where to send the user's notices: `notifyTarget` in the answers, or else the first entry of
- * the channel's `allowFrom` in OpenClaw, which for WhatsApp in self-chat mode is the user's own number. Nothing here
+ * the channel's `allowFrom` in OpenClaw, which for WhatsApp in self-chat mode is the user's own number and for Teams their Entra object id. Nothing here
  * can be applied, because the address is the user's to give; a missing one is reported with how to set it.
  */
 export const notifyTarget: Step = {

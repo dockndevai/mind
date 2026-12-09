@@ -243,6 +243,11 @@ export class FakeOpenClaw implements OpenClaw {
     if (!p) throw new Error(`fake openclaw: no plugin ${id}`);
     p.enabled = true;
   }
+  async installPackage(spec: string) {
+    this.mutate(`installPackage ${spec}`);
+    const id = spec.split('/').pop() ?? spec;
+    this.plugins.set(id, { id, version: undefined, enabled: true, config: undefined, health: { loaded: true, declaredTools: [], registeredTools: [], errors: [] } });
+  }
   async uninstallPlugin(id: string) {
     this.mutate(`uninstallPlugin ${id}`);
     this.plugins.delete(id);

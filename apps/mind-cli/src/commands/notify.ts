@@ -14,7 +14,7 @@ export interface NotifyOptions {
 }
 
 const USAGE = `Usage:
-  mind notify test [--dry-run] [--channel whatsapp|telegram] [--account id] [--profile name] [--home dir]
+  mind notify test [--dry-run] [--channel whatsapp|telegram|msteams] [--account id] [--profile name] [--home dir]
 test sends one test message through the same path job updates take, to you on your chat channel.
 --dry-run makes OpenClaw print the exact payload and deliver nothing.`;
 
@@ -27,7 +27,7 @@ export async function runNotify(opts: NotifyOptions, deps: NotifyDeps, print: Pr
   const notifier = await resolveNotifier(opts.home, deps, { channel: opts.channel, account: opts.account, profile: opts.profile, dryRun: opts.dryRun });
   if (notifier === undefined) {
     print('MIND is not set to message you: this MIND home has no chat channel, or notify is "none" in mind.config.json.');
-    print('Set a channel with `mind setup`, or try one directly with --channel whatsapp|telegram.');
+    print('Set a channel with `mind setup`, or try one directly with --channel whatsapp|telegram|msteams.');
     return 1;
   }
   const text = formatForUser({ type: 'test', at: now().toISOString() });

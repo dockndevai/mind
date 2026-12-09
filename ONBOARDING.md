@@ -88,7 +88,7 @@ Ask everything in one message. Show each default in brackets. Say that the perso
 
 1. **Agent name** [Banner]. This is the name the person will chat with. Other ideas: Jarvis, Friday, Alfred, Ada, Atlas, Sage.
 2. **Role, in one sentence** [personal AI chief of staff and technical peer: plans work, coordinates specialist agents, verifies results, and escalates consequential decisions].
-3. **Chat channel**: WhatsApp, Telegram or none [WhatsApp].
+3. **Chat channel**: WhatsApp, Telegram, Microsoft Teams or none [WhatsApp]. On a work Mac where the team already uses Teams, Teams keeps the chat inside the company's Entra ID tenant: see [Microsoft Teams](#microsoft-teams).
 4. **Notices**: when a job needs you, stalls or ends, should the agent tell you in its own voice, send plain text, or stay quiet? [in its own voice]
 5. **What is this Mac for?** One or two sentences: the work, the goals, a typical day. This goes into `USER.md`. [nothing yet; the agent learns as it goes]
 6. **Repositories**: which repositories may agents work in, and where are they? [none for now]
@@ -161,9 +161,42 @@ On "yes":
 During setup, the person does these steps themselves:
 
 - **Telegram**: setup asks for the bot token at a hidden prompt. It can also read it from `MIND_TELEGRAM_TOKEN`, set in the person's own shell.
-- **WhatsApp**: the person runs `openclaw channels login --channel whatsapp` and scans the QR code with their phone. Then run `./install.sh --config ~/mind-answers.json` again to finish.
+- **WhatsApp**: the person runs `openclaw channels login --channel whatsapp` and scans the QR code with their phone. Then the agent asks for the person's own number and runs the three commands below, so the orchestrator answers in the person's chat with themselves and nobody else can reach it. The number goes into OpenClaw's config only, never into a file in this repository. Then run `./install.sh --config ~/mind-answers.json` again to finish.
+
+  ```bash
+  openclaw config set channels.whatsapp.allowFrom '["+<number with country code>"]' --strict-json
+  openclaw config set channels.whatsapp.selfChatMode true --strict-json
+  openclaw config set channels.whatsapp.dmPolicy allowlist
+  ```
+
+- **Microsoft Teams**: follow [Microsoft Teams](#microsoft-teams), then run `./install.sh --config ~/mind-answers.json` again to finish.
 
 If setup reports a blocked step, show its fix line, help the person with it, and run setup again.
+
+## Microsoft Teams
+
+OpenClaw talks to Teams as a Teams bot. MIND routes that bot to the orchestrator and sends job notices to the person's own Teams chat with it. The bot's secret stays in OpenClaw; MIND never reads or stores it.
+
+The person needs three things. Most companies let only IT admins create the first and third, so check with IT first.
+
+1. **An app registration in Microsoft Entra ID**, single tenant, with a client secret. A user account in Entra ID is not enough: Teams bots sign in as an app. Note the tenant id, the app (client) id and the secret.
+2. **A public HTTPS address that reaches the Mac.** Teams sends each message from Microsoft's servers to `https://<address>/api/messages`, and the Gateway serves it on its port (18789 unless changed). Use a tunnel the company allows, such as Microsoft Dev Tunnels: `devtunnel host -p 18789 --allow-anonymous`. Set the address as the bot's messaging endpoint in the app registration.
+3. **The Teams app installed for the person** in personal scope, so the bot can message them first.
+
+Setup installs OpenClaw's Teams plugin (`@openclaw/msteams`) itself, then stops at "Microsoft Teams routed to the orchestrator" until the app settings are in. The person then runs these on the Mac. They paste the secret themselves; the agent never types it.
+
+```bash
+openclaw config set channels.msteams.enabled true --strict-json
+openclaw config set channels.msteams.tenantId <tenant id>
+openclaw config set channels.msteams.accounts.default.appId <app id>
+openclaw config set channels.msteams.accounts.default.appPassword <secret>
+openclaw config set channels.msteams.dmPolicy allowlist
+openclaw config set channels.msteams.allowFrom '["<your Entra object id>"]' --strict-json
+```
+
+The person's Entra object id is on their user page in the Entra admin center (Users, then their name, then "Object ID"). It is a GUID, not their email address. `allowFrom` holds only the people allowed to talk to the orchestrator, and its first entry is where MIND sends job notices.
+
+Keep `allowFrom` to the person's own id. Anyone listed there can give the orchestrator work, including jobs that change code on this Mac.
 
 ## Step 6: finish
 

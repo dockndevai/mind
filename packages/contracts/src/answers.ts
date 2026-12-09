@@ -38,7 +38,7 @@ const orchestratorFields = {
     .string()
     .regex(/^anthropic\/claude-[a-z0-9.-]+$/, 'must be an Anthropic model ref such as anthropic/claude-sonnet-5-5')
     .default(DEFAULT_PERSONA_MODEL),
-  /** The OpenClaw channel account this orchestrator answers on. WhatsApp defaults to `default`, Telegram to the orchestrator's id. */
+  /** The OpenClaw channel account this orchestrator answers on. WhatsApp and Microsoft Teams default to `default`, Telegram to the orchestrator's id. */
   account: z.string().regex(SLUG, 'must be a plain account id').optional(),
 };
 
@@ -51,7 +51,7 @@ const withId = <T extends { id?: string | undefined; name: string }>(o: T, ctx: 
   return { ...o, id: id.data };
 };
 
-export const CHANNELS = ['telegram', 'whatsapp', 'none'] as const;
+export const CHANNELS = ['telegram', 'whatsapp', 'msteams', 'none'] as const;
 
 /** One orchestrating agent: the one the user talks to for a role (Banner for general work, Bruce for issue triage). */
 export const orchestratorSchema = z

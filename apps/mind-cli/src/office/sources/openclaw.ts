@@ -23,6 +23,7 @@ const STORE_RETRY_MS = 60_000;
 const CHANNEL_ACTIVITY: Record<string, string> = {
   whatsapp: 'Replying on WhatsApp',
   telegram: 'Replying on Telegram',
+  msteams: 'Replying on Teams',
   dashboard: 'Chatting in the dashboard',
   cron: 'Running a scheduled task',
   subagent: 'Running a sub-agent',

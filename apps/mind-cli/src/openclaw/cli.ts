@@ -365,6 +365,10 @@ export class OpenClawCli implements OpenClaw {
     }
   }
 
+  async installPackage(spec: string): Promise<void> {
+    await this.run(['plugins', 'install', spec, '--accept-capabilities']);
+  }
+
   async setPluginConfig(id: string, config: Record<string, unknown>): Promise<void> {
     await this.setConfig([{ path: `plugins.entries.${id}.config`, value: config }]);
   }
