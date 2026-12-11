@@ -5,7 +5,7 @@ import type { AgentInfo, AgentModel, Binding, ChannelStatus, ConfigOp, ExecPolic
 export type FakePlugin = PluginInfo;
 
 /** Config paths the fake keeps as plain values, read back with `getConfig`. */
-const SETTING_PATHS = /^(agents\.entries\.[^.]+\.(models|modelPolicy|subagents|memory|bootstrapMaxChars)|session\.resetByChannel|commands\.ownerAllowFrom)$/;
+const SETTING_PATHS = /^(agents\.entries\.[^.]+\.(models|modelPolicy|subagents|memory|bootstrapMaxChars)|session\.resetByChannel|tools\.web\.search|commands\.ownerAllowFrom)$/;
 
 /** In-memory OpenClaw. `mutations` records every call that changes state. */
 export class FakeOpenClaw implements OpenClaw {
@@ -245,7 +245,8 @@ export class FakeOpenClaw implements OpenClaw {
   }
   async installPackage(spec: string) {
     this.mutate(`installPackage ${spec}`);
-    const id = spec.split('/').pop() ?? spec;
+    // The real plugin id drops the package's `-plugin` suffix: `@openclaw/parallel-plugin` installs `parallel`.
+    const id = (spec.split('/').pop() ?? spec).replace(/-plugin$/, '');
     this.plugins.set(id, { id, version: undefined, enabled: true, config: undefined, health: { loaded: true, declaredTools: [], registeredTools: [], errors: [] } });
   }
   async uninstallPlugin(id: string) {

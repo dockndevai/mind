@@ -15,6 +15,7 @@ export const STEP_IDS = [
   'msteams-channel',
   'mcp-servers',
   'memory-plugins',
+  'web-search',
   'notify-target',
   'mind-config',
 ] as const;

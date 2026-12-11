@@ -24,22 +24,30 @@ const claudeCode = { agentRuntime: { id: 'claude-cli' } };
  * - Helpers default to the helper model. OpenClaw takes sub-agent limits (depth, children, run timeout, archiving) only
  *   for every agent at once, so they keep its defaults, and the orchestrator passes a run timeout on each spawn.
  * - The orchestrator's workspace files reach its prompt whole, up to `BOOTSTRAP_MAX_CHARS` each.
- * - Active memory may recall the orchestrator's other private conversations.
- * - The conversation on the orchestrator's chat channel starts fresh at 4 am each day. OpenClaw sets resets for all
- *   agents or per channel, not per agent, so this is per channel.
+ * - Memory search covers the orchestrator's notes and its own chat transcripts (current and past), returns up to
+ *   `MEMORY_RESULTS` hits, and may recall its other private conversations.
+ * - The conversation on the orchestrator's chat channel never resets: it is one session that OpenClaw compacts as it
+ *   grows, writing durable notes to memory before each compaction. OpenClaw sets resets for all agents or per
+ *   channel, not per agent, so this is per channel.
  * - The user's own chat address on that channel (`owner`, the first entry of its allowFrom) is a command owner, so a
  *   message from the user carries owner authority. Without one, OpenClaw refuses owner-gated actions such as reading
  *   the channel's conversations, because it cannot tell the user from anyone else allowed to write.
  */
+/** Memory hits per search. OpenClaw's default of 6 let large reference notes crowd out the one daily note that mattered. */
+const MEMORY_RESULTS = 12;
+
 export function delegationSettings(o: Orchestrator, owner?: string): Setting[] {
   const entry = `agents.entries.${o.id}`;
   return [
     { path: `${entry}.models`, value: { [o.model]: claudeCode, [HELPER_MODEL]: claudeCode, [ADVISOR_MODEL]: claudeCode } },
     { path: `${entry}.modelPolicy`, value: { allow: [o.model, HELPER_MODEL, ADVISOR_MODEL] } },
     { path: `${entry}.subagents`, value: { model: HELPER_MODEL } },
-    { path: `${entry}.memory`, value: { search: { rememberAcrossConversations: true } } },
+    {
+      path: `${entry}.memory`,
+      value: { search: { rememberAcrossConversations: true, sources: ['memory', 'sessions'], experimental: { sessionMemory: true }, query: { maxResults: MEMORY_RESULTS } } },
+    },
     { path: `${entry}.bootstrapMaxChars`, value: BOOTSTRAP_MAX_CHARS },
-    ...(o.channel === 'none' ? [] : [{ path: 'session.resetByChannel', value: { [o.channel]: { mode: 'daily', atHour: 4 } } }]),
+    ...(o.channel === 'none' ? [] : [{ path: 'session.resetByChannel', value: { [o.channel]: { mode: 'none' } } }]),
     ...(o.channel === 'none' || owner === undefined ? [] : [{ path: 'commands.ownerAllowFrom', value: [`${o.channel}:${owner}`] }]),
   ];
 }

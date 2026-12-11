@@ -32,7 +32,10 @@ describe('orchestrator delegation', () => {
     for (const m of ['anthropic/claude-sonnet-5-5', HELPER_MODEL, ADVISOR_MODEL]) expect(models[m]).toEqual({ agentRuntime: { id: 'claude-cli' } });
     expect(h.fake.config.get('agents.entries.jarvis.modelPolicy')).toEqual({ allow: ['anthropic/claude-sonnet-5-5', HELPER_MODEL, ADVISOR_MODEL] });
     expect(h.fake.config.get('agents.entries.jarvis.subagents')).toEqual({ model: HELPER_MODEL });
-    expect(h.fake.config.get('session.resetByChannel')).toEqual({ whatsapp: { mode: 'daily', atHour: 4 } });
+    expect(h.fake.config.get('session.resetByChannel')).toEqual({ whatsapp: { mode: 'none' } });
+    expect(h.fake.config.get('agents.entries.jarvis.memory')).toEqual({
+      search: { rememberAcrossConversations: true, sources: ['memory', 'sessions'], experimental: { sessionMemory: true }, query: { maxResults: 12 } },
+    });
     expect(h.fake.config.get('commands.ownerAllowFrom')).toEqual(['whatsapp:owner-address']);
     expect(h.fake.config.has('agents.entries.main.subagents')).toBe(false);
   });
@@ -42,7 +45,7 @@ describe('orchestrator delegation', () => {
     h.fake.config.set('session.resetByChannel', { discord: { mode: 'idle', idleMinutes: 30 } });
     h.fake.config.set('agents.entries.jarvis.subagents', { maxConcurrent: 3 });
     expect(await setupWith(h, jarvisOnWhatsApp(h))).toBe(0);
-    expect(h.fake.config.get('session.resetByChannel')).toEqual({ discord: { mode: 'idle', idleMinutes: 30 }, whatsapp: { mode: 'daily', atHour: 4 } });
+    expect(h.fake.config.get('session.resetByChannel')).toEqual({ discord: { mode: 'idle', idleMinutes: 30 }, whatsapp: { mode: 'none' } });
     expect(h.fake.config.get('agents.entries.jarvis.subagents')).toMatchObject({ maxConcurrent: 3, model: HELPER_MODEL });
 
     h.fake.mutations.length = 0;
@@ -94,5 +97,23 @@ describe('memory plugins', () => {
     expect(await setupWith(h, answersFor(h.home, {}))).toBe(0);
     // Without `enabled: true`, `openclaw plugins doctor` warns that the wiki is configured but disabled.
     expect(await h.fake.getConfig('plugins.entries.memory-wiki.enabled')).toBe(true);
+  });
+});
+
+describe('web search', () => {
+  it('moves a keyed provider to the free Parallel search, changes nothing on a second run, and puts the provider back on uninstall', async () => {
+    const h = await makeHarness();
+    h.fake.config.set('tools.web.search', { enabled: true, provider: 'gemini' });
+    expect(await setupWith(h, answersFor(h.home, {}))).toBe(0);
+    expect(h.fake.config.get('tools.web.search')).toEqual({ enabled: true, provider: 'parallel-free' });
+    expect(await h.fake.plugin('parallel')).not.toBeNull();
+
+    h.fake.mutations.length = 0;
+    expect(await setupWith(h, answersFor(h.home, {}))).toBe(0);
+    expect(h.fake.mutations.filter((m) => m.includes('parallel') || m.includes('web.search'))).toEqual([]);
+
+    expect(await runUninstall({ home: h.home, profile: undefined, purge: false }, h.deps)).toBe(0);
+    expect(h.fake.config.get('tools.web.search')).toEqual({ enabled: true, provider: 'gemini' });
+    expect(await h.fake.plugin('parallel')).toBeNull();
   });
 });

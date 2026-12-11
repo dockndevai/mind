@@ -16,6 +16,7 @@ import { personaWorkspace } from './persona-workspace.js';
 import { telegramChannel } from './telegram-channel.js';
 import { msteamsChannel, whatsappChannel } from './linked-channel.js';
 import { msteamsPlugin } from './msteams-plugin.js';
+import { webSearch } from './web-search.js';
 
 /** A step for each orchestrator, and the orchestrators it applies to. */
 type ForEach = OrchestratorStep & { appliesTo?: (o: Orchestrator) => boolean };
@@ -37,6 +38,7 @@ const ORDER: Array<{ home: Step; when?: (answers: SetupAnswers) => boolean } | {
   { each: { ...msteamsChannel, appliesTo: (o) => o.channel === 'msteams' } },
   { home: mcpServers, when: (answers) => answers.mcp === 'claude-code' },
   { home: memoryPlugins },
+  { home: webSearch },
   { home: notifyTarget },
   { home: mindConfig },
 ];
