@@ -55,4 +55,32 @@ if ! validate_out="$(openclaw config validate 2>&1)" && [[ "$validate_out" != *"
   openclaw config validate || die "OpenClaw's config is still invalid. Run: openclaw doctor --fix, then ./install.sh again."
 fi
 
+# Voice notes stay on this Mac: whisper.cpp transcribes them, so they never depend on a provider key whose credit runs
+# out, and ffmpeg turns spoken replies into WhatsApp voice notes. Setup turns transcription on when whisper-cli and the
+# model are both here. A failure only warns: voice is optional.
+whisper_model_sha256=60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe
+install_voice() {
+  local dir="${MIND_HOME:-$HOME/mind-home}/models/whisper"
+  local model="$dir/ggml-base.bin"
+  local missing=()
+  command -v whisper-cli >/dev/null 2>&1 || missing+=(whisper-cpp)
+  command -v ffmpeg >/dev/null 2>&1 || missing+=(ffmpeg)
+  if ((${#missing[@]})); then
+    command -v brew >/dev/null 2>&1 || { printf 'mind: Homebrew is not installed, so voice notes will not work on this Mac. Install Homebrew (https://brew.sh), then run ./install.sh again.\n' >&2; return 0; }
+    printf 'mind: installing %s for voice notes\n' "${missing[*]}"
+    brew install "${missing[@]}" || { printf 'mind: could not install %s. Run: brew install %s, then ./install.sh again.\n' "${missing[*]}" "${missing[*]}" >&2; return 0; }
+  fi
+  [[ -f "$model" ]] && return 0
+  printf 'mind: downloading the Whisper speech model (148 MB) to %s\n' "$model"
+  mkdir -p "$dir"
+  if curl -fL --progress-bar --retry 3 -o "$model.part" https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin &&
+    [[ "$(shasum -a 256 "$model.part" | cut -d' ' -f1)" == "$whisper_model_sha256" ]]; then
+    mv "$model.part" "$model"
+  else
+    rm -f "$model.part"
+    printf 'mind: could not download the Whisper model, or it did not match its checksum. Voice notes will not be transcribed on this Mac until ./install.sh runs again.\n' >&2
+  fi
+}
+[[ "$(uname -s)" == Darwin ]] && install_voice
+
 exec node apps/mind-cli/dist/main.js setup "$@"

@@ -67,7 +67,7 @@ Give the person this overview in your own words, in about ten lines:
 - `extensions/*` are the OpenClaw plugins MIND installs.
 - `templates/workspace` is the orchestrator's persona: `SOUL.md`, `IDENTITY.md`, `USER.md`, `AGENTS.md`, `MEMORY.md`.
 - Everything MIND makes lives in MIND home (`~/mind-home`). OpenClaw keeps its own state in `~/.openclaw`.
-- `./install.sh` checks the tools, builds, then runs `mind setup`. Running it again is safe.
+- `./install.sh` checks the tools, builds, installs OpenClaw and, on a Mac, the voice-note tools (whisper.cpp, ffmpeg and a 148 MB speech model), then runs `mind setup`. Running it again is safe.
 - `mind uninstall` undoes what setup added. `mind stop all` halts every agent at once.
 
 Then list what setup will change: new folders in `~/mind-home`, one new OpenClaw agent, MIND's plugins and tools in OpenClaw's config, and the chat channel route. Ask:
@@ -203,15 +203,7 @@ Keep `allowFrom` to the person's own id. Anyone listed there can give the orches
 - **Morning brief and check-ins.** An orchestrator with a chat channel gets three schedules: a brief at 08:30 every day, and check-ins at 13:00 and 18:00 on weekdays. A check-in with nothing to report sends nothing. Change them with `mind schedule pause|resume|remove <id>`. Setup does not add back one the person removed.
 - **Web search.** Search uses Parallel's free provider, which needs no key and has no quota to run out.
 - **Webhook triggers.** The Gateway accepts `POST http://127.0.0.1:18789/hooks/agent` with the hook token, and starts a turn of an orchestrator. It listens on this Mac only. The token is in OpenClaw's config, never in MIND's files. A script on this Mac reads it from `~/.openclaw/openclaw.json` (`hooks.token`). Send `{"message": "...", "name": "<source>", "agentId": "<orchestrator id>"}` with the header `Authorization: Bearer <token>`.
-- **Voice notes.** A voice note gets a spoken reply, made by macOS `say` and converted by `ffmpeg`. To transcribe voice notes on this Mac too, instead of with a provider key whose quota can run out, install whisper.cpp and its model, then run setup again:
-
-  ```bash
-  brew install whisper-cpp
-  ```
-
-  ```bash
-  mkdir -p ~/mind-home/models/whisper && curl -L -o ~/mind-home/models/whisper/ggml-base.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin
-  ```
+- **Voice notes.** A voice note gets a voice note back. The orchestrator writes a spoken version of its answer, short and in plain sentences, and macOS `say` speaks it with the most natural voice installed (an Indian-English Siri voice when there is one). `ffmpeg` converts it for WhatsApp. More voices are in System Settings > Accessibility > Spoken Content. Incoming voice notes are transcribed on this Mac by whisper.cpp. `./install.sh` installs it and `ffmpeg` with Homebrew when they are missing, and downloads its speech model (148 MB, checked against a known checksum) to `$MIND_HOME/models/whisper` (`~/mind-home` by default). If MIND home is somewhere else, run `MIND_HOME=<that folder> ./install.sh`. Without Homebrew, or if the download fails, the install warns and continues, and OpenClaw transcribes with whatever provider key it finds.
 
 ## Step 6: finish
 

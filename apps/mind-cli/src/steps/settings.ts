@@ -4,6 +4,8 @@ import type { OpenClaw } from '../openclaw/port.js';
 export interface Setting {
   path: string;
   value: unknown;
+  /** Replace what is there instead of merging, for values whose order matters, such as a command's arguments. */
+  exact?: boolean;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -37,7 +39,10 @@ export function merged(have: unknown, want: unknown): unknown {
 
 export async function unmet(openclaw: OpenClaw, settings: readonly Setting[]): Promise<Setting[]> {
   const out: Setting[] = [];
-  for (const s of settings) if (!holds(await openclaw.getConfig(s.path), s.value)) out.push(s);
+  for (const s of settings) {
+    const have = await openclaw.getConfig(s.path);
+    if (!(s.exact ? same(have, s.value) : holds(have, s.value))) out.push(s);
+  }
   return out;
 }
 
@@ -51,14 +56,15 @@ export async function applySettings(openclaw: OpenClaw, settings: readonly Setti
   for (const s of await unmet(openclaw, settings)) {
     const have = await openclaw.getConfig(s.path);
     if (!(s.path in before)) before[s.path] = have ?? null;
-    ops.push({ path: s.path, value: merged(have, s.value) });
+    ops.push({ path: s.path, value: s.exact ? s.value : merged(have, s.value) });
   }
   restore[key] = JSON.stringify(before);
   await openclaw.setConfig(ops);
 }
 
 export async function undoSettings(openclaw: OpenClaw, restore: Record<string, string>, key: string): Promise<void> {
-  for (const [path, value] of Object.entries(recorded(restore, key))) {
+  // Newest first, so a path set inside another (tts.providers.x inside tts) is put back before its parent.
+  for (const [path, value] of Object.entries(recorded(restore, key)).reverse()) {
     if (value === null) await openclaw.unsetConfig(path);
     else await openclaw.setConfig([{ path, value }]);
   }

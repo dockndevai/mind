@@ -192,10 +192,42 @@ describe.runIf(process.platform === 'darwin')('voice replies', () => {
   it('answers voice notes with a voice spoken by macOS, and puts the speech settings back on uninstall', async () => {
     const h = await makeHarness();
     expect(await setupWith(h, answersFor(h.home, {}))).toBe(0);
-    expect(h.fake.config.get('tts')).toMatchObject({ auto: 'inbound', provider: 'tts-local-cli', providers: { 'tts-local-cli': { command: 'say', outputFormat: 'wav' } } });
+    expect(h.fake.config.get('tts')).toMatchObject({ auto: 'inbound', provider: 'tts-local-cli' });
+    expect(h.fake.config.get('tts.providers.tts-local-cli')).toMatchObject({ command: 'say', outputFormat: 'wav' });
 
     expect(await runUninstall({ home: h.home, profile: undefined, purge: false }, h.deps)).toBe(0);
     expect(h.fake.config.has('tts')).toBe(false);
+    expect(h.fake.config.has('tts.providers.tts-local-cli')).toBe(false);
+  });
+
+  it('speaks with the most natural voice the Mac has installed', async () => {
+    const h = await makeHarness();
+    const bin = join(h.home, '..', 'voices-bin');
+    await mkdir(bin, { recursive: true });
+    const list = ['Albert              en_US    # Hello! My name is Albert.', 'Aman (English (India)) en_IN    # Hello there.'].join('\\n');
+    await writeFile(join(bin, 'say'), `#!/bin/sh\nprintf '${list}\\n'\n`, { mode: 0o755 });
+    const path = process.env.PATH;
+    process.env.PATH = `${bin}:${path ?? ''}`;
+    try {
+      expect(await setupWith(h, answersFor(h.home, {}))).toBe(0);
+    } finally {
+      process.env.PATH = path;
+    }
+    const { args } = h.fake.config.get('tts.providers.tts-local-cli') as { args: string[] };
+    expect(args.slice(0, 2)).toEqual(['-v', 'Aman (English (India))']);
+  });
+
+  it('replaces an older say command whole, so the voice comes before the text it speaks', async () => {
+    const h = await makeHarness();
+    const old = { command: 'say', args: ['-o', '{{OutputPath}}', '{{Text}}'], outputFormat: 'wav' };
+    h.fake.config.set('tts.providers.tts-local-cli', old);
+    expect(await setupWith(h, answersFor(h.home, {}))).toBe(0);
+    const { args } = h.fake.config.get('tts.providers.tts-local-cli') as { args: string[] };
+    expect(args.at(-1)).toBe('{{Text}}');
+    expect(args.filter((a) => a === '{{Text}}')).toHaveLength(1);
+
+    expect(await runUninstall({ home: h.home, profile: undefined, purge: false }, h.deps)).toBe(0);
+    expect(h.fake.config.get('tts.providers.tts-local-cli')).toEqual(old);
   });
 
   it('transcribes voice notes with whisper.cpp on this Mac once whisper-cli and the model are there', async () => {

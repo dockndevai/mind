@@ -5,7 +5,7 @@ import type { AgentInfo, AgentModel, Binding, ChannelStatus, ConfigOp, ExecPolic
 export type FakePlugin = PluginInfo;
 
 /** Config paths the fake keeps as plain values, read back with `getConfig`. */
-const SETTING_PATHS = /^(agents\.entries\.[^.]+\.(models|modelPolicy|subagents|memory|bootstrapMaxChars)|session\.resetByChannel|tools\.web\.search|tools\.media|tts|hooks\.(enabled|token|allowedAgentIds|allowRequestSessionKey)|commands\.ownerAllowFrom)$/;
+const SETTING_PATHS = /^(agents\.entries\.[^.]+\.(models|modelPolicy|subagents|memory|bootstrapMaxChars)|session\.resetByChannel|tools\.web\.search|tools\.media|tts|tts\.providers\.[^.]+|hooks\.(enabled|token|allowedAgentIds|allowRequestSessionKey)|commands\.ownerAllowFrom)$/;
 
 /** In-memory OpenClaw. `mutations` records every call that changes state. */
 export class FakeOpenClaw implements OpenClaw {
