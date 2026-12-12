@@ -198,6 +198,21 @@ The person's Entra object id is on their user page in the Entra admin center (Us
 
 Keep `allowFrom` to the person's own id. Anyone listed there can give the orchestrator work, including jobs that change code on this Mac.
 
+## What setup turns on for the orchestrator
+
+- **Morning brief and check-ins.** An orchestrator with a chat channel gets three schedules: a brief at 08:30 every day, and check-ins at 13:00 and 18:00 on weekdays. A check-in with nothing to report sends nothing. Change them with `mind schedule pause|resume|remove <id>`. Setup does not add back one the person removed.
+- **Web search.** Search uses Parallel's free provider, which needs no key and has no quota to run out.
+- **Webhook triggers.** The Gateway accepts `POST http://127.0.0.1:18789/hooks/agent` with the hook token, and starts a turn of an orchestrator. It listens on this Mac only. The token is in OpenClaw's config, never in MIND's files. A script on this Mac reads it from `~/.openclaw/openclaw.json` (`hooks.token`). Send `{"message": "...", "name": "<source>", "agentId": "<orchestrator id>"}` with the header `Authorization: Bearer <token>`.
+- **Voice notes.** A voice note gets a spoken reply, made by macOS `say` and converted by `ffmpeg`. To transcribe voice notes on this Mac too, instead of with a provider key whose quota can run out, install whisper.cpp and its model, then run setup again:
+
+  ```bash
+  brew install whisper-cpp
+  ```
+
+  ```bash
+  mkdir -p ~/mind-home/models/whisper && curl -L -o ~/mind-home/models/whisper/ggml-base.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin
+  ```
+
 ## Step 6: finish
 
 1. **Projects.** For each repository from question 6, or each entry in the bundle's `projects.json`, ask, then run `mind project add <name> --repo <path>`. Write that project's `policy.json` from questions 9 and 10, or copy it from the bundle's `projects-policy/<name>.json`.

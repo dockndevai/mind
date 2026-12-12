@@ -46,7 +46,7 @@ describe('setup', () => {
     expect(h.fake.models.has('main')).toBe(false);
 
     const config = JSON.parse(await readFile(join(h.home, 'mind.config.json'), 'utf8'));
-    expect(config.applied).toEqual(['mind-home', 'mind-runtime', 'mind-extensions', 'memory-plugins', 'web-search', 'mind-config']);
+    expect(config.applied).toEqual(['mind-home', 'mind-runtime', 'mind-extensions', 'memory-plugins', 'web-search', 'event-hooks', 'voice-replies', 'mind-config']);
     expect(config.orchestrators).toHaveLength(1);
     expect(config.orchestrators[0].applied).toEqual(['persona-workspace', 'openclaw-agent', 'persona-tools', 'persona-model', 'orchestrator-delegation', 'exec-allowlist']);
     expect(config.answers.persona).toBeUndefined();
@@ -207,7 +207,7 @@ describe('plan', () => {
 
   it('orders the steps and includes Telegram only when asked for', () => {
     expect(ids(buildPlan(machine, { kind: 'absent' }, parse()))).toEqual([
-      'mind-home', 'mind-runtime', 'persona-workspace', 'openclaw-agent', 'mind-extensions', 'persona-tools', 'persona-model', 'orchestrator-delegation', 'exec-allowlist', 'memory-plugins', 'web-search', 'notify-target', 'mind-config',
+      'mind-home', 'mind-runtime', 'persona-workspace', 'openclaw-agent', 'mind-extensions', 'persona-tools', 'persona-model', 'orchestrator-delegation', 'exec-allowlist', 'memory-plugins', 'web-search', 'event-hooks', 'voice-replies', 'notify-target', 'mind-config',
     ]);
     expect(ids(buildPlan(machine, { kind: 'absent' }, parse({ channel: 'telegram' })))).toContain('telegram-channel');
   });

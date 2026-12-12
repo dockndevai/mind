@@ -13,9 +13,12 @@ export const STEP_IDS = [
   'whatsapp-channel',
   'msteams-plugin',
   'msteams-channel',
+  'orchestrator-routines',
   'mcp-servers',
   'memory-plugins',
   'web-search',
+  'event-hooks',
+  'voice-replies',
   'notify-target',
   'mind-config',
 ] as const;
@@ -37,9 +40,10 @@ export const ORCHESTRATOR_STEP_IDS = [
   'whatsapp-channel',
   'msteams-plugin',
   'msteams-channel',
+  'orchestrator-routines',
 ] as const satisfies readonly StepId[];
 
 export type OrchestratorStepId = (typeof ORCHESTRATOR_STEP_IDS)[number];
 
 /** The `restore` keys an orchestrator step writes. The earlier single-persona config kept them next to the rest. */
-export const ORCHESTRATOR_RESTORE_KEYS = ['persona-tools', 'orchestrator-delegation', 'whatsapp-channel', 'msteams-channel'] as const;
+export const ORCHESTRATOR_RESTORE_KEYS = ['persona-tools', 'orchestrator-delegation', 'whatsapp-channel', 'msteams-channel', 'orchestrator-routines'] as const;

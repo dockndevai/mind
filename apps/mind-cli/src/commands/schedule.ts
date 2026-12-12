@@ -64,8 +64,10 @@ export function describeAction(a: ScheduleAction): string {
   switch (a.kind) {
     case 'job':
       return `${a.jobType} job in ${a.repo ?? `project ${a.project}`}`;
-    case 'agent':
-      return `${a.agentId} runs: ${a.prompt.length > 70 ? `${a.prompt.slice(0, 69)}…` : a.prompt}`;
+    case 'agent': {
+      const prompt = a.prompt.replace(/\s+/g, ' ');
+      return `${a.agentId} runs: ${prompt.length > 70 ? `${prompt.slice(0, 69)}…` : prompt}`;
+    }
     case 'command':
       return `mind ${SCHEDULE_COMMANDS[a.name].args.join(' ')}${a.repo === undefined ? '' : ` --repo ${a.repo}`}`;
   }

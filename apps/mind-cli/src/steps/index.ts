@@ -17,6 +17,9 @@ import { telegramChannel } from './telegram-channel.js';
 import { msteamsChannel, whatsappChannel } from './linked-channel.js';
 import { msteamsPlugin } from './msteams-plugin.js';
 import { webSearch } from './web-search.js';
+import { eventHooks } from './event-hooks.js';
+import { voiceReplies } from './voice-replies.js';
+import { orchestratorRoutines } from './orchestrator-routines.js';
 
 /** A step for each orchestrator, and the orchestrators it applies to. */
 type ForEach = OrchestratorStep & { appliesTo?: (o: Orchestrator) => boolean };
@@ -36,9 +39,12 @@ const ORDER: Array<{ home: Step; when?: (answers: SetupAnswers) => boolean } | {
   { each: { ...whatsappChannel, appliesTo: (o) => o.channel === 'whatsapp' } },
   { each: { ...msteamsPlugin, appliesTo: (o) => o.channel === 'msteams' } },
   { each: { ...msteamsChannel, appliesTo: (o) => o.channel === 'msteams' } },
+  { each: { ...orchestratorRoutines, appliesTo: (o) => o.channel !== 'none' } },
   { home: mcpServers, when: (answers) => answers.mcp === 'claude-code' },
   { home: memoryPlugins },
   { home: webSearch },
+  { home: eventHooks },
+  { home: voiceReplies },
   { home: notifyTarget },
   { home: mindConfig },
 ];

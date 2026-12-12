@@ -117,3 +117,116 @@ describe('web search', () => {
     expect(await h.fake.plugin('parallel')).toBeNull();
   });
 });
+
+describe('morning brief and check-ins', () => {
+  const ids = ['jarvis-evening-check-in', 'jarvis-midday-check-in', 'jarvis-morning-brief'];
+  const schedules = async (h: Harness): Promise<Array<{ id: string; cadence: string; enabled: boolean; action: { kind: string; agentId?: string } }>> =>
+    JSON.parse(await readFile(join(h.home, 'state', 'schedules.json'), 'utf8').catch(() => '[]'));
+
+  it('schedules a daily brief and two weekday check-ins as turns of the orchestrator, once', async () => {
+    const h = await onWhatsApp();
+    expect(await setupWith(h, jarvisOnWhatsApp(h))).toBe(0);
+    const list = await schedules(h);
+    expect(list.map((s) => s.id).sort()).toEqual(ids);
+    expect(list.find((s) => s.id === 'jarvis-morning-brief')).toMatchObject({ cadence: 'daily 08:30', enabled: true, action: { kind: 'agent', agentId: 'jarvis' } });
+    expect(list.find((s) => s.id === 'jarvis-midday-check-in')?.cadence).toBe('weekdays 13:00');
+
+    expect(await setupWith(h, jarvisOnWhatsApp(h))).toBe(0);
+    expect((await schedules(h)).length).toBe(3);
+  });
+
+  it('leaves a routine the user removed removed, and takes the rest away on uninstall', async () => {
+    const h = await onWhatsApp();
+    expect(await setupWith(h, jarvisOnWhatsApp(h))).toBe(0);
+    const file = join(h.home, 'state', 'schedules.json');
+    await writeFile(file, JSON.stringify((await schedules(h)).filter((s) => s.id !== 'jarvis-midday-check-in')));
+
+    expect(await setupWith(h, jarvisOnWhatsApp(h))).toBe(0);
+    expect((await schedules(h)).map((s) => s.id).sort()).toEqual(['jarvis-evening-check-in', 'jarvis-morning-brief']);
+
+    expect(await runUninstall({ home: h.home, profile: undefined, purge: false }, h.deps)).toBe(0);
+    expect(await schedules(h)).toEqual([]);
+  });
+
+  it('gives an orchestrator with no chat channel no routines', async () => {
+    const h = await makeHarness();
+    expect(await setupWith(h, answersFor(h.home, {}))).toBe(0);
+    expect(await schedules(h)).toEqual([]);
+  });
+});
+
+describe('webhook triggers', () => {
+  it('turns hooks on for the orchestrators with a token kept only in OpenClaw, and turns them off on uninstall', async () => {
+    const h = await makeHarness();
+    expect(await setupWith(h, answersFor(h.home, {}))).toBe(0);
+    const token = h.fake.config.get('hooks.token') as string;
+    expect(token.length).toBeGreaterThanOrEqual(32);
+    expect(h.fake.config.get('hooks.enabled')).toBe(true);
+    expect(h.fake.config.get('hooks.allowedAgentIds')).toEqual(['jarvis']);
+    expect(h.fake.config.get('hooks.allowRequestSessionKey')).toBe(false);
+    expect(await readFile(join(h.home, 'mind.config.json'), 'utf8')).not.toContain(token);
+
+    expect(await setupWith(h, answersFor(h.home, {}))).toBe(0);
+    expect(h.fake.config.get('hooks.token')).toBe(token);
+
+    expect(await runUninstall({ home: h.home, profile: undefined, purge: false }, h.deps)).toBe(0);
+    expect(h.fake.config.get('hooks.enabled')).toBe(false);
+    expect(h.fake.config.has('hooks.token')).toBe(false);
+  });
+
+  it('keeps hooks the user already had on, adding only the orchestrators', async () => {
+    const h = await makeHarness();
+    h.fake.config.set('hooks.enabled', true);
+    h.fake.config.set('hooks.token', 'u'.repeat(40));
+    h.fake.config.set('hooks.allowedAgentIds', ['main']);
+    expect(await setupWith(h, answersFor(h.home, {}))).toBe(0);
+    expect(h.fake.config.get('hooks.token')).toBe('u'.repeat(40));
+    expect(h.fake.config.get('hooks.allowedAgentIds')).toEqual(['main', 'jarvis']);
+
+    expect(await runUninstall({ home: h.home, profile: undefined, purge: false }, h.deps)).toBe(0);
+    expect(h.fake.config.get('hooks.enabled')).toBe(true);
+  });
+});
+
+describe.runIf(process.platform === 'darwin')('voice replies', () => {
+  it('answers voice notes with a voice spoken by macOS, and puts the speech settings back on uninstall', async () => {
+    const h = await makeHarness();
+    expect(await setupWith(h, answersFor(h.home, {}))).toBe(0);
+    expect(h.fake.config.get('tts')).toMatchObject({ auto: 'inbound', provider: 'tts-local-cli', providers: { 'tts-local-cli': { command: 'say', outputFormat: 'wav' } } });
+
+    expect(await runUninstall({ home: h.home, profile: undefined, purge: false }, h.deps)).toBe(0);
+    expect(h.fake.config.has('tts')).toBe(false);
+  });
+
+  it('transcribes voice notes with whisper.cpp on this Mac once whisper-cli and the model are there', async () => {
+    const h = await makeHarness();
+    const bin = join(h.home, '..', 'bin');
+    await mkdir(bin, { recursive: true });
+    await writeFile(join(bin, 'whisper-cli'), '#!/bin/sh\n', { mode: 0o755 });
+    await mkdir(join(h.home, 'models', 'whisper'), { recursive: true });
+    await writeFile(join(h.home, 'models', 'whisper', 'ggml-base.bin'), 'model');
+    const path = process.env.PATH;
+    process.env.PATH = `${bin}:${path ?? ''}`;
+    try {
+      expect(await setupWith(h, answersFor(h.home, {}))).toBe(0);
+      const media = h.fake.config.get('tools.media') as { models: Array<Record<string, unknown>>; audio: { enabled: boolean } };
+      expect(media.audio.enabled).toBe(true);
+      expect(media.models[0]?.command).toBe(join(bin, 'whisper-cli'));
+      expect(media.models[0]?.args).toContain(join(h.home, 'models', 'whisper', 'ggml-base.bin'));
+
+      // OpenClaw saves the entry with its keys in its own order; the next setup must still find it in place.
+      const reordered = media.models.map((m) => Object.fromEntries(Object.entries(m).reverse()));
+      h.fake.config.set('tools.media', { ...media, models: reordered });
+      expect(await setupWith(h, answersFor(h.home, {}))).toBe(0);
+      expect((h.fake.config.get('tools.media') as { models: unknown[] }).models).toHaveLength(1);
+    } finally {
+      process.env.PATH = path;
+    }
+  });
+
+  it('leaves transcription to OpenClaw while whisper.cpp is not installed', async () => {
+    const h = await makeHarness();
+    expect(await setupWith(h, answersFor(h.home, {}))).toBe(0);
+    expect(h.fake.config.has('tools.media')).toBe(false);
+  });
+});

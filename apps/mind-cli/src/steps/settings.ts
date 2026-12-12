@@ -8,10 +8,15 @@ export interface Setting {
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+/** JSON with object keys sorted, so two list items match whatever key order OpenClaw saved them in. */
+const canonical = (v: unknown): string =>
+  JSON.stringify(v, (_k, x: unknown) => (isObject(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x));
+const same = (a: unknown, b: unknown): boolean => canonical(a) === canonical(b);
+
 /** Whether `have` already holds `want`: objects key by key, lists by holding every wanted item, anything else by equality. */
 export function holds(have: unknown, want: unknown): boolean {
   if (isObject(want)) return isObject(have) && Object.entries(want).every(([k, v]) => holds(have[k], v));
-  if (Array.isArray(want)) return Array.isArray(have) && want.every((w) => have.some((h) => JSON.stringify(h) === JSON.stringify(w)));
+  if (Array.isArray(want)) return Array.isArray(have) && want.every((w) => have.some((h) => same(h, w)));
   return have === want;
 }
 
@@ -24,7 +29,7 @@ export function merged(have: unknown, want: unknown): unknown {
   }
   if (Array.isArray(want)) {
     const base = Array.isArray(have) ? [...(have as unknown[])] : [];
-    for (const w of want) if (!base.some((h) => JSON.stringify(h) === JSON.stringify(w))) base.push(w);
+    for (const w of want) if (!base.some((h) => same(h, w))) base.push(w);
     return base;
   }
   return want;

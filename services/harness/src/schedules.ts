@@ -43,6 +43,34 @@ export const schedulePaths = (home: string) => ({
   logs: join(home, 'state', 'schedules', 'logs'),
 });
 
+/** The ids of the schedules in this home. */
+export async function scheduleIds(home: string): Promise<string[]> {
+  return (await readJsonFile(schedulePaths(home).file, schedulesFileSchema, [])).map((s) => s.id);
+}
+
+/**
+ * Adds a schedule with a fixed id unless one with that id is there. Setup uses it for the schedules it owns, so a second
+ * run changes nothing, and the clock of a schedule the user paused or retimed is left alone.
+ */
+export async function ensureSchedule(home: string, schedule: Schedule): Promise<void> {
+  const file = schedulePaths(home).file;
+  await withLock(file, async () => {
+    const all = await readJsonFile(file, schedulesFileSchema, []);
+    if (all.some((s) => s.id === schedule.id)) return;
+    if (all.length >= MAX_SCHEDULES) throw new Error(`There are already ${MAX_SCHEDULES} schedules. Remove one first.`);
+    await writeJsonAtomic(file, schedulesFileSchema.parse([...all, schedule]));
+  });
+}
+
+/** Removes the schedule with this id, if there is one. */
+export async function dropSchedule(home: string, id: string): Promise<void> {
+  const file = schedulePaths(home).file;
+  await withLock(file, async () => {
+    const all = await readJsonFile(file, schedulesFileSchema, []);
+    if (all.some((s) => s.id === id)) await writeJsonAtomic(file, all.filter((s) => s.id !== id));
+  });
+}
+
 /**
  * How a due schedule starts its work. Every one only hands the work to a detached process and returns, so a sweep never
  * waits on a schedule. `job` is absent when the watcher's own launch pass starts the jobs it finds.
