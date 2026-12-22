@@ -22,6 +22,10 @@ export interface WatchOptions {
   launch?: (jobId: string) => void | Promise<void>;
   /** How a due schedule starts its agent turn or command, detached. Without it the watcher fires no schedules. */
   schedules?: ScheduleLaunchers;
+  /** Whether the machine is awake for more than a moment. While it is not, schedules and health checks wait. */
+  awake?: () => Promise<boolean>;
+  /** Puts this process on the machine's current time zone, before each sweep. */
+  syncZone?: () => void;
   /** Refreshes the machine inventory when it is stale. Without it the watcher leaves the inventory alone. */
   rescan?: (home: string) => Promise<unknown>;
   /** Starts the nightly reflection when it is due. It only hands the work to a detached process, so a sweep does not wait on a reflection. Without it the watcher leaves learning alone. */
@@ -60,7 +64,7 @@ export async function runWatch(
   print: Print,
   makeHarness: (home: string) => Harness = (home) => openHarness({ home, runners: defaultRunners(), rolesDir, similarJobs: graphSimilarJobs(home) }),
 ): Promise<number> {
-  const watcher = openWatcher({ home: opts.home, harness: makeHarness(opts.home), ...(opts.now === undefined ? {} : { now: opts.now }), ...(opts.isAlive === undefined ? {} : { isAlive: opts.isAlive }), ...(opts.launch === undefined ? {} : { launch: opts.launch }), ...(opts.schedules === undefined ? {} : { schedules: opts.schedules }) });
+  const watcher = openWatcher({ home: opts.home, harness: makeHarness(opts.home), ...(opts.now === undefined ? {} : { now: opts.now }), ...(opts.isAlive === undefined ? {} : { isAlive: opts.isAlive }), ...(opts.launch === undefined ? {} : { launch: opts.launch }), ...(opts.schedules === undefined ? {} : { schedules: opts.schedules }), ...(opts.awake === undefined ? {} : { awake: opts.awake }) });
   // The checks take seconds (they ask OpenClaw), so a sweep never waits on them and one runs at a time. A failure is the steward's to record, never the sweep's.
   let opsRun: Promise<void> | undefined;
   const startOps = (): Promise<void> | undefined => {
@@ -80,6 +84,7 @@ export async function runWatch(
     return opsRun;
   };
   const sweepAndSpeak = async (quiet: boolean): Promise<void> => {
+    opts.syncZone?.();
     // Not awaited: a scan takes tens of seconds and must never hold up a sweep or fail it.
     if (opts.rescan !== undefined) void opts.rescan(opts.home).catch(() => undefined);
     if (opts.graph !== undefined) void opts.graph(opts.home, (opts.now ?? (() => new Date()))()).catch(() => undefined);
@@ -90,7 +95,8 @@ export async function runWatch(
     const news = report.raised.length > 0 || report.promoted.length > 0 || report.lost.length > 0 || report.launched.length > 0 || report.scheduled.length > 0;
     if (!quiet || news) print(report.text.trimEnd());
     for (const line of told) print(line);
-    const ops = startOps();
+    // In a dark wake the Gateway is cut off mid-answer, and the checks would report it down.
+    const ops = opts.awake === undefined || (await opts.awake()) ? startOps() : undefined;
     if (opts.once) await ops;
   };
   await sweepAndSpeak(false);

@@ -19,6 +19,9 @@ export const STUCK_HOURS = 4;
 export const BUDGET_WARN_SHARE = 0.8;
 /** Swap in use past this many gigabytes means the Mac is short of memory. */
 export const SWAP_WARN_GB = 12;
+/** Battery percent, while running on it, that earns a warning and then an alarm. */
+export const BATTERY_WARN_PERCENT = 20;
+export const BATTERY_FAIL_PERCENT = 10;
 /** A reflection older than this many days, or a missing one, is a finding. */
 export const REFLECTION_MAX_DAYS = 2;
 /** A machine scan older than this many hours means the daily rescan is failing. */
@@ -76,6 +79,7 @@ export const CHECKS: readonly Check[] = [
   },
   {
     id: 'channel',
+    warnNeedsUser: true,
     title: 'Chat channel',
     area: 'channel',
     async run(ctx) {
@@ -136,6 +140,7 @@ export const CHECKS: readonly Check[] = [
   },
   {
     id: 'jobs',
+    warnNeedsUser: true,
     title: 'Jobs waiting or stuck',
     area: 'jobs',
     async run(ctx) {
@@ -174,6 +179,7 @@ export const CHECKS: readonly Check[] = [
   },
   {
     id: 'disk',
+    warnNeedsUser: true,
     title: 'Free disk space',
     area: 'disk',
     async run(ctx) {
@@ -202,6 +208,21 @@ export const CHECKS: readonly Check[] = [
       if (m.pressure === 'warning') return { status: 'warn', detail: `Memory is tight${swap}. ${advice}`, look: 'mind machine live' };
       if (swapGb > SWAP_WARN_GB) return { status: 'warn', detail: `Memory is tight: ${size(m.swapUsedBytes ?? 0)} of swap in use. ${advice}`, look: 'mind machine live' };
       return ok(`Memory pressure is ${m.pressure ?? 'normal'}.`);
+    },
+  },
+  {
+    id: 'battery',
+    warnNeedsUser: true,
+    title: 'Battery',
+    area: 'inventory',
+    async run(ctx) {
+      const b = section(await ctx.probes.live(), 'battery');
+      if (b === undefined || !b.present || b.percent === undefined) return ok('No battery to watch.');
+      if (b.source !== 'battery') return ok(`Battery is at ${b.percent}% on mains power.`);
+      const left = b.remaining === undefined ? '' : `, about ${b.remaining} left`;
+      if (b.percent < BATTERY_FAIL_PERCENT) return { status: 'fail', detail: `Battery is at ${b.percent}%${left}. Plug the Mac in now, or it will sleep and jobs will stop.` };
+      if (b.percent <= BATTERY_WARN_PERCENT) return { status: 'warn', detail: `Battery is down to ${b.percent}%${left}. Plug the Mac in soon.` };
+      return ok(`Battery is at ${b.percent}%${left}.`);
     },
   },
   {

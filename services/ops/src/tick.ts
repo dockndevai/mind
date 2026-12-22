@@ -25,7 +25,7 @@ export async function opsTick(ctx: OpsContext, send?: (event: UserEvent) => Prom
     await runChecks(ctx, { autoFix: true });
     result.checked = true;
   }
-  if (send !== undefined) for (const event of await pendingEvents(ctx.home, ctx.now)) await send(event);
+  if (send !== undefined) for (const event of await pendingEvents(ctx.home, ctx.now, ctx.config.ops.tell)) await send(event);
   const report = await planMorningReport(ctx.home, ctx.now, ctx.config.ops.reportHour);
   if (report !== undefined) {
     const delivered = send === undefined ? true : ['sent', 'duplicate'].includes(await send(report.event));

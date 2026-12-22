@@ -103,6 +103,15 @@ describe('mind schedule exec (the agent action)', () => {
     expect((await t.schedules.list())[0]?.lastOutcome).toContain('failed: Unknown agent id');
   });
 
+  it('tells a failure of an all-day schedule once a day, not at every slot', async () => {
+    const t = await setup({ ok: false, error: 'gateway closed' });
+    await t.run({ action: 'add', cadence: 'every 30m 08:45-21:45', title: 'Update', agent: 'sam', prompt: 'Update me', owner: 'bruce' });
+    const id = (await t.schedules.list())[0]!.id;
+    await t.run({ action: 'exec', args: [id], slot: '2026-12-02T09:15:00.000Z' });
+    await t.run({ action: 'exec', args: [id], slot: '2026-12-02T09:45:00.000Z' });
+    expect(t.sent).toHaveLength(1);
+  });
+
   it('refuses a schedule that does not run an agent', async () => {
     const t = await setup();
     await t.run({ action: 'add', cadence: 'daily 03:00', title: 'Reflect', command: 'reflect', owner: 'bruce' });

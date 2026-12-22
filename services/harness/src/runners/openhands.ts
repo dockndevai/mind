@@ -1,6 +1,5 @@
 import { mkdir, realpath, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { AgentRun, AgentRunner, RunHandle } from '../runner.js';
 import { agentEnv, runAgentProcess, sandboxObject } from './claude.js';
 
@@ -61,12 +60,13 @@ export interface OpenHandsRunnerOptions {
  */
 export function createOpenHandsRunner(opts: OpenHandsRunnerOptions = {}): AgentRunner {
   const env = opts.env ?? process.env;
-  const driver = opts.driver ?? env['MIND_OPENHANDS_DRIVER'] ?? join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'openhands', 'driver.py');
+  const driver = opts.driver ?? env['MIND_OPENHANDS_DRIVER'];
   return {
     id: 'openhands',
     async start(run: AgentRun): Promise<RunHandle> {
       const python = opts.python ?? env['MIND_OPENHANDS_PYTHON'];
       if (python === undefined || python === '') throw new Error('The openhands runner needs a Python with openhands-sdk installed. Set MIND_OPENHANDS_PYTHON to it.');
+      if (driver === undefined) throw new Error('The openhands runner needs its driver. Set MIND_OPENHANDS_DRIVER to services/harness/openhands/driver.py.');
       const real = { worktree: await realpath(run.cwd), jobDir: await realpath(run.jobDir) };
       const specFile = `${run.logFile}.spec.json`;
       await mkdir(dirname(specFile), { recursive: true });

@@ -2,7 +2,7 @@ import type { HarnessConfig } from '@openclaw-mind/contracts';
 import type { LiveSnapshot } from '@openclaw-mind/inventory';
 import { z } from 'zod';
 
-/** What a check looks at. `inventory` is the machine scan, which the area list of the steward's spec did not name. */
+/** What a check looks at. `inventory` is the machine itself: its scan and its battery. */
 export const OPS_AREAS = ['gateway', 'channel', 'plugins', 'watcher', 'jobs', 'budget', 'disk', 'memory', 'learning', 'agents', 'locks', 'logs', 'inventory'] as const;
 export type OpsArea = (typeof OPS_AREAS)[number];
 
@@ -84,6 +84,8 @@ export interface Check {
   minIntervalMinutes?: number;
   /** How long the check may take before it counts as failed. Default 90 seconds. */
   timeoutMs?: number;
+  /** A warning from this check is worth a message, because only the user can act on it. A failure always is. */
+  warnNeedsUser?: true;
   run(ctx: OpsContext): Promise<CheckResult>;
 }
 

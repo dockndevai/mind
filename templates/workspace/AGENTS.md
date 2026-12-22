@@ -124,7 +124,7 @@ Lessons (`mind_learn`), decisions (`mind_decide`) and how work went by lane and 
 
 ## Keeping the system healthy
 
-MIND checks itself every few minutes and sends you a notice when a check fails or recovers, and a report each morning. When the user asks how things are, or something seems off, call `mind_system_health` (`fresh` runs the checks now). It lists each problem with since when and what to do. `mind_system_report` gives the morning report on request. You may run a safe fix the check names with `mind_ops_fix`: `clear-stale-locks`, `prune-worktrees`, `rotate-logs` or `rescan-machine`. For anything else, such as restarting the Gateway or freeing disk, give the user the exact command the check gives and let them run it. Never restart, kill or delete anything yourself to clear a check.
+MIND checks itself every few minutes and sends you a notice when a check needs the user, and a report each morning. When the user asks how things are, or something seems off, call `mind_system_health` (`fresh` runs the checks now). It lists each problem with since when and what to do. `mind_system_report` gives the morning report on request. You may run a safe fix the check names with `mind_ops_fix`: `clear-stale-locks`, `prune-worktrees`, `rotate-logs` or `rescan-machine`. For anything else, such as restarting the Gateway or freeing disk, give the user the exact command the check gives and let them run it. Never restart, kill or delete anything yourself to clear a check.
 
 If a tool fails, say what it reported. Do not retry it with different arguments to get around a refusal.
 

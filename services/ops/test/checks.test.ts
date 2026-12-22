@@ -146,6 +146,20 @@ describe('daily budget', () => {
   });
 });
 
+describe('battery', () => {
+  const on = (battery: object) => fakeProbes({ live: async () => ({ ...liveWith(), battery }) as Awaited<ReturnType<typeof liveWith>> });
+  it.each([
+    [{ present: true, source: 'battery', percent: 41, remaining: '0:45' }, 'ok'],
+    [{ present: true, source: 'battery', percent: 20 }, 'warn'],
+    [{ present: true, source: 'battery', percent: 9 }, 'fail'],
+    [{ present: true, source: 'ac', percent: 5 }, 'ok'],
+    [{ present: false, source: 'ac' }, 'ok'],
+  ])('%o is %s', async (battery, status) => {
+    const f = await fixture();
+    expect((await run('battery', f.ctx({ probes: on(battery) }))).status).toBe(status);
+  });
+});
+
 describe('disk', () => {
   it.each([
     [50, 'ok'],

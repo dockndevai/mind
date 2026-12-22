@@ -42,13 +42,15 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { MIND_EXTENSIONS } from './extensions.js';
-import { defaultMindHome, expandHome, mcpPolicyFile, mindCliFile, presetsDir, rolesDir, templatesDir } from './paths.js';
+import { defaultMindHome, expandHome, mcpPolicyFile, mindCliFile, openHandsDriver, presetsDir, rolesDir, templatesDir } from './paths.js';
 import { readConfig } from './config-io.js';
 import { openclawAgentTurn } from './openclaw/agent-turn.js';
 import { resolveNotifier } from './notify/resolve.js';
 import { probeClaudeCode } from './probe.js';
 import { bundleRuntime, runtimeCliFile } from './runtime.js';
 import { clackPrompts } from './prompts.js';
+import { execCapture } from './exec.js';
+import { followSystemZone, fullyAwake } from './mac-state.js';
 
 const USAGE = `Usage:
   mind setup [--config <file>] [--profile <name>] [--yes]
@@ -117,6 +119,7 @@ const deps: Deps = {
 };
 
 async function main(argv: string[]): Promise<number> {
+  process.env['MIND_OPENHANDS_DRIVER'] ??= openHandsDriver;
   const [command, ...rest] = argv;
   const { values, positionals } = parseArgs({
     args: rest,
@@ -312,6 +315,7 @@ async function main(argv: string[]): Promise<number> {
           launch: detachedScheduleLaunchers({ home, cli }),
           turn: openclawAgentTurn({ profile }),
           notifier: () => resolveNotifier(home, deps),
+          stayAwake: () => void holdAwake(process.pid),
         },
       );
     }
@@ -398,7 +402,7 @@ async function main(argv: string[]): Promise<number> {
       const stop = new AbortController();
       process.once('SIGINT', () => stop.abort());
       process.once('SIGTERM', () => stop.abort());
-      return runWatch({ home, once: values.once, signal: stop.signal, notifier: await resolveNotifier(home, deps), launch: detachedJobRunner(home), schedules: detachedScheduleLaunchers({ home, cli: serviceCli(home), job: false }), rescan: (h) => rescanIfStale({ home: h }), graph: (h, now) => rebuildIfDue(h, now), reflect: (h, now) => triggerReflection(h, detachedReflector(h, serviceCli(h)), now), settleTriage: (h) => settleTriage(h, { github: ghCli() }), ops: (h, now, send) => runOpsTick(h, deps, now, send) }, deps.print);
+      return runWatch({ home, once: values.once, awake: () => fullyAwake(execCapture), syncZone: followSystemZone(), signal: stop.signal, notifier: await resolveNotifier(home, deps), launch: detachedJobRunner(home), schedules: detachedScheduleLaunchers({ home, cli: serviceCli(home), job: false }), rescan: (h) => rescanIfStale({ home: h }), graph: (h, now) => rebuildIfDue(h, now), reflect: (h, now) => triggerReflection(h, detachedReflector(h, serviceCli(h)), now), settleTriage: (h) => settleTriage(h, { github: ghCli() }), ops: (h, now, send) => runOpsTick(h, deps, now, send) }, deps.print);
     }
     case 'worker': {
       const [action, ...args] = positionals;

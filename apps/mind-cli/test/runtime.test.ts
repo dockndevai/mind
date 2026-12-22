@@ -19,7 +19,7 @@ describe.skipIf(!built)('the runtime bundled from the built CLI', () => {
     const files = await bundleRuntime();
     await installRuntime(home, files);
     expect(await runtimeDrift(home, files)).toEqual([]);
-    expect([...files.keys()]).toEqual(expect.arrayContaining(['main.js', 'mind-runtime.json', 'templates/roles/planner.md', 'templates/workspace/AGENTS.md', 'data/mcp-policy.json']));
+    expect([...files.keys()]).toEqual(expect.arrayContaining(['main.js', 'mind-runtime.json', 'templates/roles/planner.md', 'templates/workspace/AGENTS.md', 'data/mcp-policy.json', 'openhands/driver.py']));
     expect(files.get('main.js')?.startsWith('#!/usr/bin/env node')).toBe(true);
 
     // A marker in the runtime's own copy of a role template must reach the agent's prompt: the CLI reads its own templates.

@@ -121,18 +121,19 @@ export async function runChecks(ctx: OpsContext, opts: RunOptions = {}): Promise
   return file;
 }
 
-/** What the user should be told about, from the alerts the steward has open and the recoveries it has recorded. The dispatcher sends each once. */
-export async function pendingEvents(home: string, now: Date): Promise<UserEvent[]> {
+/** What the user should be told about, from the alerts the steward has open and, when they want `all`, the recoveries it has recorded. The dispatcher sends each once. */
+export async function pendingEvents(home: string, now: Date, tell: OpsContext['config']['ops']['tell']): Promise<UserEvent[]> {
   const health = await readHealth(home);
   if (health === undefined) return [];
   const out: UserEvent[] = [];
   for (const a of (await openAlerts(home, () => now).active()).filter((x) => x.subject.startsWith('ops:'))) {
     const rec = health.checks.find((c) => subjectOf(c.id) === a.subject);
     if (rec === undefined || rec.status === 'ok') continue;
+    if (tell !== 'all' && rec.status === 'warn' && CHECKS.find((c) => c.id === rec.id)?.warnNeedsUser !== true) continue;
     const fix = rec.fixId !== undefined ? `mind ops fix ${rec.fixId}` : rec.command;
     out.push({ type: 'ops_alert', check: rec.id, title: rec.title, status: a.kind === kindOf('fail') ? 'fail' : 'warn', detail: rec.detail, ...(fix === undefined ? {} : { fix }), ...(rec.look === undefined ? {} : { look: rec.look }), at: a.ts });
   }
-  for (const r of health.recovered) {
+  for (const r of tell === 'all' ? health.recovered : []) {
     if (now.getTime() - Date.parse(r.at) < RECOVERED_KEEP_MS) out.push({ type: 'ops_recovered', check: r.id, title: r.title, at: r.at });
   }
   return out;

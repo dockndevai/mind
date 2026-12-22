@@ -1,5 +1,5 @@
-import { CADENCE_GRAMMAR, SCHEDULE_COMMAND_NAMES, SCHEDULE_COMMANDS, answersOf, type RunRecord, type ScheduleAction, type ScheduleNews, type UserEvent } from '@openclaw-mind/contracts';
-import { openSchedules, type ScheduleLaunchers, type ScheduleView, type Harness } from '@openclaw-mind/harness';
+import { CADENCE_GRAMMAR, SCHEDULE_COMMAND_NAMES, SCHEDULE_COMMANDS, answersOf, parseCadence, type RunRecord, type ScheduleAction, type ScheduleNews, type UserEvent } from '@openclaw-mind/contracts';
+import { localDate, openSchedules, type ScheduleLaunchers, type ScheduleView, type Harness } from '@openclaw-mind/harness';
 import { createDispatcher, formatForUser } from '@openclaw-mind/notify';
 import type { Notifier } from '@openclaw-mind/notify';
 import { readFile } from 'node:fs/promises';
@@ -40,6 +40,8 @@ export interface SchedulePorts {
   turn: AgentTurnPort;
   notifier: () => Promise<Notifier | undefined>;
   now?: () => Date;
+  /** Keeps the Mac from idle sleep while an agent's turn runs. */
+  stayAwake?: () => void;
 }
 
 const USAGE = `Usage:
@@ -129,6 +131,7 @@ async function execAgent(o: ScheduleOptions, ports: SchedulePorts, print: Print)
   const s = await schedules.get(id);
   if (s.action.kind !== 'agent') throw new Error(`Schedule ${id} does not run an agent.`);
   const { agentId, prompt } = s.action;
+  ports.stayAwake?.();
   const turn = await ports.turn({ agentId, sessionKey: `agent:${agentId}:schedule-${s.id}`, message: scheduledMessage(s.title, prompt) });
   const failed = !turn.ok;
   const said = turn.ok ? turn.text : '';
@@ -139,8 +142,12 @@ async function execAgent(o: ScheduleOptions, ports: SchedulePorts, print: Print)
     return 0;
   }
   const news: ScheduleNews = turn.ok ? { news: 'reply', text: said } : { news: 'failed', detail: `the check-in with ${agentId} failed: ${turn.error}` };
+  // One that runs all day tries again soon, so its failures are told once a day, not at every slot.
+  const cadence = parseCadence(s.cadence);
+  const often = cadence.ok && (cadence.cadence.kind === 'every' || cadence.cadence.kind === 'window');
+  const key = failed && often ? `run-failed:${s.id}:${localDate(now())}` : `run:${s.id}:${o.slot}`;
   const notifier = await ports.notifier();
-  const event: UserEvent = { type: 'schedule_notice', schedule: s.id, owner: s.owner, title: s.title, key: `run:${s.id}:${o.slot}`, ...news, at: o.slot };
+  const event: UserEvent = { type: 'schedule_notice', schedule: s.id, owner: s.owner, title: s.title, key, ...news, at: o.slot };
   if (notifier === undefined) {
     print(formatForUser(event));
     await schedules.finish(id, failed ? `failed: ${turn.ok ? '' : turn.error}` : 'ok: replied, but no channel to tell the owner on');

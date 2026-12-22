@@ -225,6 +225,19 @@ describe('the watcher sweep', () => {
     expect(t.calls.command).toHaveLength(1);
   });
 
+  it('waits while the Mac is only half awake, then fires the latest slot once', async () => {
+    const t = await setup();
+    await t.s.add({ title: 'Scan', cadence: 'every 30m 08:45-21:45', action: { kind: 'command', name: 'machine-scan' } }, { owner: 'bruce', createdBy: 'bruce' });
+    let awake = false;
+    const watcher = openWatcher({ home: t.home, harness: t.harness, now: () => t.clock.t, isAlive: () => true, awake: async () => awake, schedules: { agent: () => undefined, command: (name, args) => void t.calls.command.push({ name, args }) } });
+    t.clock.t = at(2, 9, 20);
+    expect((await watcher.sweep()).scheduled).toEqual([]);
+    expect(await t.runs()).toEqual([]);
+    awake = true;
+    t.clock.t = at(2, 11, 20);
+    expect((await watcher.sweep()).scheduled.map((r) => r.slot)).toEqual([at(2, 11, 15).toISOString()]);
+  });
+
   it('leaves schedules alone when it is given no way to start them', async () => {
     const t = await setup();
     await t.s.add({ title: 'Scan', cadence: 'daily 09:00', action: { kind: 'command', name: 'machine-scan' } }, { owner: 'bruce', createdBy: 'bruce' });

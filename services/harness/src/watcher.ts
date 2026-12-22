@@ -117,6 +117,8 @@ export function openWatcher(opts: {
    * A job a schedule creates is started by `launch` in the same sweep, so these need no job launcher.
    */
   schedules?: Omit<ScheduleLaunchers, 'job'>;
+  /** Whether the machine is awake for more than a moment. While it is not, due schedules wait: the first sweep after it wakes fires the latest slot. */
+  awake?: () => Promise<boolean>;
 }) {
   const { home, harness } = opts;
   const now = opts.now ?? ((): Date => new Date());
@@ -192,7 +194,7 @@ export function openWatcher(opts: {
     const scheduled: RunRecord[] = [];
     const scheduleEvents: UserEvent[] = [];
     let scheduleFailed: string | undefined;
-    if (opts.schedules !== undefined) {
+    if (opts.schedules !== undefined && (opts.awake === undefined || (await opts.awake()))) {
       try {
         const r = await openSchedules({ home, harness, launch: opts.schedules, now: () => at }).sweep(at);
         scheduled.push(...r.fired);

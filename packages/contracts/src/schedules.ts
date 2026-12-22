@@ -18,11 +18,13 @@ export type Weekday = (typeof WEEKDAYS)[number];
 /** A parsed cadence. Times are local to the machine. */
 export type Cadence =
   | { kind: 'every'; minutes: number }
+  /** Every so many minutes from `from` to `to` each day, both in minutes after midnight. */
+  | { kind: 'window'; minutes: number; from: number; to: number }
   | { kind: 'daily' | 'weekdays'; hour: number; minute: number }
   | { kind: 'weekly'; day: number; hour: number; minute: number }
   | { kind: 'monthly'; day: number; hour: number; minute: number };
 
-export const CADENCE_GRAMMAR = 'every <N>m|h (at least 15m), daily HH:MM, weekdays HH:MM, weekly <mon..sun> HH:MM, monthly <1-28> HH:MM, in local time';
+export const CADENCE_GRAMMAR = 'every <N>m|h (at least 15m), every <N>m|h HH:MM-HH:MM for only those hours each day, daily HH:MM, weekdays HH:MM, weekly <mon..sun> HH:MM, monthly <1-28> HH:MM, in local time';
 
 export type CadenceResult = { ok: true; cadence: Cadence } | { ok: false; error: string };
 
@@ -40,11 +42,16 @@ export function parseCadence(input: string): CadenceResult {
   const [head, a, b, extra] = parts;
   if (head === 'every') {
     const m = /^(\d+)(m|h)$/.exec(a ?? '');
-    if (m === null || b !== undefined) return bad(`"${input}" is not an interval`);
+    if (m === null || extra !== undefined) return bad(`"${input}" is not an interval`);
     const minutes = Number(m[1]) * (m[2] === 'h' ? 60 : 1);
     if (minutes < MIN_EVERY_MINUTES) return bad(`"${input}" is more often than every ${MIN_EVERY_MINUTES} minutes`);
     if (minutes > MAX_EVERY_MINUTES) return bad(`"${input}" is rarer than every 7 days; use weekly or monthly`);
-    return { ok: true, cadence: { kind: 'every', minutes } };
+    if (b === undefined) return { ok: true, cadence: { kind: 'every', minutes } };
+    const [start, end] = b.split('-').map(timeOf);
+    if (start === undefined || end === undefined || b.split('-').length !== 2) return bad(`"${input}" needs its hours as HH:MM-HH:MM`);
+    const [from, to] = [start.hour * 60 + start.minute, end.hour * 60 + end.minute];
+    if (from >= to) return bad(`"${input}" needs hours that end later the same day`);
+    return { ok: true, cadence: { kind: 'window', minutes, from, to } };
   }
   if (head === 'daily' || head === 'weekdays') {
     const t = timeOf(a);
@@ -63,13 +70,17 @@ export function parseCadence(input: string): CadenceResult {
   return bad(`"${input}" is not a cadence`);
 }
 
+const clock = (minutes: number): { hour: number; minute: number } => ({ hour: Math.floor(minutes / 60), minute: minutes % 60 });
+const interval = (minutes: number): string => (minutes % 60 === 0 ? `every ${minutes / 60}h` : `every ${minutes}m`);
 const hhmm = (c: { hour: number; minute: number }): string => `${String(c.hour).padStart(2, '0')}:${String(c.minute).padStart(2, '0')}`;
 
 /** The canonical text of a cadence: what is stored and shown. */
 export function formatCadence(c: Cadence): string {
   switch (c.kind) {
     case 'every':
-      return c.minutes % 60 === 0 ? `every ${c.minutes / 60}h` : `every ${c.minutes}m`;
+      return interval(c.minutes);
+    case 'window':
+      return `${interval(c.minutes)} ${hhmm(clock(c.from))}-${hhmm(clock(c.to))}`;
     case 'daily':
     case 'weekdays':
       return `${c.kind} ${hhmm(c)}`;
@@ -85,7 +96,7 @@ const local = (y: number, mo: number, d: number, c: { hour: number; minute: numb
 
 /**
  * The first run strictly after `after`. Pure: it depends only on its arguments and the machine's time zone.
- * `every` counts from `after`, so a chain of runs keeps its spacing; the others are fixed local times of day.
+ * `every` without hours counts from `after`, so a chain of runs keeps its spacing; the others are fixed local times of day.
  */
 export function nextRun(c: Cadence, after: Date): Date {
   const y = after.getFullYear();
@@ -94,6 +105,14 @@ export function nextRun(c: Cadence, after: Date): Date {
   switch (c.kind) {
     case 'every':
       return new Date(after.getTime() + c.minutes * 60_000);
+    case 'window':
+      for (let i = 0; i <= 1; i++) {
+        for (let t = c.from; t <= c.to; t += c.minutes) {
+          const slot = local(y, mo, d + i, clock(t));
+          if (slot > after) return slot;
+        }
+      }
+      throw new Error('unreachable: tomorrow always holds the first slot of the window');
     case 'daily': {
       const today = local(y, mo, d, c);
       return today > after ? today : local(y, mo, d + 1, c);
@@ -124,9 +143,10 @@ export function latestDue(c: Cadence, anchor: Date, at: Date): Date | undefined 
     return k < 1 ? undefined : new Date(anchor.getTime() + k * step);
   }
   // Fixed times of day do not depend on where the walk starts, and no cadence here is rarer than 31 days.
-  let cursor = new Date(Math.max(anchor.getTime(), at.getTime() - 35 * 86_400_000));
+  // A window has a slot every day, so two days back is enough, and at every 15 minutes that is under 200 slots.
+  let cursor = new Date(Math.max(anchor.getTime(), at.getTime() - (c.kind === 'window' ? 2 : 35) * 86_400_000));
   let last: Date | undefined;
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 200; i++) {
     const n = nextRun(c, cursor);
     if (n > at) break;
     last = n;

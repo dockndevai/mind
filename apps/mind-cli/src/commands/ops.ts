@@ -73,7 +73,7 @@ export async function makeOpsProbes(home: string, deps: OpsDeps, profileOverride
       await Promise.all(Array.from({ length: PLUGIN_PARALLELISM }, worker));
       return out;
     },
-    live: () => liveSnapshot({ sections: ['disks', 'memory'] }),
+    live: () => liveSnapshot({ sections: ['disks', 'memory', 'battery'] }),
     prune: (o) => openHarness({ home, runners: defaultRunners(), rolesDir }).prune(o),
     rescan: () => runMachineScan({ home }),
   };

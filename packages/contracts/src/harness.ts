@@ -130,6 +130,8 @@ export const opsConfigSchema = z.object({
   checkEveryMinutes: z.number().positive().nullable().default(10),
   reportHour: z.number().int().min(0).max(23).nullable().default(8),
   autoFix: z.array(nonEmpty).default(['clear-stale-locks', 'rotate-logs', 'prune-worktrees']),
+  /** `needs_user`: a notice only for a failure, or a warning just the user can act on. `all`: every warning, and every recovery too. */
+  tell: z.enum(['needs_user', 'all']).default('needs_user'),
   diskWarnGb: z.number().positive().default(10),
   diskFailGb: z.number().positive().default(5),
 });

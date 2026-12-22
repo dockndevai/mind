@@ -28,6 +28,8 @@ describe('parseCadence', () => {
     ['Every 90m', 'every 90m'],
     ['every 120m', 'every 2h'],
     ['every 2h', 'every 2h'],
+    ['every 30m 8:45-21:45', 'every 30m 08:45-21:45'],
+    ['every 60m 09:00-17:00', 'every 1h 09:00-17:00'],
     ['daily 9:05', 'daily 09:05'],
     ['  weekdays   17:30 ', 'weekdays 17:30'],
     ['weekly MON 09:00', 'weekly mon 09:00'],
@@ -38,10 +40,32 @@ describe('parseCadence', () => {
     expect(r.ok && formatCadence(r.cadence)).toBe(canonical);
   });
 
-  it.each(['every 14m', 'every 0h', 'every 8d', 'every 169h', 'every 15', 'every', 'daily', 'daily 24:00', 'daily 09:60', 'weekdays 9', 'weekly funday 09:00', 'weekly mon', 'monthly 29 09:00', 'monthly 0 09:00', 'monthly 1', '*/5 * * * *', 'hourly', 'daily 09:00 extra', ''])('refuses "%s" and names the grammar', (input) => {
+  it.each(['every 14m', 'every 5m 09:00-17:00', 'every 30m 21:00-09:00', 'every 30m 09:00', 'every 30m 09:00-17:00-18:00', 'every 30m 09:00-17:00 mon', 'every 0h', 'every 8d', 'every 169h', 'every 15', 'every', 'daily', 'daily 24:00', 'daily 09:60', 'weekdays 9', 'weekly funday 09:00', 'weekly mon', 'monthly 29 09:00', 'monthly 0 09:00', 'monthly 1', '*/5 * * * *', 'hourly', 'daily 09:00 extra', ''])('refuses "%s" and names the grammar', (input) => {
     const r = parseCadence(input);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error).toContain('A cadence is every <N>m|h');
+  });
+});
+
+describe('a cadence with hours', () => {
+  const text = 'every 30m 08:45-21:45';
+  it('runs from the first hour to the last and starts again the next day', () => {
+    expect(next(text, at(2026, 12, 5, 3, 0))).toBe('2026-12-05 08:45');
+    expect(next(text, at(2026, 12, 5, 8, 45))).toBe('2026-12-05 09:15');
+    expect(next(text, at(2026, 12, 5, 21, 20))).toBe('2026-12-05 21:45');
+    expect(next(text, at(2026, 12, 5, 21, 45))).toBe('2026-12-06 08:45');
+  });
+
+  it('has only the latest missed slot due, and none overnight once that ran', () => {
+    const due = (anchor: Date, now: Date): string | undefined => {
+      const d = latestDue(cadence(text), anchor, now);
+      return d === undefined ? undefined : wall(d);
+    };
+    expect(due(at(2026, 12, 1, 9, 0), at(2026, 12, 5, 13, 10))).toBe('2026-12-05 12:45');
+    expect(due(at(2026, 12, 5, 9, 15), at(2026, 12, 6, 3, 0))).toBe('2026-12-05 21:45');
+    expect(due(at(2026, 12, 5, 21, 45), at(2026, 12, 6, 3, 0))).toBeUndefined();
+    const dense = latestDue(cadence('every 15m 00:00-23:59'), at(2026, 12, 1), at(2026, 12, 5, 13, 10));
+    expect(dense && wall(dense)).toBe('2026-12-05 13:00');
   });
 });
 

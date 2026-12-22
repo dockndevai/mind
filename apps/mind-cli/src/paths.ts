@@ -35,3 +35,5 @@ export const defaultMindHome = (): string => join(homedir(), 'mind-home');
 export function expandHome(p: string, home: string = homedir()): string {
   return p === '~' ? home : p.startsWith('~/') ? join(home, p.slice(2)) : p;
 }
+/** The Python program the openhands runner starts. The harness cannot find it itself: it is also bundled into plugins, and OpenClaw refuses a plugin that looks for files beside its own code. */
+export const openHandsDriver = asset('openhands/driver.py', 'services/harness/openhands/driver.py');

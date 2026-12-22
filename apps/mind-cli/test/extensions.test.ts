@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { glob, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -8,7 +8,7 @@ import { runDoctor } from '../src/commands/doctor.js';
 import { runSetup } from '../src/commands/setup.js';
 import { runUninstall } from '../src/commands/uninstall.js';
 import { MIND_EXTENSIONS, expectedVersion, type MindExtension } from '../src/extensions.js';
-import { templatesDir } from '../src/paths.js';
+import { repoRoot, templatesDir } from '../src/paths.js';
 import { answersFor, makeHarness, type Harness } from './harness.js';
 
 const setup = (config: string) => ({ config, profile: undefined, yes: false });
@@ -270,5 +270,15 @@ describe('tool names across extensions', () => {
       for (const tool of manifest.contracts?.tools ?? []) owners.set(tool, [...(owners.get(tool) ?? []), ext.name]);
     }
     expect([...owners].filter(([, by]) => by.length > 1)).toEqual([]);
+  });
+});
+
+describe('code that goes into a plugin', () => {
+  it('never looks for files beside itself, which OpenClaw refuses to package', async () => {
+    const found: string[] = [];
+    for await (const file of glob('{services,packages,extensions}/*/src/**/*.ts', { cwd: repoRoot })) {
+      if (/import\.meta|require\.resolve|__dirname/.test(await readFile(join(repoRoot, file), 'utf8'))) found.push(file);
+    }
+    expect(found).toEqual([]);
   });
 });

@@ -24,6 +24,30 @@ function harness(home: string) {
   return { notifier, events, sendAt };
 }
 
+describe('telling the user only what needs them', () => {
+  it('says nothing about tight memory or a recovery, and speaks up for a failure or a low battery', async () => {
+    const f = await fixture();
+    const t0 = new Date(2026, 11, 5, 12, 0);
+    let gateway = true;
+    let live = liveWith({ pressure: 'warning' });
+    const probes = fakeProbes({ gatewayRunning: async () => gateway, live: async () => live });
+    const h = harness(f.home);
+    const turn = (m: number) => opsTick(f.ctx({ now: at(t0, m), probes, config: { ops: { reportHour: null } } }), h.sendAt(at(t0, m)));
+    await turn(0);
+    expect(h.notifier.sent).toEqual([]);
+    gateway = false;
+    await turn(10);
+    expect(h.notifier.sent).toHaveLength(1);
+    gateway = true;
+    await turn(20);
+    expect(h.notifier.sent).toHaveLength(1);
+    live = { ...liveWith(), battery: { present: true, source: 'battery', percent: 15 } };
+    await turn(30);
+    expect(h.notifier.sent).toHaveLength(2);
+    expect(h.notifier.sent[1]).toContain('Battery is down to 15%');
+  });
+});
+
 describe('alerts across sweeps', () => {
   it('tells the user once when something breaks and once when it recovers', async () => {
     const f = await fixture();
@@ -33,7 +57,7 @@ describe('alerts across sweeps', () => {
     const h = harness(f.home);
     const turn = (minutes: number) => {
       const now = at(t0, minutes);
-      return opsTick(f.ctx({ now, probes, config: { ops: { reportHour: null } } }), h.sendAt(now));
+      return opsTick(f.ctx({ now, probes, config: { ops: { reportHour: null, tell: 'all' } } }), h.sendAt(now));
     };
 
     await turn(0);
@@ -76,7 +100,7 @@ describe('alerts across sweeps', () => {
     let freeGb = 8;
     const probes = fakeProbes({ live: async () => liveWith({ freeGb }) });
     const h = harness(f.home);
-    const turn = (m: number) => opsTick(f.ctx({ now: at(t0, m), probes, config: { ops: { reportHour: null } } }), h.sendAt(at(t0, m)));
+    const turn = (m: number) => opsTick(f.ctx({ now: at(t0, m), probes, config: { ops: { reportHour: null, tell: 'all' } } }), h.sendAt(at(t0, m)));
     await turn(0);
     freeGb = 3;
     await turn(10);
@@ -92,7 +116,7 @@ describe('alerts across sweeps', () => {
     for (const m of [0, 10, 20]) {
       const now = at(t0, m);
       const dispatcher = createDispatcher({ home: f.home, notifier, now: () => now });
-      await opsTick(f.ctx({ now, probes, config: { ops: { reportHour: null } } }), async (e) => (await dispatcher.notify(e)).delivery);
+      await opsTick(f.ctx({ now, probes, config: { ops: { reportHour: null, tell: 'all' } } }), async (e) => (await dispatcher.notify(e)).delivery);
     }
     expect(notifier.sent).toHaveLength(1);
   });
@@ -104,7 +128,7 @@ describe('throttling', () => {
     const t0 = new Date(2026, 11, 5, 12, 0);
     let asked = 0;
     const probes = fakeProbes({ gatewayRunning: async () => (asked++, true) });
-    const tick = (m: number) => opsTick(f.ctx({ now: at(t0, m), probes, config: { ops: { reportHour: null } } }));
+    const tick = (m: number) => opsTick(f.ctx({ now: at(t0, m), probes, config: { ops: { reportHour: null, tell: 'all' } } }));
     expect((await tick(0)).checked).toBe(true);
     expect((await tick(3)).checked).toBe(false);
     expect((await tick(9)).checked).toBe(false);
@@ -209,7 +233,7 @@ describe('automatic fixes', () => {
     await runChecks(ctx);
     expect(await exists(lock)).toBe(true);
     expect(await readFixes(f.home)).toEqual([]);
-    const [event] = await pendingEvents(f.home, ctx.now);
+    const [event] = await pendingEvents(f.home, ctx.now, 'all');
     expect(event).toMatchObject({ type: 'ops_alert', check: 'locks', status: 'warn', fix: 'mind ops fix clear-stale-locks' });
   });
 
