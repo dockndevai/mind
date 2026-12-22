@@ -41,7 +41,8 @@ export const workerCommandSchema = z.discriminatedUnion('type', [
       type: z.enum(JOB_TYPES).optional(),
       tags: z.array(nonEmpty.max(32)).max(10).default([]),
       planFirst: z.boolean().default(false),
-      runner: z.enum(RUNNERS).default('claude'),
+      /** Unset leaves it to the worker's own settings and what is installed there. */
+      runner: z.enum(RUNNERS).optional(),
       issue: nonEmpty.max(64).optional(),
       orchestrator: nonEmpty.max(128).optional(),
       baseRef: nonEmpty.max(256).optional(),

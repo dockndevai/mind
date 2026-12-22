@@ -42,6 +42,7 @@ import { neighbours, planOverlap, renderOtherWork } from './parallel.js';
 import { openProjects } from './projects.js';
 import { readInitModel } from './runners/claude.js';
 import { isStopped, readStop } from './stop.js';
+import { openHandsReady } from './openhands-desk.js';
 import { runnerFor, type AgentRun, type Denial, type RunHandle, type RunnerRegistry, type SandboxPlan } from './runner.js';
 import { openJobs, TransitionError, type NewEvent } from './store.js';
 import { ensureWorktree, removeWorktree, repoRoot, resolveCommit } from './worktrees.js';
@@ -249,7 +250,7 @@ export function openHarness(deps: HarnessDeps) {
     const estimate = estimateJob(others, { type, project, repo, similar });
     await jobs.create({
       id,
-      type: input.type ?? 'feature',
+      type,
       project,
       title: input.title.trim(),
       ...(input.issue === undefined ? {} : { issue: input.issue }),
@@ -259,7 +260,7 @@ export function openHarness(deps: HarnessDeps) {
       planRounds: 0,
       planRejections: 0,
       planFirst: input.planFirst ?? false,
-      runner: input.runner ?? 'claude',
+      runner: await chooseRunner(type, input.runner),
       repo,
       baseRef,
       ...(checkout === undefined ? {} : { checkout }),
@@ -272,6 +273,14 @@ export function openHarness(deps: HarnessDeps) {
     if (written !== '') await writeFile(join(p.jobDir(id), 'brief.md'), `${written}\n`);
     await promote(project);
     return jobs.read(id);
+  }
+
+  /** The engine for a new job: the one asked for, else the one `harness.json` sets for its type. A default that is not installed gives way to Claude Code; a request does not. */
+  async function chooseRunner(type: JobType, asked: RunnerId | undefined): Promise<RunnerId> {
+    const want = asked ?? (await readHarnessConfig(home)).runners[type];
+    if (want !== 'openhands' || (await openHandsReady(home))) return want;
+    if (asked === undefined) return 'claude';
+    throw new Error('OpenHands is not installed in this MIND home. Run `mind setup` to install it, or start the job on claude.');
   }
 
   /** A direct-mode job works on the branch the checkout has now, from its HEAD. */
@@ -428,6 +437,7 @@ export function openHarness(deps: HarnessDeps) {
       attempt: attempts,
       round: job.planRounds,
       title: job.title,
+      project: job.project,
       cwd: spec.worktree,
       jobDir,
       promptFile,
@@ -524,7 +534,7 @@ export function openHarness(deps: HarnessDeps) {
    * the harness runs `git pull` and `git push` there itself, outside the sandbox.
    */
   async function sandboxPlan(job: Job, spec: AgentSpec, ctx: Context, allowedDomains: readonly string[]): Promise<SandboxPlan | undefined> {
-    if (!ctx.cfg.sandbox.enabled || job.runner !== 'claude') return undefined;
+    if (!ctx.cfg.sandbox.enabled || job.runner === 'stub') return undefined;
     const worktree = await realpath(spec.worktree);
     const gitDir = (await git(worktree, ['rev-parse', '--absolute-git-dir'])).trim();
     const common = resolve(worktree, (await git(worktree, ['rev-parse', '--git-common-dir'])).trim());
@@ -774,7 +784,7 @@ export function openHarness(deps: HarnessDeps) {
     const release = await lease(id);
     try {
       // Only real agents are worth keeping the Mac awake for: the stub runner finishes at once.
-      if (deps.keepAwake !== undefined && (await jobs.read(id)).runner === 'claude' && (await readHarnessConfig(home)).recovery.keepAwake) deps.keepAwake(process.pid);
+      if (deps.keepAwake !== undefined && (await jobs.read(id)).runner !== 'stub' && (await readHarnessConfig(home)).recovery.keepAwake) deps.keepAwake(process.pid);
       return await runLoop(id, onStep);
     } finally {
       await release();
@@ -911,7 +921,7 @@ export function openHarness(deps: HarnessDeps) {
     if (lead === undefined || before.worker !== undefined) return undefined;
     // A session exists once Claude Code has logged its init line. A run that never got that far starts over on resume.
     const log = await readText(join(p.jobDir(id), 'logs', `${lead.id}.log`));
-    const resumable = lead.sessionId !== undefined && (deps.runners[before.runner]?.id !== 'claude' || (log !== undefined && readInitModel(log) !== undefined));
+    const resumable = lead.sessionId !== undefined && (deps.runners[before.runner]?.id === 'stub' || (log !== undefined && readInitModel(log) !== undefined));
     const after = await commit(id, { type: 'stop', ...(reason === undefined ? {} : { reason }), ...(resumable && lead.sessionId !== undefined ? { session: { agentId: lead.id, sessionId: lead.sessionId } } : {}) });
     if (after === undefined) return undefined;
     for (const a of running) liveHandles.get(`${id}/${a.id}`)?.stop();
@@ -935,13 +945,13 @@ export function openHarness(deps: HarnessDeps) {
     for (const pid of pids.filter((pid) => alive(pid))) send(pid, 'SIGKILL');
   }
 
-  /** Stops a job. Agents the harness started through `claude` are signalled; a stub runs in the caller's process and is left alone. */
+  /** Stops a job. Agents with a process of their own are signalled; a stub runs in the caller's process and is left alone. */
   async function cancel(id: string): Promise<Job> {
     const before = await jobs.read(id);
     const { after } = await jobs.apply(id, { type: 'cancel' }).catch((e: unknown) => {
       throw e instanceof TransitionError ? new Error(e.message) : e;
     });
-    if (before.runner === 'claude') {
+    if (before.runner !== 'stub') {
       for (const a of before.agents.filter((x) => x.status === 'running' && x.pid !== undefined)) {
         try {
           process.kill(-(a.pid as number), 'SIGTERM');

@@ -1,6 +1,6 @@
 import { JOB_TYPES, RUNNERS, estimateSentence, isActive, jobCost, type Job, type JobType, type RunnerId } from '@openclaw-mind/contracts';
 import { graphSimilarJobs } from '@openclaw-mind/graph';
-import { defaultRunners, estimateNew, exitCodeFor, latestProgress, openHarness, phaseSince, type Harness } from '@openclaw-mind/harness';
+import { deskLinks, defaultRunners, estimateNew, exitCodeFor, latestProgress, openHarness, phaseSince, type Harness } from '@openclaw-mind/harness';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { rolesDir } from '../paths.js';
@@ -84,7 +84,7 @@ function describePark(job: Job, print: Print): void {
   print(`  Reply with: mind job answer ${job.id} "<text>"   or cancel with: mind job cancel ${job.id}`);
 }
 
-function printDetail(job: Job, home: string, print: Print): void {
+function printDetail(job: Job, home: string, links: Record<string, string>, print: Print): void {
   print(`${job.id}  ${job.phase.toUpperCase()}  ${job.title}`);
   print(`  ${job.type} job, project ${job.project}, runner ${job.runner}${job.worker === undefined ? '' : `, on worker ${job.worker}`}${job.orchestrator === undefined ? '' : `, started by ${job.orchestrator}`}${job.planFirst ? ', plan-first' : ''}${job.tags.length > 0 ? `, tags ${job.tags.join(',')}` : ''}`);
   print(`  repo ${job.repo} @ ${job.baseRef.slice(0, 10)}${job.checkout === undefined ? ', agents in worktrees' : `, agents in the checkout on ${job.checkout.branch}`}, plan reviews ${job.planRounds}`);
@@ -94,6 +94,8 @@ function printDetail(job: Job, home: string, print: Print): void {
     const cost = a.costUsd === undefined || a.costUsd === 0 ? '' : `  $${a.costUsd.toFixed(2)}`;
     const tokens = tokensText(a.inputTokens ?? 0, a.outputTokens ?? 0);
     print(`  agent ${a.id.padEnd(14)} ${a.status.padEnd(8)} ${a.model}${a.modelNote === undefined ? '' : ' (not the tier default)'}  attempt ${a.attempts}  ${a.branch}${cost}${tokens === '' ? '' : ` (${tokens})`}`);
+    const link = links[a.id];
+    if (link !== undefined) print(`    watch: ${link}`);
   }
   const total = jobCost(job);
   const totalTokens = tokensText(total.inputTokens, total.outputTokens);
@@ -160,7 +162,7 @@ export async function runJob(opts: JobOptions, print: Print, makeHarness: (home:
     }
     case 'status': {
       if (id !== undefined) {
-        printDetail(await h.jobs.read(id), opts.home, print);
+        printDetail(await h.jobs.read(id), opts.home, await deskLinks(h.jobs.dir(id)), print);
         for (const l of await latestProgress(opts.home, id)) print(`  ${l.agent} says${l.status === 'blocked' ? ' (blocked)' : ''}: ${l.text}`);
         return 0;
       }

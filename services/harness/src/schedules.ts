@@ -184,7 +184,7 @@ export function openSchedules(deps: SchedulesDeps) {
       if (estimate.costUsd.median > s.maxCostUsdPerRun) return { outcome: 'skipped', detail: `skipped: a job like this costs about $${estimate.costUsd.median.toFixed(2)}, over the $${s.maxCostUsdPerRun.toFixed(2)} limit for one run`, notify: 'failure' };
     }
     try {
-      const job = await harness.create({ repo: repo ?? '', ...(a.project === undefined ? {} : { project: a.project }), title: `${s.title} (${dayAndTime(slot)})`, type: a.jobType, runner: 'claude', orchestrator: s.owner, brief: a.brief });
+      const job = await harness.create({ repo: repo ?? '', ...(a.project === undefined ? {} : { project: a.project }), title: `${s.title} (${dayAndTime(slot)})`, type: a.jobType, orchestrator: s.owner, brief: a.brief });
       if (launch.job !== undefined && isActive(job.phase) && job.phase !== 'intake' && job.worker === undefined) await launch.job(job.id);
       return { outcome: 'started', detail: `started job ${job.id}`, jobId: job.id };
     } catch (e) {

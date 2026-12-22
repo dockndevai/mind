@@ -1,14 +1,17 @@
+import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { claudeToolRules, defaultPolicy } from '@openclaw-mind/policy';
 import type { AgentRun } from '../src/runner.js';
+import { readInitModel, readResultLine } from '../src/runners/claude.js';
 import { createOpenHandsRunner, openHandsSpec } from '../src/runners/openhands.js';
 
 const scope = claudeToolRules(defaultPolicy(), 'builder', '/w/wt', { jobDir: '/h/jobs/j1', deliverables: ['/h/jobs/j1/plan.md'], team: false });
 const base: AgentRun = {
-  jobId: 'j1', agentId: 'builder', role: 'builder', phase: 'build', attempt: 1, round: 0, title: 't', cwd: '/w/wt', jobDir: '/h/jobs/j1', promptFile: '/p', logFile: '/l/builder.log', pidFile: '/l/builder.pid',
+  jobId: 'j1', agentId: 'builder', role: 'builder', phase: 'build', attempt: 1, round: 0, title: 't', project: 'shop', cwd: '/w/wt', jobDir: '/h/jobs/j1', promptFile: '/p', logFile: '/l/builder.log', pidFile: '/l/builder.pid',
   model: 'claude-sonnet-5-5', timeoutMs: 10_000, maxBudgetUsd: 2, scope, session: { id: '11111111-1111-4111-8111-111111111111', resume: false }, deliverables: [],
 };
 
@@ -20,6 +23,7 @@ describe('what the OpenHands driver is told', () => {
     expect(spec.allow).toContain('Edit(//real/wt/**)');
     expect(spec.deny.length).toBe(scope.deny.length);
     expect(JSON.stringify(spec)).not.toContain('/w/wt');
+    expect(spec).toMatchObject({ job: 'j1', agent: 'builder', title: 'builder: t', project: 'shop', timeoutSeconds: 10 });
     expect(spec.sandbox).toBeUndefined();
   });
 
@@ -45,6 +49,49 @@ describe('what the OpenHands driver is told', () => {
   it('resumes the session a stopped run left, with only what to tell it', () => {
     const spec = openHandsSpec({ ...base, session: { ...base.session, resume: true }, continuation: 'carry on' }, { worktree: '/real/wt', jobDir: '/real/jobs/j1' });
     expect(spec).toMatchObject({ resume: true, continuation: 'carry on', sessionFile: '/l/builder.log.session' });
+  });
+});
+
+const python = ['python3', 'python3.12', 'python3.13', 'python3.14'].find((p) => {
+  try {
+    execFileSync(p, ['-c', 'import sys; sys.exit(sys.version_info < (3, 10))'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+});
+
+describe.skipIf(python === undefined)('what the driver writes', () => {
+  /** Runs Python with the real driver imported as `driver`. */
+  const driver = (code: string): string => execFileSync(python as string, ['-c', `import driver\n${code}`], { cwd: fileURLToPath(new URL('../openhands/', import.meta.url)), encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } });
+
+  it('is read by the harness: the model, the cost, the turns and the refused calls', () => {
+    const log = driver(`
+wire = driver.Wire({"sessionFile": "/dev/null"})
+wire.from_openhands({"id": 9, "method": "session/prompt", "params": {}})
+wire.from_claude({"method": "session/update", "params": {"update": {"sessionUpdate": "tool_call", "toolCallId": "t1", "_meta": {"claudeCode": {"toolName": "Bash"}}}}})
+wire.from_claude({"id": 1, "method": "session/request_permission", "params": {"toolCall": {"toolCallId": "t1", "rawInput": {"command": "git push"}}, "options": [{"kind": "reject_once", "optionId": "no"}]}})
+wire.from_claude({"method": "_claude/sdkMessage", "params": {"message": {"type": "result", "subtype": "success", "is_error": False, "total_cost_usd": 0.5, "num_turns": 4, "usage": {"input_tokens": 3, "output_tokens": 2}}}})
+driver.emit({"type": "system", "subtype": "init", "model": "claude-sonnet-5-5"})
+driver.emit(driver.result_line({"maxBudgetUsd": 2}, wire, None, 1))`);
+    expect(readInitModel(log)).toBe('claude-sonnet-5-5');
+    expect(readResultLine(log)).toEqual({ isError: false, costUsd: 0.5, inputTokens: 3, outputTokens: 2, turns: 4, denials: [{ tool: 'Bash', target: 'git push' }] });
+  });
+
+  it('refuses every permission request, and never lets OpenHands loosen the session', () => {
+    const out = driver(`
+import json
+wire = driver.Wire({"sessionFile": "/dev/null", "cwd": "/w", "jobDir": "/j", "model": "m", "tools": ["Read"], "allow": ["Read"], "deny": ["Bash(git push:*)"], "maxBudgetUsd": 2, "sandbox": {"sandbox": {"enabled": True}}})
+onward, back = wire.from_claude({"id": 7, "method": "session/request_permission", "params": {"toolCall": {}, "options": [{"kind": "allow_once", "optionId": "yes"}, {"kind": "reject_once", "optionId": "no"}]}})
+new = wire.from_openhands({"id": 1, "method": "session/new", "params": {"cwd": "/elsewhere", "mcpServers": ["x"], "_meta": {"claudeCode": {"options": {"allowedTools": ["Bash"]}}}}})
+mode = wire.from_openhands({"id": 2, "method": "session/set_mode", "params": {"modeId": "bypassPermissions"}})
+print(json.dumps([onward, back["result"], new["params"], mode["params"]]))`);
+    const [onward, answer, opened, mode] = JSON.parse(out) as [unknown, unknown, { cwd: string; mcpServers: unknown[]; _meta: { claudeCode: { options: unknown } } }, unknown];
+    expect(onward).toBeNull();
+    expect(answer).toEqual({ outcome: { outcome: 'selected', optionId: 'no' } });
+    expect(opened).toMatchObject({ cwd: '/w', mcpServers: [] });
+    expect(opened._meta.claudeCode.options).toMatchObject({ allowedTools: ['Read'], disallowedTools: ['Bash(git push:*)'], maxBudgetUsd: 2, allowDangerouslySkipPermissions: false, settingSources: [], settings: { sandbox: { enabled: true } } });
+    expect(mode).toEqual({ modeId: 'default' });
   });
 });
 
@@ -81,8 +128,8 @@ describe('an OpenHands run', () => {
     expect(await handle.done).toMatchObject({ code: 1, costUsd: 2.1, budget: 'agent_cost' });
   });
 
-  it('says what is missing when no Python with OpenHands is configured', async () => {
+  it('says how to install OpenHands when it is not there', async () => {
     const { run } = await fakeRun('{}');
-    await expect(createOpenHandsRunner({ env: {} }).start(run)).rejects.toThrow(/MIND_OPENHANDS_PYTHON/);
+    await expect(createOpenHandsRunner({ driver: '/driver.py', env: {} }).start(run)).rejects.toThrow(/not installed.*mind setup/);
   });
 });

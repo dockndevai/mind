@@ -45,7 +45,7 @@ export const bundleRuntime: BuildRuntime = async () => {
   await filesUnder(join(repoRoot, 'templates', 'roles'), 'templates/roles/', files);
   await filesUnder(join(repoRoot, 'templates', 'workspace'), 'templates/workspace/', files);
   await filesUnder(join(repoRoot, 'templates', 'presets'), 'templates/presets/', files);
-  files.set('openhands/driver.py', await readFile(openHandsDriver, 'utf8'));
+  for (const f of ['driver.py', 'desk.py']) files.set(`openhands/${f}`, await readFile(join(dirname(openHandsDriver), f), 'utf8'));
   files.set('data/mcp-policy.json', await readFile(mcpPolicyFile, 'utf8'));
   return files;
 };

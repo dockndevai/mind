@@ -26,6 +26,7 @@ export function buildContext(opts: {
     templatesDir: deps.templatesDir,
     extensions: deps.extensions,
     buildRuntime: deps.buildRuntime,
+    openHands: deps.openHands,
     mcpPolicyFile: deps.mcpPolicyFile,
     claudeConfigFile: deps.claudeConfigFile,
     claudeCode: opts.claudeCode,

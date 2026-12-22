@@ -32,6 +32,7 @@ export const clackPrompts: Prompts = {
             : Promise.resolve(undefined),
         mcp: () =>
           p.confirm({ message: 'Give it the MCP servers you use in Claude Code?', initialValue: true }),
+        openhands: () => p.confirm({ message: 'Install OpenHands, to watch jobs work on this machine (about 1 GB)?', initialValue: true }),
       },
       { onCancel: () => p.cancel('Setup cancelled.') },
     ).catch(() => null);
@@ -42,6 +43,7 @@ export const clackPrompts: Prompts = {
       channel: answers.channel,
       ...(typeof answers.notify === 'boolean' ? { notify: answers.notify ? 'orchestrator' : 'none' } : {}),
       mcp: answers.mcp === true ? 'claude-code' : 'none',
+      openhands: answers.openhands === true,
     };
   },
 

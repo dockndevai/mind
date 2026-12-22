@@ -36,6 +36,16 @@ mind orchestrator remove bruce               # undoes what it added; its workspa
 
 Each orchestrator has its own workspace, OpenClaw agent, tools, model and channel. A WhatsApp account routes to one agent, so a second orchestrator on WhatsApp needs its own linked account (`"account": "<id>"`) or another channel. Jobs run from a copy of the `mind` CLI that setup bundles into `<MIND home>/runtime`, so the Gateway never needs to read this checkout.
 
+## Watching jobs work
+
+Jobs that change code run on OpenHands, which shows each agent live: its steps, commands and edits, on a board for each project. The orchestrator gives you the link when it starts a job, or open it yourself:
+
+```bash
+mind desk
+```
+
+It opens on this machine only and cannot change a job. Setup installs it in MIND home (about 1 GB); answer no, or put `"openhands": false` in the answers file, to go without. The agents are Claude Code under MIND's rules either way.
+
 ## Hearing from MIND
 
 When an orchestrator has a WhatsApp or Telegram channel, the orchestrator that started a job tells you in that chat when the job needs you, an approval is waiting, a phase stalls for 90 minutes or an agent dies, and when it ends. MIND runs the orchestrator's own turn with delivery, so the message is in its voice and lands in the session you chat in, and your reply has context. It settles what it can itself and asks you only when it must. Each message ends with a question and how to reply, and your reply can be in your own words. The address is the first `allowFrom` entry of the channel in OpenClaw, which for WhatsApp in self-chat mode is your own number; set `notifyTarget` in the setup answers to use another. `notify` in `mind.config.json` is `orchestrator` (the default for those channels), `direct` (plain text through `openclaw message send`, with no agent turn) or `none`. If an orchestrator's turn fails, the plain text is sent instead.

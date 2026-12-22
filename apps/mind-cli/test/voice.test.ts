@@ -28,7 +28,7 @@ async function world(progress: 'quiet' | 'checkpoints' = 'quiet', recovery: { au
   git(repo, 'commit', '-q', '-m', 'init');
   const home = join(root, 'home');
   await mkdir(home, { recursive: true });
-  await writeFile(join(home, 'harness.json'), JSON.stringify({ notify: { progress }, recovery }));
+  await writeFile(join(home, 'harness.json'), JSON.stringify({ notify: { progress, digestMinutes: 30 }, recovery }));
   let t = Date.UTC(2026, 11, 2, 9, 0);
   const now = (): Date => new Date(t);
   const notifier = createFakeNotifier();
@@ -189,13 +189,13 @@ describe('keeping the user posted while a job runs', () => {
     await w.harness.advance(job.id);
     w.advance(5);
     await w.harness.advance(job.id);
-    expect(w.notifier.sent).toEqual(['"Build it": the plan passed review.\nNow in build, 5 min in.']);
+    expect(w.notifier.sent).toEqual(['"Build it": the plan passed review.\nNow in build, 5 min in (rough guess: about 45 min of work and $5).']);
     await w.watch();
     expect(w.notifier.sent).toHaveLength(1);
     w.advance(30);
     await w.watch();
     await w.watch();
-    expect(w.notifier.sent.slice(1)).toEqual(['1 job in flight, nothing needs you.\n- "Build it": build, 35 min. Waiting on the harness.']);
+    expect(w.notifier.sent.slice(1)).toEqual(['1 job in flight, nothing needs you.\n- "Build it": build, 35 min (rough guess: about 45 min of work and $5). Waiting on the harness.']);
     await w.harness.run(job.id);
     expect(kinds(w).slice(2)).toEqual(['"Build it": the build is done.', '✅ "Build it" is done.']);
   });

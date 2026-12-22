@@ -98,10 +98,8 @@ async function setup(opts: { progress?: 'quiet' | 'checkpoints'; digestMinutes?:
   const fx = await fixture();
   const c = clock();
   const events: UserEvent[] = [];
-  if (opts.progress !== undefined || opts.digestMinutes !== undefined) {
-    await mkdir(fx.home, { recursive: true });
-    await writeFile(join(fx.home, 'harness.json'), JSON.stringify({ notify: { ...(opts.progress === undefined ? {} : { progress: opts.progress }), ...(opts.digestMinutes === undefined ? {} : { digestMinutes: opts.digestMinutes }) } }));
-  }
+  await mkdir(fx.home, { recursive: true });
+  await writeFile(join(fx.home, 'harness.json'), JSON.stringify({ notify: { ...(opts.progress === undefined ? {} : { progress: opts.progress }), digestMinutes: opts.digestMinutes ?? 30 } }));
   const h = harnessFor(fx.home, c.now, (e) => void events.push(e));
   const j = await h.create({ repo: fx.repo, title: 'Add a thing', runner: 'stub', ...(opts.tags === undefined ? {} : { tags: opts.tags }), ...(opts.planFirst === undefined ? {} : { planFirst: opts.planFirst }), ...(opts.orchestrator === undefined ? {} : { orchestrator: opts.orchestrator }), ...(opts.project === undefined ? {} : { project: opts.project }) });
   if (opts.stub !== undefined) await writeStub(fx.home, j.id, opts.stub);
@@ -148,7 +146,7 @@ describe('checkpoints', () => {
   });
 
   it('is on by default, with a digest every thirty minutes', () => {
-    expect(harnessConfigSchema.parse({}).notify).toEqual({ progress: 'checkpoints', digestMinutes: 30 });
+    expect(harnessConfigSchema.parse({}).notify).toEqual({ progress: 'checkpoints', digestMinutes: 10 });
   });
 });
 
@@ -260,7 +258,7 @@ describe('the digest', () => {
     c.advance(1);
     const swept = await w.sweep();
     expect(digests(swept.events)).toEqual([
-      { type: 'digest', job: j.id, at: c.now().toISOString(), jobs: [{ job: j.id, title: 'Add a thing', phase: 'plan', elapsedMinutes: 30, costUsd: 0.4, waitingOn: 'builder', needsUser: false }] },
+      { type: 'digest', job: j.id, at: c.now().toISOString(), jobs: [{ job: j.id, title: 'Add a thing', phase: 'plan', elapsedMinutes: 30, costUsd: 0.4, expected: { minutes: j.estimate?.minutes, costUsd: j.estimate?.costUsd, guess: true }, waitingOn: 'builder', needsUser: false }] },
     ]);
   });
 
@@ -290,6 +288,24 @@ describe('the digest', () => {
     c.advance(30);
     expect(digests((await w.sweep()).events)).toEqual([]);
     c.advance(29);
+    expect(digests((await w.sweep()).events)).toEqual([]);
+    c.advance(1);
+    expect(digests((await w.sweep()).events)).toHaveLength(1);
+  });
+
+  it('goes out at every interval while an agent works, even when nothing changed', async () => {
+    const { w, c } = await working({ digestMinutes: 10 });
+    for (let i = 0; i < 3; i++) {
+      c.advance(10);
+      expect(digests((await w.sweep()).events)).toHaveLength(1);
+    }
+  });
+
+  it('comes at most hourly while every job only waits and nothing changed', async () => {
+    const { w, c } = await setup({ digestMinutes: 10 });
+    c.advance(10);
+    expect(digests((await w.sweep()).events)).toHaveLength(1);
+    c.advance(59);
     expect(digests((await w.sweep()).events)).toEqual([]);
     c.advance(1);
     expect(digests((await w.sweep()).events)).toHaveLength(1);

@@ -3,6 +3,7 @@ import { graphSimilarJobs, rebuildIfDue } from '@openclaw-mind/graph';
 import { rescanIfStale } from '@openclaw-mind/inventory';
 import { parseArgs } from 'node:util';
 import { OpenClawCli } from './openclaw/cli.js';
+import { runDesk } from './commands/desk.js';
 import { DEFAULT_OFFICE_PORT, runOffice } from './commands/office.js';
 import { detachedJobRunner, detachedReflector } from './detach.js';
 import { runBudget } from './commands/budget.js';
@@ -25,7 +26,7 @@ import { runResume, runStatus, runStop } from './commands/stop.js';
 import { runWatch } from './commands/watch.js';
 import { runWorkerCommand } from './commands/worker.js';
 import { answersOf } from '@openclaw-mind/contracts';
-import { defaultRunners, detachedScheduleLaunchers, holdAwake, openHarness, triggerReflection, withWorkers } from '@openclaw-mind/harness';
+import { defaultRunners, detachedScheduleLaunchers, ensureDesk, holdAwake, openHarness, triggerReflection, withWorkers } from '@openclaw-mind/harness';
 import { createDispatcher } from '@openclaw-mind/notify';
 import { ghCli, settleTriage } from '@openclaw-mind/triage';
 import { runLearn, runLessons } from './commands/learn.js';
@@ -47,6 +48,7 @@ import { readConfig } from './config-io.js';
 import { openclawAgentTurn } from './openclaw/agent-turn.js';
 import { resolveNotifier } from './notify/resolve.js';
 import { probeClaudeCode } from './probe.js';
+import { openHandsInstaller } from './openhands.js';
 import { bundleRuntime, runtimeCliFile } from './runtime.js';
 import { clackPrompts } from './prompts.js';
 import { execCapture } from './exec.js';
@@ -81,6 +83,7 @@ const USAGE = `Usage:
   mind resume [--home <dir>]   lift the kill switch: stopped jobs continue where they were
   mind status [--home <dir>]   whether MIND is stopped, and what is running
   mind job new|advance|run|status|estimate|answer|brief|cancel|prune ...   (mind job for details)
+  mind desk [--no-open] [--home <dir>]   open the OpenHands desk, where you watch jobs work (this machine only, view-only)
   mind policy check "<command>" [--role r] [--project p] [--cwd dir] [--worktree dir] [--branch b] [--home <dir>]
   mind policy show [--project p] [--home <dir>]
   mind approvals [--home <dir>]   requests waiting for an answer
@@ -110,6 +113,7 @@ const deps: Deps = {
   extensions: MIND_EXTENSIONS,
   mcpPolicyFile,
   buildRuntime: bundleRuntime,
+  openHands: openHandsInstaller(),
   homeDir: homedir(),
   claudeConfigFile: join(homedir(), '.claude.json'),
   makeOpenClaw: (profile) => new OpenClawCli(profile),
@@ -132,6 +136,7 @@ async function main(argv: string[]): Promise<number> {
       home: { type: 'string' },
       yes: { type: 'boolean', default: false },
       purge: { type: 'boolean', default: false },
+      'no-open': { type: 'boolean', default: false },
       port: { type: 'string' },
       demo: { type: 'boolean', default: false },
       decision: { type: 'string' },
@@ -402,7 +407,7 @@ async function main(argv: string[]): Promise<number> {
       const stop = new AbortController();
       process.once('SIGINT', () => stop.abort());
       process.once('SIGTERM', () => stop.abort());
-      return runWatch({ home, once: values.once, awake: () => fullyAwake(execCapture), syncZone: followSystemZone(), signal: stop.signal, notifier: await resolveNotifier(home, deps), launch: detachedJobRunner(home), schedules: detachedScheduleLaunchers({ home, cli: serviceCli(home), job: false }), rescan: (h) => rescanIfStale({ home: h }), graph: (h, now) => rebuildIfDue(h, now), reflect: (h, now) => triggerReflection(h, detachedReflector(h, serviceCli(h)), now), settleTriage: (h) => settleTriage(h, { github: ghCli() }), ops: (h, now, send) => runOpsTick(h, deps, now, send) }, deps.print);
+      return runWatch({ home, desk: (h) => ensureDesk(h, openHandsDriver), once: values.once, awake: () => fullyAwake(execCapture), syncZone: followSystemZone(), signal: stop.signal, notifier: await resolveNotifier(home, deps), launch: detachedJobRunner(home), schedules: detachedScheduleLaunchers({ home, cli: serviceCli(home), job: false }), rescan: (h) => rescanIfStale({ home: h }), graph: (h, now) => rebuildIfDue(h, now), reflect: (h, now) => triggerReflection(h, detachedReflector(h, serviceCli(h)), now), settleTriage: (h) => settleTriage(h, { github: ghCli() }), ops: (h, now, send) => runOpsTick(h, deps, now, send) }, deps.print);
     }
     case 'worker': {
       const [action, ...args] = positionals;
@@ -421,6 +426,8 @@ async function main(argv: string[]): Promise<number> {
         { harness: () => openHarness({ home, runners: defaultRunners(), rolesDir }), launch: detachedJobRunner(home), notifier: () => resolveNotifier(home, deps) },
       );
     }
+    case 'desk':
+      return runDesk({ home, driver: openHandsDriver, ...(values['no-open'] ? {} : { open: (url: string) => execCapture(process.platform === 'darwin' ? 'open' : 'xdg-open', [url]) }) }, deps.print);
     case 'office': {
       const port = values.port === undefined ? DEFAULT_OFFICE_PORT : Number(values.port);
       if (!Number.isInteger(port) || port < 0 || port > 65535) {

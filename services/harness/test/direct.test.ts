@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { AgentRecord, UserEvent } from '@openclaw-mind/contracts';
 import { openMemory } from '@openclaw-mind/memory';
 import { createStubRunner, openHarness, type AgentRun, type AgentRunner } from '../src/index.js';
-import { fixture, git, harnessFor, jobFile, rolesDir, writeStub } from './helpers.js';
+import { fixture, git, harnessFor, jobFile, rolesDir, writeStub, installOpenHands } from './helpers.js';
 
 /** A MIND home and a checkout that tracks `origin/main` on a bare repository, plus a second clone that stands for someone else pushing. */
 async function tracked() {
@@ -247,13 +247,14 @@ describe('direct mode: housekeeping', () => {
     expect(branches(fx.repo)).toEqual(['main']);
   });
 
-  it('lets an agent write the checkout and its branch ref, but not the repository\'s config or hooks', async () => {
+  it.each(['claude', 'openhands'] as const)('lets an agent on %s write the checkout and its branch ref, but not the repository\'s config or hooks', async (runner) => {
     const fx = await fixture();
+    if (runner === 'openhands') await installOpenHands(fx.home);
     const runs: AgentRun[] = [];
     const stub = createStubRunner();
-    const capture: AgentRunner = { id: 'claude', start: (run) => (runs.push(run), stub.start(run)) };
-    const h = openHarness({ home: fx.home, rolesDir, runners: { stub, claude: capture } });
-    const job = await h.create({ repo: fx.repo, title: 'Add a thing', runner: 'claude' });
+    const capture: AgentRunner = { id: runner, start: (run) => (runs.push(run), stub.start(run)) };
+    const h = openHarness({ home: fx.home, rolesDir, runners: { stub, claude: capture, openhands: capture } });
+    const job = await h.create({ repo: fx.repo, title: 'Add a thing', runner });
     await h.run(job.id);
     const builder = runs.find((r) => r.role === 'builder');
     expect(builder?.cwd).toBe(fx.repo);

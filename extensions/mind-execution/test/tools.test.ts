@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createStubRunner, openHarness } from '@openclaw-mind/harness';
+import { createStubRunner, openHandsPaths, openHarness } from '@openclaw-mind/harness';
 import { ESTIMATE_DEFAULTS } from '@openclaw-mind/contracts';
 import { buildManifest, openBus } from '@openclaw-mind/agents';
 import { describe, expect, it } from 'vitest';
@@ -73,6 +73,23 @@ describe('mind_job_new', () => {
     const job = await harness.jobs.read(r.id);
     expect(job).toMatchObject({ runner: 'claude', planFirst: true, tags: ['ui'], title: 'Add a thing', repo });
     expect(started).toEqual([{ id: r.id, log: join(home, 'state', 'jobs', r.id, 'run.log') }]);
+  });
+
+  it('lets the orchestrator choose OpenHands, and gives the address to watch it at', async () => {
+    const { ex, repo, home } = await fixture();
+    await expect(jobNew(ex, { repo, title: 'Watch me', runner: 'openhands' })).rejects.toThrow(/OpenHands is not installed/);
+    const p = openHandsPaths(home);
+    for (const f of [p.python, p.adapterEntry]) {
+      await mkdir(dirname(f), { recursive: true });
+      await writeFile(f, '');
+    }
+    await writeFile(p.deskFile, '{"port":4797}');
+    await writeFile(p.installed, '{}');
+    const r = await jobNew(ex, { repo, title: 'Watch me' });
+    expect(r).toMatchObject({ runner: 'openhands', desk: 'http://127.0.0.1:4797' });
+    expect(r.message).toContain('watch it live at http://127.0.0.1:4797');
+    expect((await jobNew(ex, { repo, title: 'Plain', runner: 'claude' })).message).not.toContain('watch it live');
+    await expect(jobNew(ex, { repo, title: 'x', runner: 'stub' })).rejects.toThrow(/Invalid input/);
   });
 
   it('records the agent that called the tool as the job\'s orchestrator, and none when there is no caller', async () => {
@@ -308,10 +325,10 @@ describe('mind_job_estimate and the estimate in mind_job_new', () => {
     const { ex, repo } = await fixture();
     const asked = await jobEstimate(ex, { repo });
     expect(asked.estimate).toEqual({ type: 'feature', basis: 'defaults', basedOn: 0, ...ESTIMATE_DEFAULTS.feature });
-    expect(asked.message).toMatch(/^No history yet, so this is a rough default for a feature job: about 45 min/);
+    expect(asked.message).toMatch(/^Effort: medium\. No history yet, so this is a rough default for a feature job: about 45 min/);
     const made = await jobNew(ex, { repo, title: 'First' });
     expect(made.estimate).toEqual(asked.estimate);
-    expect(made.message).toContain('Tell the user what to expect: No history yet');
+    expect(made.message).toContain('Tell the user what to expect: Effort: medium. No history yet');
   });
 
   it('is built from the finished jobs of the type once there are some, by repository or by project', async () => {

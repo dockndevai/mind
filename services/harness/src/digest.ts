@@ -1,4 +1,4 @@
-import { isTerminal, jobCost, type DigestEntry, type Job, type NotifyConfig, type UserEvent } from '@openclaw-mind/contracts';
+import { isTerminal, jobCost, type DigestEntry, type Expected, type Job, type NotifyConfig, type UserEvent } from '@openclaw-mind/contracts';
 import { z } from 'zod';
 import { latestProgress, type ProgressLine } from './progress.js';
 
@@ -26,6 +26,9 @@ function waitingOn(job: Job): { text: string; needsUser: boolean } {
   return { text: running.length === 0 ? 'the harness' : running.join(' and '), needsUser: false };
 }
 
+/** What the job was expected to take when it was created, to set beside what it has taken. */
+export const expectedOf = (job: Job): { expected?: Expected } => (job.estimate === undefined ? {} : { expected: { minutes: job.estimate.minutes, costUsd: job.estimate.costUsd, ...(job.estimate.basis === 'defaults' ? { guess: true as const } : {}) } });
+
 /** One job as the digest lists it. `progress` is the job's agents' newest line. */
 export function digestEntry(job: Job, progress: ProgressLine | undefined, now: number): DigestEntry {
   const wait = waitingOn(job);
@@ -35,6 +38,7 @@ export function digestEntry(job: Job, progress: ProgressLine | undefined, now: n
     phase: job.phase,
     elapsedMinutes: minutesBetween(Date.parse(job.createdAt), now),
     costUsd: jobCost(job).costUsd,
+    ...expectedOf(job),
     waitingOn: wait.text,
     needsUser: wait.needsUser,
     ...(progress === undefined ? {} : { progress: oneLine(progress.text, 120) }),
@@ -51,13 +55,14 @@ export const fingerprint = (rows: readonly { job: Job; progress: ProgressLine | 
 /**
  * ARCHITECTURE: The watcher. Whether a digest is due. One is due once `digestMinutes` have passed since the last,
  * or since the oldest job in flight began when none has gone out (a job that has just started needs no report). When
- * nothing changed since the last digest, it waits for twice that long.
+ * nothing changed since the last digest and no agent is working, so every job waits for the user or a slot, it waits an
+ * hour, or twice `digestMinutes` when that is longer.
  */
-export function digestDue(input: { last: DigestState | undefined; fingerprint: string; oldestJob: number; now: number; digestMinutes: number }): boolean {
+export function digestDue(input: { last: DigestState | undefined; fingerprint: string; oldestJob: number; working: boolean; now: number; digestMinutes: number }): boolean {
   const interval = input.digestMinutes * 60_000;
   const since = Math.max(input.last === undefined ? 0 : Date.parse(input.last.at), input.oldestJob);
   if (input.now - since < interval) return false;
-  return input.last === undefined || input.last.fingerprint !== input.fingerprint || input.now - Date.parse(input.last.at) >= 2 * interval;
+  return input.working || input.last === undefined || input.last.fingerprint !== input.fingerprint || input.now - Date.parse(input.last.at) >= Math.max(2 * interval, 3_600_000);
 }
 
 /**
@@ -70,7 +75,7 @@ export async function planDigest(input: { home: string; jobs: readonly Job[]; la
   const rows = await Promise.all(flying.map(async (job) => ({ job, progress: job.worker === undefined ? (await latestProgress(input.home, job.id))[0] : undefined })));
   const print = fingerprint(rows);
   const now = input.now.getTime();
-  if (!digestDue({ last: input.last, fingerprint: print, oldestJob: Math.min(...flying.map((j) => Date.parse(j.createdAt))), now, digestMinutes: input.config.digestMinutes })) return undefined;
+  if (!digestDue({ last: input.last, fingerprint: print, oldestJob: Math.min(...flying.map((j) => Date.parse(j.createdAt))), working: flying.some((j) => j.agents.some((a) => a.status === 'running')), now, digestMinutes: input.config.digestMinutes })) return undefined;
   const speakers = new Map<string, DigestEntry[]>();
   for (const { job, progress } of rows) speakers.set(job.orchestrator ?? '', [...(speakers.get(job.orchestrator ?? '') ?? []), digestEntry(job, progress, now)]);
   const events = [...speakers.values()].map((jobs): UserEvent => ({ type: 'digest', job: (jobs[0] as DigestEntry).job, jobs, at: input.now.toISOString() }));

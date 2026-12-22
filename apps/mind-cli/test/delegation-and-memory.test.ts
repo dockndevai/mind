@@ -100,6 +100,29 @@ describe('memory plugins', () => {
   });
 });
 
+describe('acknowledging a message', () => {
+  it('has OpenClaw react to direct messages as they arrive, and puts back what was there on uninstall', async () => {
+    const h = await makeHarness();
+    // OpenClaw answers with its default for a scope nobody set.
+    h.fake.config.set('messages.ackReactionScope', 'group-mentions');
+    expect(await setupWith(h, answersFor(h.home, {}))).toBe(0);
+    expect(h.fake.config.get('messages.ackReaction')).toBe('👀');
+    expect(h.fake.config.get('messages.ackReactionScope')).toBe('direct');
+    expect(h.fake.config.get('messages.statusReactions.enabled')).toBe(true);
+    expect(await runUninstall({ home: h.home, profile: undefined, purge: false }, h.deps)).toBe(0);
+    expect(h.fake.config.get('messages.ackReaction')).toBeUndefined();
+  });
+
+  it('keeps an emoji and a scope the user chose', async () => {
+    const h = await makeHarness();
+    h.fake.config.set('messages.ackReaction', '👍');
+    h.fake.config.set('messages.ackReactionScope', 'all');
+    expect(await setupWith(h, answersFor(h.home, {}))).toBe(0);
+    expect(h.fake.config.get('messages.ackReaction')).toBe('👍');
+    expect(h.fake.config.get('messages.ackReactionScope')).toBe('all');
+  });
+});
+
 describe('web search', () => {
   it('moves a keyed provider to the free Parallel search, changes nothing on a second run, and puts the provider back on uninstall', async () => {
     const h = await makeHarness();

@@ -1,4 +1,4 @@
-import type { CheckoutWork, DigestEntry, JobEstimate, OpsReport, ParkKind, UserEvent } from '@openclaw-mind/contracts';
+import type { CheckoutWork, DigestEntry, Expected, JobEstimate, OpsReport, ParkKind, UserEvent } from '@openclaw-mind/contracts';
 import { duration, FIRST_LINE_MAX, QUOTE_MAX, joinAnd, joinOr, jobHandle, listLines, lowerFirst, mark, money, oneLine, plural, reply, sentence, shortTitle, words } from './voice.js';
 
 export { listLines, MAX_LIST_ITEMS } from './voice.js';
@@ -76,9 +76,12 @@ function kept(c: CheckoutWork): string {
   return c.pushedTo !== undefined ? `${commits} on ${c.branch} in ${c.path}, pushed to ${c.pushedTo}.` : `${commits} on ${c.branch} in ${c.path}, not pushed.`;
 }
 
+/** What a job was expected to take, to read beside what it has taken: ` (expected: about 5 min of work and $0.39)`. */
+const against = (e: Expected | undefined): string => (e === undefined ? '' : ` (${e.guess ? 'rough guess' : 'expected'}: about ${duration(e.minutes)} of work${e.costUsd > 0 ? ` and ${money(e.costUsd)}` : ''})`);
+
 /** One job of a digest on one line: where it is, how long and how much, and what it waits on or did last. */
 function digestLine(e: DigestEntry): string {
-  const where = `${shortTitle(e.title)}: ${words(e.phase)}, ${duration(e.elapsedMinutes)}${e.costUsd > 0 ? `, ${money(e.costUsd)}` : ''}`;
+  const where = `${shortTitle(e.title)}: ${words(e.phase)}, ${duration(e.elapsedMinutes)}${e.costUsd > 0 ? `, ${money(e.costUsd)}` : ''}${against(e.expected)}`;
   if (e.needsUser) return `${where}. Needs you: ${sentence(e.waitingOn.replace(/^you:\s*/, ''), 80, false)}`;
   return `${where}. ${e.progress === undefined ? `Waiting on ${e.waitingOn}.` : sentence(e.progress, 80)}`;
 }
@@ -157,7 +160,7 @@ export function formatForUser(event: UserEvent): string {
     case 'recovered':
       return [mark('resumed', `${shortTitle(event.title)} is running again in ${words(event.phase)}.`), `It stopped when the Mac slept or restarted. Auto-resume ${event.attempt <= event.max ? `${event.attempt} of ${event.max}` : event.attempt}.`].join('\n');
     case 'checkpoint':
-      return [`${shortTitle(event.title)}: ${lowerFirst(sentence(event.milestone, 120))}`, `Now in ${words(event.to)}, ${duration(event.elapsedMinutes)}${event.costUsd > 0 ? ` and ${money(event.costUsd)}` : ''} in.`].join('\n');
+      return [`${shortTitle(event.title)}: ${lowerFirst(sentence(event.milestone, 120))}`, `Now in ${words(event.to)}, ${duration(event.elapsedMinutes)}${event.costUsd > 0 ? ` and ${money(event.costUsd)}` : ''} in${against(event.expected)}.`].join('\n');
     case 'blocked': {
       const id = jobHandle(event.job);
       return [mark('ask', `The ${words(event.agent)} on ${shortTitle(event.title)} is blocked.`), sentence(event.text), `Tell me what it should do and it goes in the brief, or reply ${reply(`cancel ${id}`)}.`].join('\n');

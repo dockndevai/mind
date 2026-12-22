@@ -34,11 +34,11 @@ describe('mind job estimate', () => {
   it('says what a job like this has taken: a labelled default at first, then the finished jobs', async () => {
     const { job, out, repo, idOf } = await setup();
     expect(await job({ action: 'estimate', repo })).toBe(0);
-    expect(out.at(-1)).toMatch(/^No history yet, so this is a rough default for a feature job: about 45 min \(up to 1h 30m\), \$5\.00 and 2\.5M tokens\.$/);
+    expect(out.at(-1)).toMatch(/^Effort: medium\. No history yet, so this is a rough default for a feature job: about 45 min \(up to 1h 30m\), \$5\.00 and 2\.5M tokens\.$/);
     await job({ action: 'new', title: 'Tidy up', type: 'cleanup' });
     await job({ action: 'run', args: [idOf()] });
     expect(await job({ action: 'estimate', repo, type: 'cleanup' })).toBe(0);
-    expect(out.at(-1)).toMatch(/^Based on 1 finished cleanup job: about \d+ min/);
+    expect(out.at(-1)).toMatch(/^Effort: \w+\. Based on 1 finished cleanup job: about \d+ min/);
   });
 
   it('needs a repository or a project, and a known type', async () => {

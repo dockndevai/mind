@@ -83,4 +83,11 @@ install_voice() {
 }
 [[ "$(uname -s)" == Darwin ]] && install_voice
 
+# OpenHands is what the user watches jobs on. Setup installs it into MIND home with uv, which brings its own Python.
+# Only uv comes from Homebrew. Without it setup skips OpenHands and says so, and jobs run on Claude Code directly.
+if ! command -v uv >/dev/null 2>&1 && command -v brew >/dev/null 2>&1; then
+  printf 'mind: installing uv for OpenHands\n'
+  brew install uv || printf 'mind: could not install uv. Run: brew install uv, then ./install.sh again to get OpenHands.\n' >&2
+fi
+
 exec node apps/mind-cli/dist/main.js setup "$@"

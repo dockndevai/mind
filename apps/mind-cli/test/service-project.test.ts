@@ -50,7 +50,7 @@ describe('the launchd agent', () => {
   <key>KeepAlive</key>
   <true/>
   <key>ProcessType</key>
-  <string>Background</string>
+  <string>Standard</string>
   <key>StandardOutPath</key>
   <string>/Users/me/mind-home/state/watcher/launchd.log</string>
   <key>StandardErrorPath</key>

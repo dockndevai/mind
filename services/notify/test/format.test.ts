@@ -54,14 +54,14 @@ const FIXTURES: Record<Exclude<UserEventType, 'parked'>, UserEvent[]> & { parked
     { type: 'done', outcome: 'The reviewer passed it.', branch: 'main', costUsd: 0, checkout: { path: '/src/app', branch: 'main', commits: 2 }, unverified: 'the plan had no test command', ...base },
   ],
   cancelled: [{ type: 'cancelled', ...base }, { type: 'cancelled', checkout: { path: '/src/app', branch: 'main', commits: 1 }, ...base }],
-  checkpoint: [{ type: 'checkpoint', milestone: 'The plan passed review.', from: 'plan_review', to: 'build', elapsedMinutes: 12, costUsd: 0.841, ...base }],
+  checkpoint: [{ type: 'checkpoint', milestone: 'The plan passed review.', from: 'plan_review', to: 'build', elapsedMinutes: 12, costUsd: 0.841, expected: { minutes: 20, costUsd: 1.5 }, ...base }],
   blocked: [{ type: 'blocked', agent: 'builder', text: 'The lockfile is out of date\nand I cannot install', ...base }],
   digest: [
     {
       type: 'digest',
       job: J,
       jobs: [
-        { job: J, title: TITLE, phase: 'build', elapsedMinutes: 42, costUsd: 1.2, waitingOn: 'builder', needsUser: false, progress: 'Parser written, starting tests.' },
+        { job: J, title: TITLE, phase: 'build', elapsedMinutes: 42, costUsd: 1.2, expected: { minutes: 30, costUsd: 1 }, waitingOn: 'builder', needsUser: false, progress: 'Parser written, starting tests.' },
         { job: 'j-2', title: 'Fix the login', phase: 'need_human', elapsedMinutes: 130, costUsd: 0, waitingOn: 'you: the plan needs approval', needsUser: true },
       ],
       at,
@@ -218,10 +218,10 @@ describe('what each notice says', () => {
   });
 
   it('a checkpoint and a digest: what moved, time and cost', () => {
-    expect(lines(text(FIXTURES.checkpoint[0] as UserEvent))).toEqual([`${shortTitle(TITLE)}: the plan passed review.`, 'Now in build, 12 min and $0.84 in.']);
+    expect(lines(text(FIXTURES.checkpoint[0] as UserEvent))).toEqual([`${shortTitle(TITLE)}: the plan passed review.`, 'Now in build, 12 min and $0.84 in (expected: about 20 min of work and $1.50).']);
     const digest = lines(text(FIXTURES.digest[0] as UserEvent));
     expect(digest[0]).toBe('2 jobs in flight, 1 needs you.');
-    expect(digest[1]).toContain('build, 42 min, $1.20. Parser written, starting tests.');
+    expect(digest[1]).toContain('build, 42 min, $1.20 (expected: about 30 min of work and $1). Parser written, starting tests.');
     expect(digest[2]).toBe('- "Fix the login": paused, 2h 10m. Needs you: the plan needs approval.');
   });
 

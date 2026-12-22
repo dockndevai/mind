@@ -19,8 +19,10 @@ export const STEP_IDS = [
   'web-search',
   'event-hooks',
   'voice-replies',
+  'instant-ack',
   'notify-target',
   'mind-config',
+  'openhands',
 ] as const;
 
 export type StepId = (typeof STEP_IDS)[number];

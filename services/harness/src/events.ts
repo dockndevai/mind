@@ -3,6 +3,7 @@ import { openPolicy } from '@openclaw-mind/policy';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { commitsAhead } from './git.js';
+import { expectedOf } from './digest.js';
 import { estimateJob } from './estimate.js';
 import { paths, readHarnessConfig } from './files.js';
 import { inFlight, latestProgress } from './progress.js';
@@ -80,7 +81,7 @@ const MILESTONES: Record<string, string> = {
 function checkpointEvent(before: Job, after: Job): UserEvent | undefined {
   const milestone = MILESTONES[`${before.phase}>${after.phase}`];
   if (milestone === undefined) return undefined;
-  return { type: 'checkpoint', milestone, from: before.phase, to: after.phase, elapsedMinutes: minutesBetween(Date.parse(after.createdAt), Date.parse(after.updatedAt)), costUsd: jobCost(after).costUsd, job: after.id, title: after.title, at: after.updatedAt };
+  return { type: 'checkpoint', milestone, from: before.phase, to: after.phase, elapsedMinutes: minutesBetween(Date.parse(after.createdAt), Date.parse(after.updatedAt)), costUsd: jobCost(after).costUsd, ...expectedOf(after), job: after.id, title: after.title, at: after.updatedAt };
 }
 
 async function endedEvent(home: string, job: Job): Promise<UserEvent | undefined> {

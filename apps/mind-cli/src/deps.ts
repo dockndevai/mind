@@ -1,5 +1,6 @@
 import type { ClaudeCodeProbe } from '@openclaw-mind/contracts';
 import type { MindExtension } from './extensions.js';
+import type { OpenHandsInstaller } from './openhands.js';
 import type { OpenClaw } from './openclaw/port.js';
 import type { BuildRuntime } from './runtime.js';
 import type { SandboxProbe } from './sandbox.js';
@@ -13,6 +14,8 @@ export interface Deps {
   mcpPolicyFile: string;
   /** Bundles the CLI into the files setup installs as the runtime in MIND home. Tests give a small one. */
   buildRuntime: BuildRuntime;
+  /** Installs OpenHands into MIND home. */
+  openHands: OpenHandsInstaller;
   /** The user's home, for the protected-folder warning. */
   homeDir: string;
   claudeConfigFile: string;

@@ -35,6 +35,14 @@ export interface CheckoutWork {
   pushedTo?: string;
 }
 
+/** What a job was expected to take when it was created: its working time and its cost. */
+export interface Expected {
+  minutes: number;
+  costUsd: number;
+  /** There were no finished jobs to go by, so this is the default for the type. */
+  guess?: true;
+}
+
 /** One job in a digest: where it is, what it has cost, and what it waits on. */
 export interface DigestEntry {
   job: string;
@@ -42,6 +50,7 @@ export interface DigestEntry {
   phase: string;
   elapsedMinutes: number;
   costUsd: number;
+  expected?: Expected;
   /** Whom or what the job waits on, as words: "you: the plan needs approval", "builder", "a free slot". */
   waitingOn: string;
   /** Whether it waits on the user. */
@@ -123,7 +132,7 @@ export type UserEvent =
   | ({ type: 'done'; outcome: string; branch: string; costUsd: number; checkout?: CheckoutWork; unverified?: string } & AboutJob)
   | ({ type: 'cancelled'; checkout?: CheckoutWork } & AboutJob)
   /** A job moved from one phase to the next. `milestone` says what finished. Informational: nothing to answer. */
-  | ({ type: 'checkpoint'; milestone: string; from: string; to: string; elapsedMinutes: number; costUsd: number } & AboutJob)
+  | ({ type: 'checkpoint'; milestone: string; from: string; to: string; elapsedMinutes: number; costUsd: number; expected?: Expected } & AboutJob)
   /** An agent posted a progress line saying it is blocked. */
   | ({ type: 'blocked'; agent: string; text: string } & AboutJob)
   /** Everything in flight. `job` is the job whose orchestrator speaks it, the first listed. Informational. */

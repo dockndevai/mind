@@ -41,7 +41,7 @@ export const watcherLog = (home: string): string => join(home, 'state', 'watcher
 export const serviceLog = (name: ServiceName, home: string, platform: 'darwin' | 'linux' = 'darwin'): string =>
   name === 'watcher' && platform === 'darwin' ? watcherLog(home) : join(home, 'state', name === 'watcher' ? 'watcher' : 'worker', `${platform === 'darwin' ? 'launchd' : 'systemd'}-${name}.log`);
 
-/** The launchd user agent: starts at login and is restarted if it exits. It runs the CLI with `--home`, so the service and the command line look at the same MIND home. */
+/** The launchd user agent: starts at login and is restarted if it exits. It runs the CLI with `--home`, so the service and the command line look at the same MIND home. `Standard`, because the jobs and alerts it starts inherit its priority, and macOS gives a `Background` one next to no CPU when the Mac is busy. */
 export function renderLaunchdPlist(s: ServiceDefinition): string {
   const log = serviceLog(s.name, s.home);
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -64,7 +64,7 @@ ${argvOf(s).map((a) => `    <string>${xml(a)}</string>`).join('\n')}
   <key>KeepAlive</key>
   <true/>
   <key>ProcessType</key>
-  <string>Background</string>
+  <string>Standard</string>
   <key>StandardOutPath</key>
   <string>${xml(log)}</string>
   <key>StandardErrorPath</key>

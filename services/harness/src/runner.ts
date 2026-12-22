@@ -22,6 +22,8 @@ export interface AgentRun {
   /** Plan reviews finished so far. A stub reads it to vary its verdicts. */
   round: number;
   title: string;
+  /** The MIND project the job belongs to. A run outside a job has none. */
+  project?: string;
   /** The agent's worktree, its working directory. */
   cwd: string;
   jobDir: string;
@@ -73,7 +75,7 @@ export interface RunHandle {
   stop(): void;
 }
 
-/** How agents are run. ADR-0018 records why there is no ACP runner: OpenClaw's ACP path cannot carry the guarantees a runner here must keep. */
+/** How agents are run. ADR-0018 records why none goes through OpenClaw's ACP path: it cannot carry the guarantees a runner here must keep. ADR-0021 is how the OpenHands one keeps them. */
 export interface AgentRunner {
   readonly id: RunnerId;
   start(run: AgentRun): Promise<RunHandle>;

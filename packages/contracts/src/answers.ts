@@ -69,6 +69,8 @@ const homeFields = {
   mcp: z.enum(['claude-code', 'none']).default('none'),
   /** With `mcp: claude-code`, the names of the servers to copy. Unset copies all of them. */
   mcpOnly: z.array(z.string().trim().min(1).max(100)).max(100).optional(),
+  /** Installs OpenHands into MIND home (about 1 GB), so jobs that change code can be watched live on its screen. */
+  openhands: z.boolean().default(true),
   profile: profileSchema.optional(),
   /**
    * How MIND tells the user a job needs them, stalls or ends. `orchestrator` runs the starting orchestrator's own turn

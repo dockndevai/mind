@@ -73,7 +73,7 @@ export function withWorkers(harness: Harness, opts: RemoteOptions): Harness {
           ...(input.type === undefined ? {} : { type: input.type }),
           tags: input.tags ?? [],
           planFirst: input.planFirst ?? false,
-          runner: input.runner ?? 'claude',
+          ...(input.runner === undefined ? {} : { runner: input.runner }),
           ...(input.issue === undefined ? {} : { issue: input.issue }),
           ...(input.orchestrator === undefined ? {} : { orchestrator: input.orchestrator }),
           ...(input.baseRef === undefined ? {} : { baseRef: input.baseRef }),

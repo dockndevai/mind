@@ -25,11 +25,11 @@ export type WatcherConfig = z.infer<typeof watcherConfigSchema>;
 /**
  * How much the user hears while jobs run (ARCHITECTURE: Talking to the user). `progress` is `checkpoints` (the default:
  * a short notice at each phase change, and a digest of everything running) or `quiet` (only what needs the user,
- * stalls, blocked agents and the end). `digestMinutes` is the longest between two digests.
+ * stalls, blocked agents and the end). `digestMinutes` is the time between two digests while an agent works.
  */
 export const notifyConfigSchema = z.object({
   progress: z.enum(PROGRESS_MODES).default('checkpoints'),
-  digestMinutes: z.number().positive().default(30),
+  digestMinutes: z.number().positive().default(10),
 });
 export type NotifyConfig = z.infer<typeof notifyConfigSchema>;
 
@@ -156,6 +156,20 @@ export const secretsConfigSchema = z.object({
 });
 export type SecretsConfig = z.infer<typeof secretsConfigSchema>;
 
+const engine = z.enum(['openhands', 'claude']);
+
+/**
+ * Which engine runs a new job of each type, unless the orchestrator or the user names one (ADR-0021). Both do the work
+ * with Claude Code under the same rules. `openhands` shows it live on the OpenHands desk; `claude` runs it directly.
+ * Without OpenHands installed every job runs on `claude`.
+ */
+export const runnersConfigSchema = z.object({
+  feature: engine.default('openhands'),
+  review: engine.default('claude'),
+  cleanup: engine.default('claude'),
+});
+export type RunnersConfig = z.infer<typeof runnersConfigSchema>;
+
 /** `<MIND home>/harness.json`. Every key is optional. */
 export const harnessConfigSchema = z.object({
   /** An agent still running after this long is stopped and the job parks. */
@@ -166,6 +180,7 @@ export const harnessConfigSchema = z.object({
   pruneWorktreesAfterDays: z.number().positive().default(14),
   /** Where agents of a new local job work: `direct` in the project's own checkout, `worktree` each in its own git worktree. A project's `project.json` can override it. */
   workMode: z.enum(WORK_MODES).default('direct'),
+  runners: runnersConfigSchema.default(runnersConfigSchema.parse({})),
   watcher: watcherConfigSchema.default(watcherConfigSchema.parse({})),
   budgets: budgetsConfigSchema.default(budgetsConfigSchema.parse({})),
   sandbox: sandboxConfigSchema.default(sandboxConfigSchema.parse({})),

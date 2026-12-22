@@ -89,7 +89,7 @@ describe('orchestrators in the answers', () => {
 });
 
 describe('mindConfigSchema', () => {
-  const home = { mindHome: '/tmp/mind-home', mcp: 'none' };
+  const home = { mindHome: '/tmp/mind-home', mcp: 'none', openhands: true };
   const banner = { id: 'banner', name: 'Banner', role: 'general work', channel: 'whatsapp', model: 'anthropic/claude-sonnet-5-5' };
 
   it('round-trips a config with several orchestrators and their own records', () => {
@@ -114,7 +114,7 @@ describe('mindConfigSchema', () => {
       restore: { 'whatsapp-channel': 'main', 'persona-tools': '["mind_approval_answer"]', 'mind-extensions': '["mind-core"]', 'mcp-servers': '["context7"]', 'mcp-servers:deny:main': '[]' },
     };
     const config = mindConfigSchema.parse(legacy);
-    expect(config.answers).toEqual({ mindHome: '/tmp/mind-home', mcp: 'claude-code', notify: 'orchestrator' });
+    expect(config.answers).toEqual({ mindHome: '/tmp/mind-home', openhands: true, mcp: 'claude-code', notify: 'orchestrator' });
     expect(config.orchestrators).toEqual([
       {
         ...banner,

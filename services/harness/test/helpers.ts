@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AgentRecord, Job } from '@openclaw-mind/contracts';
-import { createStubRunner, openHarness, type EventSink, type StubConfig } from '../src/index.js';
+import { createStubRunner, openHandsPaths, openHarness, type EventSink, type StubConfig } from '../src/index.js';
 
 const IDENTITY = ['-c', 'user.name=Test', '-c', 'user.email=test@example.com'];
 export const git = (cwd: string, ...args: string[]): string => execFileSync('git', [...IDENTITY, ...args], { cwd, encoding: 'utf8' }).trim();
@@ -78,4 +78,14 @@ export function job(over: Partial<Job> = {}): Job {
     history: [],
     ...over,
   };
+}
+
+/** Makes a MIND home look like OpenHands is installed in it, without the download. Its Python does nothing. */
+export async function installOpenHands(home: string): Promise<void> {
+  const p = openHandsPaths(home);
+  for (const f of [p.python, p.adapterEntry]) await mkdir(dirname(f), { recursive: true });
+  await writeFile(p.python, '#!/bin/sh\n', { mode: 0o755 });
+  await writeFile(p.adapterEntry, '');
+  await writeFile(p.deskFile, JSON.stringify({ port: 1, viewKey: 'v', driverKey: 'd' }));
+  await writeFile(p.installed, '{}');
 }

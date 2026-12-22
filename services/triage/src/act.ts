@@ -24,7 +24,7 @@ export interface TriageJobs {
 export function harnessJobs(opts: { harness: Pick<Harness, 'create' | 'jobs'>; launch: (jobId: string) => void | Promise<void>; orchestrator?: string | undefined }): TriageJobs {
   return {
     async create(input) {
-      const job = await opts.harness.create({ repo: input.repo, title: input.title, brief: input.brief, issue: input.issue, type: 'feature', runner: 'claude', ...(opts.orchestrator === undefined ? {} : { orchestrator: opts.orchestrator }) });
+      const job = await opts.harness.create({ repo: input.repo, title: input.title, brief: input.brief, issue: input.issue, type: 'feature', ...(opts.orchestrator === undefined ? {} : { orchestrator: opts.orchestrator }) });
       const started = job.worker === undefined && isActive(job.phase) && job.phase !== 'intake';
       if (started) await opts.launch(job.id);
       const { jobs } = await opts.harness.jobs.list();
