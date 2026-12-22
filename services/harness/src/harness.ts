@@ -42,7 +42,7 @@ import { neighbours, planOverlap, renderOtherWork } from './parallel.js';
 import { openProjects } from './projects.js';
 import { readInitModel } from './runners/claude.js';
 import { isStopped, readStop } from './stop.js';
-import type { AgentRun, Denial, RunHandle, RunnerRegistry, SandboxPlan } from './runner.js';
+import { runnerFor, type AgentRun, type Denial, type RunHandle, type RunnerRegistry, type SandboxPlan } from './runner.js';
 import { openJobs, TransitionError, type NewEvent } from './store.js';
 import { ensureWorktree, removeWorktree, repoRoot, resolveCommit } from './worktrees.js';
 
@@ -447,7 +447,7 @@ export function openHarness(deps: HarnessDeps) {
       ...(sandbox === undefined ? {} : { sandbox }),
       deliverables: spec.deliverables,
     };
-    const handle = await runners[job.runner].start(run);
+    const handle = await runnerFor(runners, job.runner).start(run);
     const handleKey = `${job.id}/${spec.id}`;
     liveHandles.set(handleKey, handle);
     void handle.done.finally(() => liveHandles.delete(handleKey)).catch(() => undefined);
@@ -911,7 +911,7 @@ export function openHarness(deps: HarnessDeps) {
     if (lead === undefined || before.worker !== undefined) return undefined;
     // A session exists once Claude Code has logged its init line. A run that never got that far starts over on resume.
     const log = await readText(join(p.jobDir(id), 'logs', `${lead.id}.log`));
-    const resumable = lead.sessionId !== undefined && (deps.runners[before.runner].id !== 'claude' || (log !== undefined && readInitModel(log) !== undefined));
+    const resumable = lead.sessionId !== undefined && (deps.runners[before.runner]?.id !== 'claude' || (log !== undefined && readInitModel(log) !== undefined));
     const after = await commit(id, { type: 'stop', ...(reason === undefined ? {} : { reason }), ...(resumable && lead.sessionId !== undefined ? { session: { agentId: lead.id, sessionId: lead.sessionId } } : {}) });
     if (after === undefined) return undefined;
     for (const a of running) liveHandles.get(`${id}/${a.id}`)?.stop();

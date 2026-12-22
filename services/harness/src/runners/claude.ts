@@ -43,7 +43,12 @@ export function agentEnv(base: NodeJS.ProcessEnv, agentId: string): Record<strin
  * makes a machine that cannot sandbox fail the run instead of quietly running unconfined.
  */
 export function sandboxSettings(plan: NonNullable<AgentRun['sandbox']>, swap: (path: string) => string = (p) => p): string {
-  return JSON.stringify({
+  return JSON.stringify(sandboxObject(plan, swap));
+}
+
+/** The same settings as an object, for a runner that hands them over as data and not as a `--settings` argument. */
+export function sandboxObject(plan: NonNullable<AgentRun['sandbox']>, swap: (path: string) => string = (p) => p): Record<string, unknown> {
+  return {
     sandbox: {
       enabled: true,
       failIfUnavailable: true,
@@ -52,7 +57,7 @@ export function sandboxSettings(plan: NonNullable<AgentRun['sandbox']>, swap: (p
       filesystem: { allowWrite: plan.allowWrite.map(swap), denyWrite: plan.denyWrite.map(swap) },
       network: { allowedDomains: plan.allowedDomains },
     },
-  });
+  };
 }
 
 /** The `claude` arguments for a run. Paths are resolved first because permission rules compare real paths. */
@@ -144,60 +149,68 @@ export function readResultLine(log: string): ResultLine | undefined {
 }
 
 /**
- * Runs the `claude` CLI non-interactively in the agent's worktree. The prompt goes in on stdin; output streams to
- * `logs/<agent>.log` and the pid to `logs/<agent>.pid`. Permissions come from `run.scope` in `dontAsk` mode, so
- * anything not allowed is denied at once and nobody is asked.
+ * Starts an agent's process in its worktree and follows it to the end: output streams to `logs/<agent>.log`, the pid
+ * goes to `logs/<agent>.pid`, the run is stopped at its timeout, and the result is read from the log's `result` line.
+ * Both runners use it, so a stop, a timeout and a cost are handled the same way whichever engine ran the agent.
+ */
+export async function runAgentProcess(run: AgentRun, proc: { bin: string; args: string[]; cwd: string; env: Record<string, string>; stdin?: string }): Promise<RunHandle> {
+  await mkdir(dirname(run.logFile), { recursive: true });
+  const log = openSync(run.logFile, 'a');
+  const child = spawn(proc.bin, proc.args, { cwd: proc.cwd, env: proc.env, stdio: ['pipe', log, log], detached: true });
+  if (child.pid !== undefined) await writeFile(run.pidFile, `${child.pid}\n`);
+  child.stdin?.on('error', () => undefined);
+  child.stdin?.end(proc.stdin ?? '');
+  let timedOut = false;
+  const kill = (signal: NodeJS.Signals): void => {
+    try {
+      if (child.pid !== undefined) process.kill(-child.pid, signal);
+    } catch {
+      // already gone
+    }
+  };
+  const stop = (): void => {
+    kill('SIGTERM');
+    setTimeout(() => kill('SIGKILL'), GRACE_MS).unref();
+  };
+  const timer = setTimeout(() => {
+    timedOut = true;
+    stop();
+  }, run.timeoutMs);
+  const done = new Promise<RunResult>((resolve) => {
+    const finish = async (code: number | null): Promise<void> => {
+      clearTimeout(timer);
+      closeSync(log);
+      const text = await readFile(run.logFile, 'utf8').catch(() => '');
+      const result = readResultLine(text);
+      const model = readInitModel(text);
+      resolve({
+        code: code === 0 && result?.isError === true ? 1 : code,
+        timedOut,
+        ...(model === undefined ? {} : { model }),
+        ...(result?.costUsd === undefined ? {} : { costUsd: result.costUsd }),
+        ...(result?.inputTokens === undefined ? {} : { inputTokens: result.inputTokens, outputTokens: result.outputTokens ?? 0 }),
+        ...(result?.turns === undefined ? {} : { turns: result.turns }),
+        ...(result?.budgetHit === true ? { budget: 'agent_cost' as const } : {}),
+        ...(result?.denials === undefined ? {} : { denials: result.denials }),
+      });
+    };
+    child.once('error', () => void finish(127));
+    child.once('close', (code) => void finish(code));
+  });
+  return { pid: child.pid, done, stop };
+}
+
+/**
+ * Runs the `claude` CLI non-interactively in the agent's worktree. The prompt goes in on stdin. Permissions come from
+ * `run.scope` in `dontAsk` mode, so anything not allowed is denied at once and nobody is asked.
  */
 export function createClaudeRunner(bin = 'claude', baseEnv: NodeJS.ProcessEnv = process.env): AgentRunner {
   return {
     id: 'claude',
     async start(run: AgentRun): Promise<RunHandle> {
       const real = { worktree: await realpath(run.cwd), jobDir: await realpath(run.jobDir) };
-      await mkdir(dirname(run.logFile), { recursive: true });
-      const log = openSync(run.logFile, 'a');
-      const prompt = run.session.resume && run.continuation !== undefined ? run.continuation : await readFile(run.promptFile, 'utf8');
-      const child = spawn(bin, claudeArgs(run, real), { cwd: real.worktree, env: agentEnv(baseEnv, run.agentId), stdio: ['pipe', log, log], detached: true });
-      if (child.pid !== undefined) await writeFile(run.pidFile, `${child.pid}\n`);
-      child.stdin?.on('error', () => undefined);
-      child.stdin?.end(prompt);
-      let timedOut = false;
-      const kill = (signal: NodeJS.Signals): void => {
-        try {
-          if (child.pid !== undefined) process.kill(-child.pid, signal);
-        } catch {
-          // already gone
-        }
-      };
-      const stop = (): void => {
-        kill('SIGTERM');
-        setTimeout(() => kill('SIGKILL'), GRACE_MS).unref();
-      };
-      const timer = setTimeout(() => {
-        timedOut = true;
-        stop();
-      }, run.timeoutMs);
-      const done = new Promise<RunResult>((resolve) => {
-        const finish = async (code: number | null): Promise<void> => {
-          clearTimeout(timer);
-          closeSync(log);
-          const text = await readFile(run.logFile, 'utf8').catch(() => '');
-          const result = readResultLine(text);
-          const model = readInitModel(text);
-          resolve({
-            code: code === 0 && result?.isError === true ? 1 : code,
-            timedOut,
-            ...(model === undefined ? {} : { model }),
-            ...(result?.costUsd === undefined ? {} : { costUsd: result.costUsd }),
-            ...(result?.inputTokens === undefined ? {} : { inputTokens: result.inputTokens, outputTokens: result.outputTokens ?? 0 }),
-            ...(result?.turns === undefined ? {} : { turns: result.turns }),
-            ...(result?.budgetHit === true ? { budget: 'agent_cost' as const } : {}),
-            ...(result?.denials === undefined ? {} : { denials: result.denials }),
-          });
-        };
-        child.once('error', () => void finish(127));
-        child.once('close', (code) => void finish(code));
-      });
-      return { pid: child.pid, done, stop };
+      const stdin = run.session.resume && run.continuation !== undefined ? run.continuation : await readFile(run.promptFile, 'utf8');
+      return runAgentProcess(run, { bin, args: claudeArgs(run, real), cwd: real.worktree, env: agentEnv(baseEnv, run.agentId), stdin });
     },
   };
 }

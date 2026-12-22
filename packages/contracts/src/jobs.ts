@@ -7,7 +7,7 @@ export const JOB_TYPES = ['feature', 'review', 'cleanup'] as const;
 export const WORK_PHASES = ['intake', 'plan', 'plan_review', 'build', 'test', 'review', 'execute'] as const;
 export const TERMINAL_PHASES = ['done', 'cancelled'] as const;
 export const PHASES = ['queued', ...WORK_PHASES, 'need_human', ...TERMINAL_PHASES] as const;
-export const RUNNERS = ['stub', 'claude'] as const;
+export const RUNNERS = ['stub', 'claude', 'openhands'] as const;
 /**
  * Where a job's agents work (ARCHITECTURE: Worktrees). `direct`: every agent in the project's own checkout, on the
  * branch it has checked out, one after another. `worktree`: each agent in its own git worktree on its own branch.

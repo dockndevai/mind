@@ -33,7 +33,7 @@ export interface JobOptions {
 }
 
 const USAGE = `Usage:
-  mind job new (--repo <path> | --project <p>) --title "..." [--type feature|review|cleanup] [--project p] [--tags a,b] [--plan-first] [--runner stub|claude] [--issue n] [--base <ref>] [--orchestrator <id>] [--brief-file <path>]
+  mind job new (--repo <path> | --project <p>) --title "..." [--type feature|review|cleanup] [--project p] [--tags a,b] [--plan-first] [--runner stub|claude|openhands] [--issue n] [--base <ref>] [--orchestrator <id>] [--brief-file <path>]
   mind job advance <id>        run the job's current phase once
   mind job run <id>            advance until the job ends, parks or waits in the queue
   mind job status [id]

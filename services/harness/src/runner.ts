@@ -78,4 +78,12 @@ export interface AgentRunner {
   readonly id: RunnerId;
   start(run: AgentRun): Promise<RunHandle>;
 }
-export type RunnerRegistry = Record<RunnerId, AgentRunner>;
+/** The built-in runners are always there. An engine that needs its own install, such as OpenHands, is optional. */
+export type RunnerRegistry = Record<'stub' | 'claude', AgentRunner> & Partial<Record<RunnerId, AgentRunner>>;
+
+/** The runner a job asked for, or an error that says it is not set up on this machine. */
+export function runnerFor(runners: RunnerRegistry, id: RunnerId): AgentRunner {
+  const runner = runners[id];
+  if (runner === undefined) throw new Error(`The ${id} runner is not set up on this machine.`);
+  return runner;
+}
