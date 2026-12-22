@@ -9,6 +9,8 @@ import { healthFileSchema, type Check, type CheckRecord, type CheckResult, type 
 const MINUTE_MS = 60_000;
 /** A check that has not answered by now is a failure of its own. */
 export const CHECK_TIMEOUT_MS = 90_000;
+/** How long a check's last result stands while the machine gives no new reading. */
+export const READING_MAX_AGE_MS = 3_600_000;
 /** The steward applies the same fix by itself at most this often, so a fix that does not help is not repeated all day. */
 export const AUTO_FIX_COOLDOWN_MS = 6 * 3_600_000;
 /** A recovery stays in `health.json` this long, so a notice that failed to send goes out on a later sweep. */
@@ -27,7 +29,7 @@ export function checksDue(health: HealthFile | undefined, now: Date, everyMinute
 }
 
 /** One check, with every failure to run it turned into a `fail`: the registry's rows may throw, the steward does not. */
-async function runOne(check: Check, ctx: OpsContext): Promise<CheckResult> {
+async function runOne(check: Check, ctx: OpsContext): Promise<CheckResult | undefined> {
   let timer: NodeJS.Timeout | undefined;
   try {
     return await Promise.race([
@@ -49,6 +51,8 @@ export interface RunOptions {
   force?: boolean;
   /** Apply the fixes `ops.autoFix` lists. The sweep does; `mind ops check` only looks. */
   autoFix?: boolean;
+  /** Run only the urgent checks and keep every other result as it was. It does not count as a run of the checks. */
+  urgentOnly?: boolean;
   /** Registry to run. Tests give their own. */
   checks?: readonly Check[];
 }
@@ -66,17 +70,20 @@ export async function runChecks(ctx: OpsContext, opts: RunOptions = {}): Promise
   const allowed = new Set(ctx.config.ops.autoFix.filter((id) => SAFE_FIX_IDS.includes(id)));
   const recentAuto = (await readFixes(ctx.home)).filter((f) => f.by === 'auto' && now - Date.parse(f.ts) < AUTO_FIX_COOLDOWN_MS).map((f) => f.fix);
 
-  const records = await Promise.all(
-    registry.map(async (check): Promise<CheckRecord> => {
+  const results = await Promise.all(
+    registry.map(async (check): Promise<CheckRecord | undefined> => {
       const prior = before.get(check.id);
+      if (opts.urgentOnly === true && check.urgent !== true) return prior;
       if (opts.force !== true && prior !== undefined && check.minIntervalMinutes !== undefined && now - Date.parse(prior.checkedAt) < check.minIntervalMinutes * MINUTE_MS) return prior;
       let result = await runOne(check, ctx);
-      const fixId = result.fixId;
-      if (opts.autoFix !== false && result.status !== 'ok' && fixId !== undefined && allowed.has(fixId) && !recentAuto.includes(fixId)) {
+      const fixId = result?.fixId;
+      if (opts.autoFix !== false && result?.status !== 'ok' && fixId !== undefined && allowed.has(fixId) && !recentAuto.includes(fixId)) {
         recentAuto.push(fixId);
         await applyFix(ctx, fixId, 'auto', check.id);
         result = await runOne(check, ctx);
       }
+      if (result === undefined && prior !== undefined && now - Date.parse(prior.checkedAt) < READING_MAX_AGE_MS) return prior;
+      result ??= { status: 'warn', detail: `${check.title} could not be read.` };
       const { status, detail, fixId: nextFix, command, look } = result;
       return {
         id: check.id,
@@ -92,6 +99,7 @@ export async function runChecks(ctx: OpsContext, opts: RunOptions = {}): Promise
       };
     }),
   );
+  const records = results.filter((r) => r !== undefined);
 
   const alerts = openAlerts(ctx.home, () => ctx.now);
   const open = new Map((await alerts.active()).filter((a) => a.subject.startsWith('ops:')).map((a) => [a.subject, a.kind]));
@@ -116,7 +124,7 @@ export async function runChecks(ctx: OpsContext, opts: RunOptions = {}): Promise
   const known = new Set(registry.map((c) => subjectOf(c.id)));
   for (const subject of open.keys()) if (!known.has(subject)) await alerts.clear(subject);
 
-  const file: HealthFile = { version: 1, checkedAt: iso, checks: records, recovered };
+  const file: HealthFile = { version: 1, checkedAt: opts.urgentOnly === true && previous !== undefined ? previous.checkedAt : iso, checks: records, recovered };
   await writeJsonAtomic(opsPaths(ctx.home).health, file);
   return file;
 }
@@ -133,6 +141,9 @@ export async function pendingEvents(home: string, now: Date, tell: OpsContext['c
     const fix = rec.fixId !== undefined ? `mind ops fix ${rec.fixId}` : rec.command;
     out.push({ type: 'ops_alert', check: rec.id, title: rec.title, status: a.kind === kindOf('fail') ? 'fail' : 'warn', detail: rec.detail, ...(fix === undefined ? {} : { fix }), ...(rec.look === undefined ? {} : { look: rec.look }), at: a.ts });
   }
+  // An urgent check speaks first: behind slow messages it would come too late.
+  const urgent = (e: UserEvent): boolean => e.type === 'ops_alert' && CHECKS.find((c) => c.id === e.check)?.urgent === true;
+  out.sort((a, b) => Number(urgent(b)) - Number(urgent(a)));
   for (const r of tell === 'all' ? health.recovered : []) {
     if (now.getTime() - Date.parse(r.at) < RECOVERED_KEEP_MS) out.push({ type: 'ops_recovered', check: r.id, title: r.title, at: r.at });
   }

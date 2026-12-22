@@ -109,9 +109,9 @@ export interface OpenClaw {
   /**
    * Who the user is on a chat channel: the first address in the channel's allowlist, for the account and then for
    * the channel as a whole. For WhatsApp that is the linked number, for Telegram the user's id. undefined when
-   * none is configured. Read-only.
+   * none is configured. `position` asks for a later entry, counted from 1. Read-only.
    */
-  chatOwner(channel: string, accountId: string): Promise<string | undefined>;
+  chatOwner(channel: string, accountId: string, position?: number): Promise<string | undefined>;
   /** Read-only. The channel's live status from the Gateway, or null when OpenClaw does not list the channel. Throws when the Gateway cannot be asked. */
   channelStatus(channel: string): Promise<ChannelStatus | null>;
   /** Account ids configured for a chat channel, for example `['default']` for a linked WhatsApp. */

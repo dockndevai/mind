@@ -60,7 +60,7 @@ export function createOpenClawNotifier(opts: OpenClawNotifierOptions): OpenClawN
     lastOutput: () => last,
     async send(text: string): Promise<void> {
       owner ??= await opts.owner();
-      if (owner === undefined) throw new Error(`No address for you on ${opts.channel}: OpenClaw's ${opts.channel} allowlist is empty, so MIND does not know where to send.`);
+      if (owner === undefined) throw new Error(`No address for you on ${opts.channel}: OpenClaw's ${opts.channel} allowlist has no entry for you, so MIND does not know where to send.`);
       const r = await exec('openclaw', sendArgs({ profile: opts.profile, channel: opts.channel, account: opts.account, target: ownerTarget(opts.channel, owner), text, dryRun: opts.dryRun }));
       last = r.stdout.trim();
       if (r.status === 'missing') throw new Error('The openclaw command is not on the PATH.');

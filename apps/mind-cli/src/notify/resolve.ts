@@ -36,6 +36,12 @@ export interface NotifyOverride {
   dryRun?: boolean | undefined;
 }
 
+/** The position in the allowlist that a `notifyTarget` of `allowlist:<n>` names, or undefined for an address. */
+export function allowlistPosition(target: string): number | undefined {
+  const n = /^allowlist:([1-9]\d*)$/.exec(target)?.[1];
+  return n === undefined ? undefined : Number(n);
+}
+
 const hasChat = (o: Orchestrator): boolean => (NOTIFY_CHANNELS as readonly string[]).includes(o.channel);
 
 /**
@@ -66,7 +72,8 @@ export async function resolveNotifier(home: string, deps: NotifyDeps, override: 
   const profile = override.profile ?? answers.profile;
   const openclaw = deps.makeOpenClaw(profile);
   const routes: Route[] = chat.map((o) => ({ orchestrator: o, channel: o.channel, account: noticeAccount(o) }));
-  const address = async (r: Route): Promise<string | undefined> => answers.notifyTarget ?? openclaw.chatOwner(r.channel, r.account ?? 'default');
+  const position = answers.notifyTarget === undefined ? 1 : allowlistPosition(answers.notifyTarget);
+  const address = async (r: Route): Promise<string | undefined> => (position === undefined ? answers.notifyTarget : openclaw.chatOwner(r.channel, r.account ?? 'default', position));
   const jobs = openJobs(home);
   const jobOrchestrator = async (job: string): Promise<string | undefined> => (await jobs.read(job).catch(() => undefined))?.orchestrator;
   const direct = (r: Route): OpenClawNotifier => createOpenClawNotifier({ profile, channel: r.channel, account: r.account, owner: () => address(r), dryRun, ...exec });

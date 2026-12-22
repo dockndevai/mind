@@ -77,7 +77,10 @@ const homeFields = {
    * `chat`, the earlier name for sending directly, is read as `orchestrator`.
    */
   notify: notifyModeSchema.optional(),
-  /** Where notices go on the orchestrator's channel. Unset means the first entry of the channel's allowFrom in OpenClaw. */
+  /**
+   * Where notices go on the orchestrator's channel. Unset means the first entry of the channel's allowFrom in OpenClaw.
+   * `allowlist:2` means its second entry, so no number is written here: for a user whose own phone is not the linked WhatsApp number.
+   */
   notifyTarget: z.string().trim().min(1).max(100).optional(),
 };
 

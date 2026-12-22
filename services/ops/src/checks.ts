@@ -185,7 +185,7 @@ export const CHECKS: readonly Check[] = [
     async run(ctx) {
       const disks = section(await ctx.probes.live(), 'disks');
       const d = disks === undefined ? undefined : diskOf(disks, ctx.home);
-      if (d === undefined) return { status: 'warn', detail: 'The machine would not say how much disk is free.' };
+      if (d === undefined) return undefined;
       const free = d.freeBytes / GIB;
       const { diskWarnGb, diskFailGb } = ctx.config.ops;
       const text = `${size(d.freeBytes)} free on ${d.mount}.`;
@@ -200,7 +200,7 @@ export const CHECKS: readonly Check[] = [
     area: 'memory',
     async run(ctx) {
       const m = section(await ctx.probes.live(), 'memory');
-      if (m === undefined) return { status: 'warn', detail: 'The machine would not say how its memory is doing.' };
+      if (m === undefined) return undefined;
       const swapGb = (m.swapUsedBytes ?? 0) / GIB;
       const swap = m.swapUsedBytes === undefined ? '' : `, ${size(m.swapUsedBytes)} of swap in use`;
       const advice = 'Jobs will run slow until it eases. Quitting big apps helps.';
@@ -212,12 +212,14 @@ export const CHECKS: readonly Check[] = [
   },
   {
     id: 'battery',
+    urgent: true,
     warnNeedsUser: true,
     title: 'Battery',
     area: 'inventory',
     async run(ctx) {
       const b = section(await ctx.probes.live(), 'battery');
-      if (b === undefined || !b.present || b.percent === undefined) return ok('No battery to watch.');
+      if (b === undefined) return undefined;
+      if (!b.present || b.percent === undefined) return ok('No battery to watch.');
       if (b.source !== 'battery') return ok(`Battery is at ${b.percent}% on mains power.`);
       const left = b.remaining === undefined ? '' : `, about ${b.remaining} left`;
       if (b.percent < BATTERY_FAIL_PERCENT) return { status: 'fail', detail: `Battery is at ${b.percent}%${left}. Plug the Mac in now, or it will sleep and jobs will stop.` };

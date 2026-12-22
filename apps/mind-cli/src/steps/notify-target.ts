@@ -1,5 +1,5 @@
 import { notifyMode, NOTIFY_CHANNELS } from '@openclaw-mind/contracts';
-import { noticeAccount } from '../notify/resolve.js';
+import { allowlistPosition, noticeAccount } from '../notify/resolve.js';
 import type { Step } from '../step.js';
 
 const CHANNEL_SETTING: Record<string, string> = { whatsapp: 'channels.whatsapp.allowFrom', telegram: 'channels.telegram.allowFrom', msteams: 'channels.msteams.allowFrom' };
@@ -13,14 +13,16 @@ export const notifyTarget: Step = {
   id: 'notify-target',
   title: 'Where job notices are delivered',
   async check(ctx) {
-    if (notifyMode(ctx.answers) === 'none' || ctx.answers.notifyTarget !== undefined) return { kind: 'satisfied' };
+    const target = ctx.answers.notifyTarget;
+    const position = target === undefined ? 1 : allowlistPosition(target);
+    if (notifyMode(ctx.answers) === 'none' || position === undefined) return { kind: 'satisfied' };
     for (const o of ctx.answers.orchestrators) {
       if (!(NOTIFY_CHANNELS as readonly string[]).includes(o.channel)) continue;
-      if ((await ctx.openclaw.chatOwner(o.channel, noticeAccount(o) ?? 'default')) === undefined) {
+      if ((await ctx.openclaw.chatOwner(o.channel, noticeAccount(o) ?? 'default', position)) === undefined) {
         const setting = CHANNEL_SETTING[o.channel] ?? `channels.${o.channel}.allowFrom`;
         return {
           kind: 'blocked',
-          reason: `MIND does not know where to send job notices for ${o.name}: ${setting} is empty in OpenClaw`,
+          reason: `MIND does not know where to send job notices for ${o.name}: ${setting} ${position === 1 ? 'is empty' : `has no entry ${position}`} in OpenClaw`,
           fix: `Add your own address to ${setting} in OpenClaw, or set "notifyTarget" in the setup answers, then run \`mind setup\` again. Or set "notify" to "none".`,
         };
       }

@@ -86,7 +86,10 @@ export interface Check {
   timeoutMs?: number;
   /** A warning from this check is worth a message, because only the user can act on it. A failure always is. */
   warnNeedsUser?: true;
-  run(ctx: OpsContext): Promise<CheckResult>;
+  /** Cheap, and too pressing to wait its turn: read on every sweep, and told before anything else. */
+  urgent?: true;
+  /** Undefined when the machine gave no reading this time: the last result stands for up to an hour. */
+  run(ctx: OpsContext): Promise<CheckResult | undefined>;
 }
 
 /** One row of the safe-fix registry. */

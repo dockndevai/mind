@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { checksDue, opsTick, pendingEvents, readFixes, readHealth, runChecks, type Check, type Delivery, type OpsContext } from '../src/index.js';
 import { fakeProbes, fixture, liveWith } from './fake.js';
 
+type OpsContextLive = Awaited<ReturnType<OpsContext['probes']['live']>>;
 const MIN = 60_000;
 const at = (base: Date, minutes: number): Date => new Date(base.getTime() + minutes * MIN);
 
@@ -45,6 +46,64 @@ describe('telling the user only what needs them', () => {
     await turn(30);
     expect(h.notifier.sent).toHaveLength(2);
     expect(h.notifier.sent[1]).toContain('Battery is down to 15%');
+  });
+});
+
+describe('a battery running out', () => {
+  const battery = (percent: number, source: 'battery' | 'ac' = 'battery') => ({ ...liveWith(), battery: { present: true, source, percent } });
+  const t0 = new Date(2026, 11, 5, 12, 0);
+
+  it('is told between two runs of the checks, before anything else that is wrong', async () => {
+    const f = await fixture();
+    let live = battery(40);
+    let gateway = true;
+    const probes = fakeProbes({ live: async () => live, gatewayRunning: async () => gateway });
+    const h = harness(f.home);
+    const turn = (m: number) => opsTick(f.ctx({ now: at(t0, m), probes, config: { ops: { reportHour: null } } }), h.sendAt(at(t0, m)));
+    await turn(0);
+    live = battery(18);
+    expect((await turn(1)).checked).toBe(false);
+    expect(h.notifier.sent).toHaveLength(1);
+    expect(h.notifier.sent[0]).toContain('Battery is down to 18%');
+    // Everything breaks at once: the battery speaks first, and the rest follows a sweep later.
+    live = battery(6);
+    gateway = false;
+    await turn(5);
+    expect(h.notifier.sent).toHaveLength(2);
+    expect(h.notifier.sent[1]).toContain('Battery is at 6%');
+    await turn(6);
+    expect(h.notifier.sent[2]).toContain('The Gateway is down');
+  });
+
+  it('is told before a slow check has answered', async () => {
+    const f = await fixture();
+    let live = battery(40);
+    const h = harness(f.home);
+    let sentWhenAsked = -1;
+    const probes = fakeProbes({ live: async () => live, gatewayRunning: async () => ((sentWhenAsked = h.notifier.sent.length), true) });
+    const turn = (m: number) => opsTick(f.ctx({ now: at(t0, m), probes, config: { ops: { reportHour: null } } }), h.sendAt(at(t0, m)));
+    await turn(0);
+    live = battery(8);
+    await turn(5);
+    expect(sentWhenAsked).toBe(1);
+  });
+
+  it('is not forgotten when one reading fails, and is not told again', async () => {
+    const f = await fixture();
+    let live: OpsContextLive = battery(8);
+    const probes = fakeProbes({ live: async () => live });
+    const h = harness(f.home);
+    const turn = (m: number) => opsTick(f.ctx({ now: at(t0, m), probes, config: { ops: { reportHour: null } } }), h.sendAt(at(t0, m)));
+    await turn(0);
+    live = { takenAt: t0.toISOString(), disks: 'unavailable', memory: 'unavailable', battery: 'unavailable' };
+    await turn(5);
+    live = battery(7);
+    await turn(10);
+    expect(h.notifier.sent).toHaveLength(1);
+    // Nothing read for over an hour is worth a word.
+    live = { takenAt: t0.toISOString(), disks: 'unavailable', memory: 'unavailable', battery: 'unavailable' };
+    await turn(75);
+    expect((await readHealth(f.home))?.checks.find((c) => c.id === 'battery')).toMatchObject({ status: 'warn', detail: 'Battery could not be read.' });
   });
 });
 
@@ -131,8 +190,8 @@ describe('throttling', () => {
     const tick = (m: number) => opsTick(f.ctx({ now: at(t0, m), probes, config: { ops: { reportHour: null, tell: 'all' } } }));
     expect((await tick(0)).checked).toBe(true);
     expect((await tick(3)).checked).toBe(false);
-    expect((await tick(9)).checked).toBe(false);
-    expect((await tick(10)).checked).toBe(true);
+    expect((await tick(4)).checked).toBe(false);
+    expect((await tick(5)).checked).toBe(true);
     expect(asked).toBe(2);
   });
 

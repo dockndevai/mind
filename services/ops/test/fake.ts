@@ -16,6 +16,7 @@ export const liveWith = (over: { freeGb?: number; pressure?: string; swapGb?: nu
   takenAt: '2026-12-05T08:00:00.000Z',
   disks: [{ volume: '/dev/disk3s5', mount: '/', sizeBytes: 500 * GIB, usedBytes: (500 - (over.freeGb ?? 100)) * GIB, freeBytes: (over.freeGb ?? 100) * GIB, usedPercent: 50 }],
   memory: { pressure: over.pressure ?? 'normal', swapUsedBytes: (over.swapGb ?? 0) * GIB },
+  battery: { present: false, source: 'ac' },
 });
 
 /** Probes that say everything is fine, and count what the steward asks them to change. Each field is replaceable. */

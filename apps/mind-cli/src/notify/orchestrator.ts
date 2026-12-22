@@ -99,7 +99,7 @@ export function createOrchestratorNotifier(opts: OrchestratorNotifierOptions): O
     async send(text, about) {
       const route = await chooseRoute(opts.routes, opts.jobOrchestrator, about);
       const owner = await opts.address(route);
-      if (owner === undefined) throw new Error(`No address for you on ${route.channel}: OpenClaw's ${route.channel} allowlist is empty, so MIND does not know where to send.`);
+      if (owner === undefined) throw new Error(`No address for you on ${route.channel}: OpenClaw's ${route.channel} allowlist has no entry for you, so MIND does not know where to send.`);
       const target = ownerTarget(route.channel, owner);
       const args = agentTurnArgs({ profile: opts.profile, agent: route.orchestrator.id, channel: route.channel, account: route.account, target, message: noticeMessage(text, about) });
       if (opts.dryRun === true) {

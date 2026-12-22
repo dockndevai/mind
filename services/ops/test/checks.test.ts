@@ -12,7 +12,11 @@ const byId = (id: string): Check => {
   if (c === undefined) throw new Error(`no check ${id}`);
   return c;
 };
-const run = (id: string, ctx: OpsContext): Promise<CheckResult> => byId(id).run(ctx);
+const run = async (id: string, ctx: OpsContext): Promise<CheckResult> => {
+  const r = await byId(id).run(ctx);
+  if (r === undefined) throw new Error(`${id} gave no reading`);
+  return r;
+};
 const hoursAgo = (h: number, from = NOON): string => new Date(from.getTime() - h * 3_600_000).toISOString();
 
 describe('the check registry', () => {
@@ -176,10 +180,10 @@ describe('disk', () => {
     expect((await run('disk', f.ctx({ probes, config: { ops: { diskWarnGb: 40, diskFailGb: 35 } } }))).status).toBe('fail');
   });
 
-  it('warns, rather than guessing, when the machine will not say', async () => {
+  it('gives no reading, rather than guessing, when the machine will not say', async () => {
     const f = await fixture();
     const probes = fakeProbes({ live: async () => ({ takenAt: NOON.toISOString(), disks: 'unavailable' }) });
-    expect((await run('disk', f.ctx({ probes }))).status).toBe('warn');
+    for (const id of ['disk', 'memory', 'battery']) expect(await byId(id).run(f.ctx({ probes })), id).toBeUndefined();
   });
 });
 

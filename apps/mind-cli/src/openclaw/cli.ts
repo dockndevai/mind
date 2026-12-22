@@ -220,12 +220,12 @@ export class OpenClawCli implements OpenClaw {
     return parsed.chat[channel]?.accounts ?? [];
   }
 
-  async chatOwner(channel: string, accountId: string): Promise<string | undefined> {
+  async chatOwner(channel: string, accountId: string, position = 1): Promise<string | undefined> {
     for (const path of [`channels.${channel}.accounts.${accountId}.allowFrom`, `channels.${channel}.allowFrom`]) {
       try {
         const entries = z.array(z.union([z.string(), z.number()])).parse(parseJsonOutput(await this.run(['config', 'get', path])));
-        const first = entries.map((e) => String(e).trim()).find((e) => e !== '' && e !== '*');
-        if (first !== undefined) return first;
+        const people = entries.map((e) => String(e).trim()).filter((e) => e !== '' && e !== '*');
+        if (people.length > 0) return people[position - 1];
       } catch {
         // unset at this level: try the next
       }

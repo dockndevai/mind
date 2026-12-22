@@ -70,7 +70,7 @@ describe('the openclaw notifier', () => {
 
   it('says where the owner is missing instead of sending to nobody', async () => {
     const { calls, exec } = recordingExec();
-    await expect(createOpenClawNotifier({ channel: 'whatsapp', owner: async () => undefined, exec }).send('x')).rejects.toThrow(/allowlist is empty/);
+    await expect(createOpenClawNotifier({ channel: 'whatsapp', owner: async () => undefined, exec }).send('x')).rejects.toThrow(/allowlist has no entry for you/);
     expect(calls).toEqual([]);
   });
 
@@ -265,6 +265,17 @@ describe('notices through the orchestrator', () => {
     expect(calls[0]?.slice(7, 9)).toEqual(['--to', '+15550100999']);
   });
 
+  it('sends to a later allowlist entry when notifyTarget names its position, and never to the first instead', async () => {
+    const h = await twoOrchestrators({ notifyTarget: 'allowlist:2' });
+    const { calls, exec } = recordingExec();
+    const n = await resolveNotifier(h.home, { ...h.deps, exec });
+    await expect(n?.send('x', { kind: 'test' })).rejects.toThrow('no entry for you');
+    expect(calls).toEqual([]);
+    h.fake.otherOwners.set('whatsapp', ['15550100777']);
+    await n?.send('x', { kind: 'test' });
+    expect(calls[0]?.slice(7, 9)).toEqual(['--to', '+15550100777']);
+  });
+
   it('sends the plain notice directly when the orchestrator\'s turn fails, so the user is still told', async () => {
     const h = await configured('whatsapp');
     h.fake.owners.set('whatsapp', '15550100123');
@@ -288,7 +299,7 @@ describe('notices through the orchestrator', () => {
   it('says where the address is missing instead of running a turn', async () => {
     const h = await configured('whatsapp');
     const { calls, exec } = recordingExec();
-    await expect((await resolveNotifier(h.home, { ...h.deps, exec }))?.send('x')).rejects.toThrow(/allowlist is empty/);
+    await expect((await resolveNotifier(h.home, { ...h.deps, exec }))?.send('x')).rejects.toThrow(/allowlist has no entry for you/);
     expect(calls).toEqual([]);
   });
 
