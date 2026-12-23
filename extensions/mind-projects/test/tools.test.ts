@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStubRunner, openHarness } from '@openclaw-mind/harness';
 import { describe, expect, it } from 'vitest';
-import { inferProjectName, projectAdd, projectBoard, projects } from '../src/tools.js';
+import { inferProjectName, projectAdd, projectBoard, projects, repoCreate } from '../src/tools.js';
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf8' }).trim();
@@ -74,5 +74,23 @@ describe('mind_project_board', () => {
     const { repo, home } = await fixture();
     await projectAdd(home, { repo, name: 'shop' });
     await expect(projectBoard(home, { name: 'nope' })).rejects.toThrow(/Registered: shop/);
+  });
+});
+
+describe('mind_repo_create', () => {
+  it('says where the new repository is, and that nothing changed the second time', async () => {
+    const { repo, home } = await fixture('plugin');
+    await projectAdd(home, { repo });
+    const gh = async (args: readonly string[]): Promise<string> => {
+      if (args[1] === 'create') git(repo, 'remote', 'add', 'origin', 'https://github.com/me/plugin.git');
+      return '{"url":"https://github.com/me/plugin","visibility":"PRIVATE"}';
+    };
+    expect((await repoCreate(home, { repo }, gh)).message).toBe('Created the private repository https://github.com/me/plugin and pushed main.');
+    expect((await repoCreate(home, { repo }, gh)).message).toContain('nothing was changed or pushed');
+  });
+
+  it('has no way to ask for a public repository', async () => {
+    const { repo, home } = await fixture('plugin');
+    await expect(repoCreate(home, { repo, visibility: 'public' })).rejects.toThrow(/Invalid input/);
   });
 });

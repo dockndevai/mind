@@ -1,5 +1,5 @@
 import { fillSeats, openAgents, parseAgentsNeeded, renderHireInstructions, buildManifest, renderTeamProtocol, withLock, AgentsNeededError } from '@openclaw-mind/agents';
-import { claudeToolRules, loadPolicy, openPolicy } from '@openclaw-mind/policy';
+import { claudeToolRules, loadPolicy, openPolicy, READ_ONLY_ROLES } from '@openclaw-mind/policy';
 import { hiringHistory, openMemory, priorExperience, renderHiringHistory, renderLessons, renderPriorExperience } from '@openclaw-mind/memory';
 import {
   MAX_BRIEF_CHARS,
@@ -20,6 +20,7 @@ import {
 } from '@openclaw-mind/contracts';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { appendFile, mkdir, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { helperSpec, helperSpecFromRecord, phaseSpec, type AgentSpec } from './agent-specs.js';
 import { openAlerts } from './alerts.js';
@@ -38,12 +39,13 @@ import { changedLines, commitLeftovers, commitsAhead, git } from './git.js';
 import { assemblePrompt, readRoleTemplate, renderBrief, renderHelperOutputs, renderJobContext, SAFETY_RULES } from './instructions.js';
 import { ledgerEntries } from './ledger.js';
 import { answerWord, lastPhaseFinish, phasesOf } from './machine.js';
+import { mavenSecrets, prepareMaven } from './maven.js';
 import { neighbours, planOverlap, renderOtherWork } from './parallel.js';
 import { openProjects } from './projects.js';
 import { readInitModel } from './runners/claude.js';
 import { isStopped, readStop } from './stop.js';
 import { openHandsReady } from './openhands-desk.js';
-import { runnerFor, type AgentRun, type Denial, type RunHandle, type RunnerRegistry, type SandboxPlan } from './runner.js';
+import { runnerFor, type AgentRun, type Denial, type RunHandle, type RunnerRegistry, type RunResult, type SandboxPlan } from './runner.js';
 import { openJobs, TransitionError, type NewEvent } from './store.js';
 import { ensureWorktree, removeWorktree, repoRoot, resolveCommit } from './worktrees.js';
 
@@ -429,6 +431,14 @@ export function openHarness(deps: HarnessDeps) {
     const policyFor = await loadPolicy(home, job.project);
     const session = resuming === undefined ? { id: randomUUID(), resume: false } : { id: resuming.sessionId, resume: true };
     const sandbox = await sandboxPlan(job, spec, ctx, policyFor.network?.allowedDomains ?? []);
+    // An agent that only reads never builds, so it gets no Maven.
+    const env = sandbox === undefined || READ_ONLY_ROLES[spec.role] === 0 ? {} : await prepareMaven(await realpath(jobDir), homedir(), process.env['PATH'] ?? '');
+    const scope = claudeToolRules(policyFor, spec.role, spec.worktree, {
+      jobDir,
+      deliverables: spec.deliverables,
+      team: (await community.bus(job.id).team().catch(() => undefined)) !== undefined,
+      grants: job.grants ?? [],
+    });
     const run: AgentRun = {
       jobId: job.id,
       agentId: spec.id,
@@ -446,12 +456,9 @@ export function openHarness(deps: HarnessDeps) {
       model: spec.model,
       timeoutMs: ctx.cfg.phaseTimeoutMinutes * 60_000,
       maxBudgetUsd: ctx.cfg.maxBudgetUsdPerAgent * budgetScale(job),
-      scope: claudeToolRules(policyFor, spec.role, spec.worktree, {
-        jobDir,
-        deliverables: spec.deliverables,
-        team: (await community.bus(job.id).team().catch(() => undefined)) !== undefined,
-        grants: job.grants ?? [],
-      }),
+      // The sandbox confines the shell. The Read tool needs its own rule for the same files.
+      scope: { ...scope, deny: [...scope.deny, ...(sandbox?.denyRead ?? []).map((f) => `Read(/${f})`)] },
+      env,
       session,
       ...(resuming === undefined ? {} : { continuation: resuming.note }),
       ...(sandbox === undefined ? {} : { sandbox }),
@@ -544,6 +551,7 @@ export function openHarness(deps: HarnessDeps) {
     return {
       allowWrite: [join(common, 'objects'), gitDir, ref, ...(job.checkout === undefined ? [] : [`${ref}.lock`]), join(common, 'logs', 'refs', 'heads', ...refs), ...ctx.cfg.sandbox.extraWritePaths],
       denyWrite: [...HARNESS_FILES.map((f) => join(jobDir, f)), ...(job.checkout === undefined ? [] : [join(common, 'config'), join(common, 'hooks')])],
+      denyRead: await mavenSecrets(homedir()),
       allowedDomains: [...allowedDomains],
     };
   }
@@ -565,10 +573,24 @@ export function openHarness(deps: HarnessDeps) {
     return asked;
   }
 
+  /**
+   * Whether an agent that only reads finished its work despite the calls it was refused: it ended well and wrote its
+   * deliverable in this run. It has already worked around the refusal, so asking the user would stop a finished phase
+   * and pay for it twice. A builder or a reviewer still asks: a refused install or test run can leave its work unproven.
+   */
+  async function finishedAnyway(job: Job, spec: AgentSpec, startedAt: number, result: RunResult): Promise<boolean> {
+    const file = spec.deliverables[0];
+    if (READ_ONLY_ROLES[spec.role] !== 0 || file === undefined || result.code !== 0 || result.budget !== undefined) return false;
+    if (((await readText(file)) ?? '').trim() === '') return false;
+    // A plan from an earlier round proves nothing, unless this run carried on the session that wrote it.
+    return job.resume?.agentId === spec.id || (await stat(file)).mtimeMs >= startedAt;
+  }
+
   const CHANGES_CODE = new Set(['builder', 'test-author', 'executor', 'helper']);
 
   /** Runs these agents side by side and records how each ended. Returns whether the phase timed out or the job was cancelled. */
   async function execute(job: Job, specs: readonly AgentSpec[], ctx: Context): Promise<{ timedOut: boolean; cancelled: boolean }> {
+    const startedAt = Date.now();
     const live = (await Promise.all(specs.map((s) => launch(job, s, ctx)))).filter((l): l is Live => l !== undefined);
     let timedOut = false;
     let cancelled = live.length < specs.length;
@@ -595,7 +617,8 @@ export function openHarness(deps: HarnessDeps) {
           ...(result.inputTokens === undefined ? {} : { inputTokens: result.inputTokens, outputTokens: result.outputTokens ?? 0 }),
           ...(result.turns === undefined ? {} : { turns: result.turns }),
         };
-        const asked = await askAboutDenials(job, spec, result.denials ?? []);
+        const denials = result.denials ?? [];
+        const asked = denials.length === 0 || (await finishedAnyway(job, spec, startedAt, result)) ? [] : await askAboutDenials(job, spec, denials);
         const limit = ctx.cfg.maxBudgetUsdPerAgent * budgetScale(job);
         const after = await commit(
           job.id,

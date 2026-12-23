@@ -54,7 +54,7 @@ export function sandboxObject(plan: NonNullable<AgentRun['sandbox']>, swap: (pat
       failIfUnavailable: true,
       autoAllowBashIfSandboxed: false,
       allowUnsandboxedCommands: false,
-      filesystem: { allowWrite: plan.allowWrite.map(swap), denyWrite: plan.denyWrite.map(swap) },
+      filesystem: { allowWrite: plan.allowWrite.map(swap), denyWrite: plan.denyWrite.map(swap), ...(plan.denyRead === undefined ? {} : { denyRead: plan.denyRead }) },
       network: { allowedDomains: plan.allowedDomains },
     },
   };
@@ -210,7 +210,7 @@ export function createClaudeRunner(bin = 'claude', baseEnv: NodeJS.ProcessEnv = 
     async start(run: AgentRun): Promise<RunHandle> {
       const real = { worktree: await realpath(run.cwd), jobDir: await realpath(run.jobDir) };
       const stdin = run.session.resume && run.continuation !== undefined ? run.continuation : await readFile(run.promptFile, 'utf8');
-      return runAgentProcess(run, { bin, args: claudeArgs(run, real), cwd: real.worktree, env: agentEnv(baseEnv, run.agentId), stdin });
+      return runAgentProcess(run, { bin, args: claudeArgs(run, real), cwd: real.worktree, env: { ...agentEnv(baseEnv, run.agentId), ...run.env }, stdin });
     },
   };
 }

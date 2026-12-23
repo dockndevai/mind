@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_ALLOWED_DOMAINS, defaultPolicy, loadPolicy, openPolicy } from '../src/index.js';
+import { claudeToolRules, decide, DEFAULT_ALLOWED_DOMAINS, defaultPolicy, loadPolicy, openclawAllowlist, openPolicy } from '../src/index.js';
 import { tempHome } from './helpers.js';
 
 const WT = '/work/mind/wt';
@@ -43,6 +43,21 @@ describe('escalate: a refused tool call, judged again as if the agent could ask'
     const e = await svc.escalate({ input: as('builder', 'git status'), jobId: 'j1', project: 'p' });
     expect(e.approval).toBeUndefined();
     expect(e.decision.effect).toBe('allow');
+  });
+});
+
+describe('Maven', () => {
+  const p = defaultPolicy();
+  it('runs for the roles that build or check code, in their worktree', () => {
+    for (const role of ['builder', 'reviewer', 'test-author']) expect(decide(p, as(role, 'mvn -q clean verify -DskipITs')).effect, role).toBe('allow');
+    expect(claudeToolRules(p, 'builder', WT).allow).toContain('Bash(mvn *)');
+    expect(decide(p, { ...as('builder', 'mvn test'), cwd: '/elsewhere' }).effect).toBe('deny');
+  });
+  it('never publishes, and stays closed to the planner and the persona', () => {
+    for (const c of ['mvn deploy', 'mvn clean deploy', 'mvn release:perform']) expect(decide(p, as('builder', c)).effect, c).toBe('deny');
+    expect(claudeToolRules(p, 'builder', WT).deny).toContain('Bash(mvn deploy *)');
+    expect(decide(p, as('planner', 'mvn test')).effect).toBe('deny');
+    expect(openclawAllowlist(p).patterns).not.toContain('mvn');
   });
 });
 

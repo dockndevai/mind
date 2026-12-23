@@ -1,6 +1,6 @@
 import { defineToolPlugin } from 'openclaw/plugin-sdk/tool-plugin';
 import { Type } from 'typebox';
-import { projectAdd, projectBoard, projects } from './tools.js';
+import { projectAdd, projectBoard, projects, repoCreate } from './tools.js';
 
 /**
  * Thin adapter between OpenClaw's plugin interface and the harness's project registry (ADR-0004).
@@ -10,7 +10,7 @@ import { projectAdd, projectBoard, projects } from './tools.js';
 export default defineToolPlugin({
   id: 'mind-projects',
   name: 'MIND projects',
-  description: 'Lets the persona see the registered projects and their job boards, and register a repository as a project.',
+  description: 'Lets the persona see the registered projects and their job boards, register a repository as a project, and put one on GitHub as a private repository.',
   configSchema: Type.Object({
     mindHome: Type.String({ minLength: 1, description: 'Absolute path of the MIND home directory.' }),
   }),
@@ -35,6 +35,19 @@ export default defineToolPlugin({
       }),
       workspaceAccess: false,
       execute: (params, config) => projectAdd(config.mindHome, params),
+    }),
+    tool({
+      name: 'mind_repo_create',
+      label: 'Create a private GitHub repository',
+      description:
+        "Create a private repository on the user's own GitHub account for a registered project that has none yet, and push its current branch. Use it only when the user has asked for the repository in this conversation. It uses the gh login on this Mac, so never ask the user to sign in, run gh or create the repository by hand first. It cannot make a public repository, or change or delete one. It refuses when the commits hold something that looks like a secret: tell the user what it reported.",
+      parameters: Type.Object({
+        repo: Type.String({ minLength: 1, maxLength: 1024, description: 'Absolute path of the local repository, registered as a project.' }),
+        name: Type.Optional(Type.String({ minLength: 1, maxLength: 100, description: 'Repository name on GitHub, without an owner. The folder name when omitted.' })),
+        description: Type.Optional(Type.String({ minLength: 1, maxLength: 350, description: 'One line about the project, shown on GitHub.' })),
+      }),
+      workspaceAccess: false,
+      execute: (params, config) => repoCreate(config.mindHome, params),
     }),
     tool({
       name: 'mind_project_board',

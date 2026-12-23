@@ -1,6 +1,6 @@
 import { basename } from 'node:path';
 import { isActive, isTerminal, jobId, type Job } from '@openclaw-mind/contracts';
-import { openJobs, openProjects, repoRoot, type ProjectEntry } from '@openclaw-mind/harness';
+import { createPrivateRepo, openJobs, openProjects, repoRoot, type GhRun, type ProjectEntry } from '@openclaw-mind/harness';
 import { z } from 'zod';
 
 /** Parses a tool's input at the boundary. The message names every bad field so the model can fix its call. */
@@ -14,6 +14,7 @@ export const noInput = z.object({}).strict();
 export const addInput = z
   .object({ repo: z.string().trim().min(1).max(1024), name: z.string().trim().min(1).max(128).optional(), maxActiveJobs: z.number().int().min(1).max(20).optional() })
   .strict();
+export const repoCreateInput = z.object({ repo: z.string().trim().min(1).max(1024), name: z.string().trim().min(1).max(100).optional(), description: z.string().trim().min(1).max(350).optional() }).strict();
 export const boardInput = z.object({ name: z.string().trim().min(1).max(128) }).strict();
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -74,6 +75,11 @@ export async function projectAdd(home: string, input: unknown) {
     inferredName: name === undefined,
     message: `${created ? `Created project ${entry.name}` : `Project ${entry.name} already existed`}. ${added ? `Registered ${root}.` : `${root} was already registered.`} It runs ${plural(entry.maxActiveJobs, 'job')} at a time.`,
   };
+}
+
+export async function repoCreate(home: string, input: unknown, gh?: GhRun) {
+  const r = await createPrivateRepo(home, parseInput(repoCreateInput, input), gh);
+  return { ...r, message: r.created ? `Created the private repository ${r.url} and pushed ${r.branch}.` : `It is already on GitHub at ${r.url} (${r.visibility}), so nothing was changed or pushed.` };
 }
 
 export async function projectBoard(home: string, input: unknown) {

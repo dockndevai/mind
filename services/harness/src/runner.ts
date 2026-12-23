@@ -8,6 +8,8 @@ import type { ToolRules } from '@openclaw-mind/policy';
 export interface SandboxPlan {
   allowWrite: string[];
   denyWrite: string[];
+  /** Files a shell command cannot read, such as the user's stored passwords. */
+  denyRead?: string[];
   allowedDomains: string[];
 }
 
@@ -41,6 +43,8 @@ export interface AgentRun {
   continuation?: string;
   /** Absent runs the agent's shell unconfined. */
   sandbox?: SandboxPlan;
+  /** Variables this agent gets on top of the runner's own, such as a PATH with the job's tools first. */
+  env?: Record<string, string>;
   /** Files in the job directory the agent is expected to write. */
   deliverables: readonly string[];
 }

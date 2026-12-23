@@ -2,7 +2,7 @@
   "id": "mind-budget",
   "name": "MIND budget",
   "description": "Lets the persona answer what has been spent today and this week, and how close each job is to its estimate and limits. Read-only.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "configSchema": {
     "type": "object",
     "required": [

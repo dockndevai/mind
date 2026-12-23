@@ -85,7 +85,7 @@ export function renderBudgetReport(r: Omit<BudgetReport, 'message'>): string {
       const estimate = j.estimateUsd === undefined ? 'no estimate' : `estimate ${money(j.estimateUsd)}${j.estimateCeilingUsd === undefined ? '' : `, over-estimate cap ${money(j.estimateCeilingUsd)}`}`;
       return `  ${j.job} (${j.phase}): ${money(j.spentUsd)} spent, ${estimate}, job ceiling ${money(j.costCeilingUsd)}${j.raises > 0 ? ` (raised ${j.raises}x)` : ''}.${j.parked === undefined ? '' : ` Parked: ${j.parked}. Only the user's "approve" continues it.`}`;
     }),
-    `Limits: job ${money(l.jobCostUsd)}, ${l.jobTurns} turns, ${l.jobMinutes} min; daily ${money(l.dailyCostUsd)}; ${l.overEstimateFactor === 0 ? 'no over-estimate cap' : `${l.overEstimateFactor}x the estimate`}; per agent run ${money(l.maxBudgetUsdPerAgent)}; daily summary ${l.dailySummaryHour === null ? 'off' : `at ${String(l.dailySummaryHour).padStart(2, '0')}:00`}.`,
+    `Limits: job ${money(l.jobCostUsd)}, ${l.jobTurns} turns, ${l.jobMinutes} min; daily ${money(l.dailyCostUsd)}; ${l.overEstimateFactor === 0 ? 'no over-estimate cap' : `${l.overEstimateFactor}x the estimate (at least ${money(l.overEstimateMinUsd)})`}; per agent run ${money(l.maxBudgetUsdPerAgent)}; daily summary ${l.dailySummaryHour === null ? 'off' : `at ${String(l.dailySummaryHour).padStart(2, '0')}:00`}.`,
   ];
   return lines.join('\n');
 }

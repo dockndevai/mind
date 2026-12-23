@@ -61,6 +61,11 @@ export const budgetsConfigSchema = z.object({
    * 0 turns the check off. A job with no usable estimate (no history to go on) is never checked.
    */
   overEstimateFactor: z.number().nonnegative().default(1.5),
+  /**
+   * The estimate check never parks a job that has spent less than this. Estimates that rest on a few tiny jobs come out
+   * at cents, and a real job would stop for the user before its plan was done. Raises multiply it like the other ceilings.
+   */
+  overEstimateMinUsd: z.number().nonnegative().default(5),
   /** Dollars spent across every job in one local calendar day. A job that starts a phase past it parks; the cap resets at local midnight. */
   dailyCostUsd: z.number().positive().default(30),
   /** The local hour (0 to 23) at or after which the watcher sends the day's spend summary, once a day. `null` turns the summary off. */

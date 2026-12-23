@@ -7,7 +7,7 @@ const config = budgetsConfigSchema.parse({});
 
 describe('whole-job budgets', () => {
   it('have defaults a job does not reach by accident', () => {
-    expect(config).toEqual({ jobCostUsd: 20, jobTurns: 400, jobMinutes: 240, overEstimateFactor: 1.5, dailyCostUsd: 30, dailySummaryHour: 21 });
+    expect(config).toEqual({ jobCostUsd: 20, jobTurns: 400, jobMinutes: 240, overEstimateFactor: 1.5, overEstimateMinUsd: 5, dailyCostUsd: 30, dailySummaryHour: 21 });
   });
 
   it('adds up what every agent and attempt spent', () => {
@@ -27,6 +27,13 @@ describe('whole-job budgets', () => {
     expect(jobBreach({ agents, estimate }, config)).toEqual({ budget: 'over_estimate', limit: 9, spent: 9 });
     expect(jobBreach({ agents: [agent({ costUsd: 8.9 })], estimate }, config)).toBeUndefined();
     expect(jobBreach({ agents, estimate, budgetRaises: 1 }, config)).toBeUndefined();
+  });
+
+  it('does not stop a job over an estimate of cents until it has spent the minimum', () => {
+    const estimate = { costUsd: 0.48, minutes: 4, tokens: 1, basis: 'type' as const };
+    expect(jobBreach({ agents: [agent({ costUsd: 4.9 })], estimate }, config)).toBeUndefined();
+    expect(jobBreach({ agents: [agent({ costUsd: 5 })], estimate }, config)).toEqual({ budget: 'over_estimate', limit: 5, spent: 5 });
+    expect(jobBreach({ agents: [agent({ costUsd: 5 })], estimate, budgetRaises: 1 }, config)).toBeUndefined();
   });
 
   it('skips the estimate check for a job with no estimate, one from defaults, or a factor of 0', () => {

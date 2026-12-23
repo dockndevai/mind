@@ -1,8 +1,9 @@
-import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SecretFinding, UserEvent } from '@openclaw-mind/contracts';
 import { openPolicy } from '@openclaw-mind/policy';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { formatForUser } from '../../notify/src/format.js';
 import { createStubRunner, openHarness, type AgentRun, type AgentRunner } from '../src/index.js';
 import { runShell, type CommandRunner } from '../src/verify.js';
@@ -123,6 +124,20 @@ describe('verified done: the harness runs the plan\'s test commands itself', () 
     expect(await evidence(job.id, 'verify.json')).toMatchObject({ passed: true, ran: 1, failed: 0, skipped: 2 });
     expect((await audit(job.id)).filter((r) => r.effect !== 'allow').map((r) => r.action)).toEqual(expect.arrayContaining(['curl http://localhost:1/never', 'rm -rf /']));
     expect(await (await openPolicy(home).approvals('p')).list()).toEqual([]);
+  });
+
+  it('runs Maven without the user\'s own settings, so a plan that names a publish as a test has no login', async () => {
+    const bin = await mkdtemp(join(tmpdir(), 'mind-mvn-'));
+    await writeFile(join(bin, 'mvn'), '#!/bin/sh\necho "$@"\n', { mode: 0o755 });
+    vi.stubEnv('PATH', `${bin}:${process.env['PATH'] ?? ''}`);
+    try {
+      const { h, start, evidence } = await setup();
+      const job = await start({ testCommands: ['mvn verify deploy'] });
+      expect((await h.run(job.id)).phase).toBe('done');
+      expect((await evidence(job.id, 'verify-1.json'))['stdoutTail']).toMatch(/^-s \S+\/maven\/settings\.xml .* verify deploy$/m);
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it('sends the builder back with the failing command and its output in the same session, then goes on once it passes', async () => {

@@ -31,7 +31,7 @@ describe('mind_budget', () => {
     expect(r.today).toEqual({ spentUsd: 7.5, capUsd: 10 });
     expect(r.week.spentUsd).toBe(8.5);
     expect(r.jobs.map((j) => j.job)).toEqual(['b', 'a', 'c']);
-    expect(r.jobs[0]).toMatchObject({ spentUsd: 4.5, estimateUsd: 2, estimateCeilingUsd: 8, costCeilingUsd: 40, raises: 1, parked: 'over it' });
+    expect(r.jobs[0]).toMatchObject({ spentUsd: 4.5, estimateUsd: 2, estimateCeilingUsd: 10, costCeilingUsd: 40, raises: 1, parked: 'over it' });
     expect(r.jobs[1]).toMatchObject({ estimateUsd: 4, estimateCeilingUsd: 8 });
     expect(r.jobs[2]).not.toHaveProperty('estimateUsd');
     expect(r.limits).toMatchObject({ dailyCostUsd: 10, overEstimateFactor: 2, jobCostUsd: 20, dailySummaryHour: 21 });

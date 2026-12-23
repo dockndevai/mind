@@ -20,10 +20,10 @@ export function jobSpent(job: Pick<Job, 'agents'>): Record<'job_cost' | 'job_tur
 }
 
 /** The most the job's own spend may reach relative to its estimate, or undefined when the check does not apply: it is off, or the job has no estimate worth comparing with. */
-export function overEstimateLimit(job: Pick<Job, 'estimate' | 'budgetRaises'>, config: Pick<BudgetsConfig, 'overEstimateFactor'>): number | undefined {
+export function overEstimateLimit(job: Pick<Job, 'estimate' | 'budgetRaises'>, config: Pick<BudgetsConfig, 'overEstimateFactor' | 'overEstimateMinUsd'>): number | undefined {
   const e = job.estimate;
   if (e === undefined || e.basis === 'defaults' || e.costUsd <= 0 || config.overEstimateFactor <= 0) return undefined;
-  return Math.round(e.costUsd * config.overEstimateFactor * budgetScale(job) * 1e6) / 1e6;
+  return Math.round(Math.max(e.costUsd * config.overEstimateFactor, config.overEstimateMinUsd) * budgetScale(job) * 1e6) / 1e6;
 }
 
 /**

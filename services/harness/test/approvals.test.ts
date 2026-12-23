@@ -132,6 +132,26 @@ describe('a tool call that needs approval', () => {
     expect(await (await policy.approvals('p')).list()).toEqual([]);
   });
 
+  it('does not stop a planner that wrote its plan without the command it was refused', async () => {
+    const { h, job, policy, events } = await setup({ behavior: { planner: { denied: ['javap -protected Thing'] } } });
+    const done = await h.run(job.id);
+    expect(done.phase).toBe('done');
+    expect(done.agents.find((a) => a.id === 'planner')).toMatchObject({ status: 'done', attempts: 1 });
+    expect(await (await policy.approvals('p')).list()).toEqual([]);
+    expect(events.filter((e) => e.type === 'approval')).toEqual([]);
+    expect((await policy.audit.query({ jobId: job.id })).map((r) => r.action)).toContain('Bash: javap -protected Thing');
+  });
+
+  it('still asks when a planner stopped at a refused command with no plan', async () => {
+    const { h, job } = await setup({ behavior: { planner: { needs: 'javap -protected Thing' } } });
+    expect(await h.run(job.id)).toMatchObject({ phase: 'need_human', park: { kind: 'awaiting_approval', from: 'plan' } });
+  });
+
+  it('still asks when a builder finished but was refused a command', async () => {
+    const { h, job } = await setup({ behavior: { builder: { denied: [COMMAND] } } });
+    expect(await h.run(job.id)).toMatchObject({ phase: 'need_human', park: { kind: 'awaiting_approval', from: 'build' } });
+  });
+
   it('cannot be approved into a read-only role writing', async () => {
     const { h, job, policy } = await setup({ behavior: { planner: { denied: [COMMAND] } } });
     const done = await h.run(job.id);

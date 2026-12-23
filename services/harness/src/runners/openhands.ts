@@ -97,7 +97,7 @@ export function createOpenHandsRunner(opts: OpenHandsRunnerOptions = {}): AgentR
       await mkdir(dirname(specFile), { recursive: true });
       await writeFile(specFile, JSON.stringify(openHandsSpec(run, real), null, 2));
       await ensureDesk(home, driver, env);
-      return runAgentProcess(run, { bin: opts.python ?? openHandsPaths(home).python, args: [driver, specFile], cwd: real.worktree, env: agentEnv(env, run.agentId) });
+      return runAgentProcess(run, { bin: opts.python ?? openHandsPaths(home).python, args: [driver, specFile], cwd: real.worktree, env: { ...agentEnv(env, run.agentId), ...run.env } });
     },
   };
 }

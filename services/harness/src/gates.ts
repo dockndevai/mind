@@ -1,10 +1,12 @@
 import type { AgentRecord, HarnessConfig, Job, SecretFinding } from '@openclaw-mind/contracts';
 import { decide, type openPolicy } from '@openclaw-mind/policy';
 import { readFile, realpath } from 'node:fs/promises';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { upstreamOf } from './checkout.js';
 import { paths } from './files.js';
 import { git } from './git.js';
+import { prepareMaven } from './maven.js';
 import { describeFinding, mergeFindings, redactSecrets, runGitleaks, scanDiff, unallowed, type GitleaksPort } from './secrets.js';
 import type { NewEvent } from './store.js';
 import { evidenceNotes, failureTail, parseTestCommands, readVerifySummary, runVerify, type CommandRunner } from './verify.js';
@@ -111,6 +113,8 @@ export function openGates(deps: GateDeps) {
       authorize,
       evidenceDir,
       head,
+      // This runs outside the sandbox, so Maven must not find the user's publishing login here either.
+      env: { ...process.env, ...(await prepareMaven(await realpath(paths(deps.home).jobDir(job.id)), homedir(), process.env['PATH'] ?? '')) },
       now: deps.now,
       ...(deps.runner === undefined ? {} : { runner: deps.runner }),
     });

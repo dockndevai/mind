@@ -125,6 +125,11 @@ function packageRules(): Draft[] {
   }
   for (const tool of ['tsc', 'vitest', 'jest', 'pytest']) out.push(rule(`run-${tool}`, tool, [], 1, 'allow', 'Runs a development tool on the project.', { when: IN_WORKTREE }));
   for (const p of ['node', 'python', 'python3']) out.push(rule(`run-${p}`, p, [], 1, 'allow', 'Runs project code in the worktree. A program can reach beyond it: ADR-0006.', { when: IN_WORKTREE }));
+  // Maven's goals and plugins are open-ended, as `node` is, and the sandbox confines both. The persona does not build, so
+  // the rule names the roles that do: its allowlist goes by program name.
+  out.push(rule('mvn', 'mvn', [], 1, 'allow', 'Builds and tests the project with Maven.', { when: IN_WORKTREE, roles: ['builder', 'test-author', 'helper', 'executor', 'reviewer'] }));
+  for (const [id, args] of [['mvn-deploy', ['deploy']], ['mvn-clean-deploy', ['clean', 'deploy']], ['mvn-release-prepare', ['release:prepare']], ['mvn-release-perform', ['release:perform']]] as const)
+    out.push(rule(id, 'mvn', [...args], 3, 'ask', 'Publishes a package.', { writes: true }));
   for (const [p, subs] of [['make', ['test', 'build', 'lint', 'check']], ['cargo', ['test', 'build', 'check', 'clippy']], ['go', ['test', 'build', 'vet']]] as const)
     for (const s of subs) out.push(rule(`${p}-${s}`, p, [s], 1, 'allow', 'Runs the project\'s own build or tests.', { when: IN_WORKTREE }));
   return out;
@@ -211,8 +216,8 @@ function defaultActions(): Omit<ActionRule, 'locked' | 'origin'>[] & Partial<Pic
   ];
 }
 
-/** Package registries, so a builder can restore what the lockfile pins. A project's `policy.json` adds more. */
-export const DEFAULT_ALLOWED_DOMAINS = ['registry.npmjs.org', 'registry.yarnpkg.com'] as const;
+/** Package registries, so a builder can restore what the lockfile or the `pom.xml` pins. A project's `policy.json` adds more. */
+export const DEFAULT_ALLOWED_DOMAINS = ['registry.npmjs.org', 'registry.yarnpkg.com', 'repo.maven.apache.org', 'repo1.maven.org'] as const;
 
 /** The policy every project starts from. A fresh copy each call, validated, with defaults filled in. */
 export function defaultPolicy(): Policy {

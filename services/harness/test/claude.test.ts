@@ -92,6 +92,11 @@ describe('resuming and confinement', () => {
     });
   });
 
+  it('hides the files a plan names from the shell', () => {
+    const args = claudeArgs({ ...base, sandbox: { allowWrite: [], denyWrite: [], denyRead: ['/h/.m2/settings.xml'], allowedDomains: [] } }, real);
+    expect(JSON.parse(args[args.indexOf('--settings') + 1] as string)).toMatchObject({ sandbox: { filesystem: { denyRead: ['/h/.m2/settings.xml'] } } });
+  });
+
   it('reads the turns, and whether Claude Code stopped the run at its spending cap', () => {
     expect(readResultLine('{"type":"result","subtype":"error_max_budget_usd","is_error":true,"total_cost_usd":5.01,"num_turns":12}')).toEqual({ isError: true, costUsd: 5.01, turns: 12, budgetHit: true });
     expect(readResultLine('{"type":"result","subtype":"success","is_error":false,"num_turns":4}')).toEqual({ isError: false, turns: 4 });

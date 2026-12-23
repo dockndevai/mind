@@ -19,7 +19,7 @@ async function setup(budgets: Record<string, unknown>) {
   const events: UserEvent[] = [];
   const c = localClock();
   await mkdir(fx.home, { recursive: true });
-  await writeFile(join(fx.home, 'harness.json'), JSON.stringify({ budgets }));
+  await writeFile(join(fx.home, 'harness.json'), JSON.stringify({ budgets: { overEstimateMinUsd: 0, ...budgets } }));
   const h = harnessFor(fx.home, c.now, (e) => void events.push(e));
   const start = async (title: string, project = 'p'): Promise<Job> => {
     const j = await h.create({ repo: fx.repo, title, runner: 'stub', project, workMode: 'worktree' });

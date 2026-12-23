@@ -263,5 +263,8 @@ describe('direct mode: housekeeping', () => {
     expect(builder?.sandbox?.allowWrite).toContain(join(fx.repo, '.git', 'refs', 'heads', 'main'));
     expect(builder?.sandbox?.denyWrite).toEqual(expect.arrayContaining([join(fx.repo, '.git', 'config'), join(fx.repo, '.git', 'hooks')]));
     expect(runs.find((r) => r.role === 'planner')?.scope.allow).not.toContain(`Edit(/${fx.repo}/**)`);
+    // Whatever Maven settings this machine has are hidden from the shell and from the Read tool alike.
+    for (const r of runs) for (const f of r.sandbox?.denyRead ?? ['no list']) expect(r.scope.deny).toContain(`Read(/${f})`);
+    expect(runs.find((r) => r.role === 'planner')?.env).toEqual({});
   });
 });
