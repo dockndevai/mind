@@ -61,6 +61,23 @@ describe('Maven', () => {
   });
 });
 
+describe('javap', () => {
+  const p = defaultPolicy();
+  it('runs for every job role without asking, wherever the library is', () => {
+    const line = 'javap -p -cp /Users/u/.m2/repository/k.jar org.k.Form';
+    for (const role of ['planner', 'plan-reviewer', 'builder', 'reviewer', 'helper']) {
+      expect(decide(p, as(role, line)).effect, role).toBe('allow');
+      expect(claudeToolRules(p, role, WT).allow, role).toContain('Bash(javap *)');
+      expect(claudeToolRules(p, role, WT).deny, role).not.toContain('Bash(javap *)');
+    }
+  });
+  it('never passes options to the Java machine, and stays off the persona\'s allowlist', () => {
+    for (const c of ['javap -J-javaagent:x.jar A', 'javap -p -J-Xmx1g A']) expect(decide(p, as('builder', c)).effect, c).toBe('deny');
+    expect(claudeToolRules(p, 'builder', WT).deny).toEqual(expect.arrayContaining(['Bash(javap -J*)', 'Bash(javap * -J*)']));
+    expect(openclawAllowlist(p).patterns).not.toContain('javap');
+  });
+});
+
 describe('network in the policy', () => {
   it('defaults to the package registries and adds what a project allows', async () => {
     const home = await tempHome();

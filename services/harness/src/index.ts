@@ -16,6 +16,7 @@ export * from './instructions.js';
 export * from './learning-lessons.js';
 export * from './ledger.js';
 export * from './machine.js';
+export * from './javap.js';
 export * from './maven.js';
 export * from './parallel.js';
 export * from './openhands-desk.js';

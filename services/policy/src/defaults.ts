@@ -51,6 +51,9 @@ function readRules(): Draft[] {
   out.push(rule('rg-pre', 'rg', [], 3, 'deny', 'rg --pre runs a program on every file.', { anyOf: ['--pre'] }));
   for (const p of ['cat', 'echo', 'date', 'which', 'stat', 'du', 'sort', 'uniq', 'cut', 'basename', 'dirname', 'realpath', 'file', 'tree', 'printf', 'true', 'false'])
     out.push(rule(`read-${p}`, p, [], 0, 'allow', 'Reads files or prints text.', { roles: PERSONA }));
+  // For jobs only: the persona's shell has no sandbox, and its allowlist goes by program name.
+  out.push(rule('read-javap', 'javap', [], 0, 'allow', 'Prints what a compiled Java class declares.', { roles: JOB_ROLES }));
+  out.push(rule('javap-jvm-option', 'javap', [], 3, 'deny', 'javap -J passes options to the Java machine, which can load and run code.', { anyOf: ['-J*'], locked: true }));
   out.push(rule('read-cd', 'cd', [], 0, 'allow', 'Changes the directory later commands in the line run in.'));
   out.push(rule('read-command-v', 'command', ['-v'], 0, 'allow', 'Looks up a program without running it.', { roles: PERSONA }));
   out.push(rule('git-output-file', 'git', [], 3, 'deny', 'git --output writes its result to a file, wherever that is.', { anyOf: ['--output'], writes: true, locked: true }));

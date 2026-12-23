@@ -72,6 +72,19 @@ export function renderBrief(text: string, file: string): string {
   ].join('\n');
 }
 
+/** The brief's dated "Update" sections written after `since`, as they stand in the file. */
+export function briefUpdatesSince(text: string, since: string): string {
+  return text
+    .split(/^(?=## Update \S+$)/m)
+    .filter((s) => Date.parse(/^## Update (\S+)$/m.exec(s)?.[1] ?? '') > Date.parse(since) && s.startsWith('## Update '))
+    .map((s) => s.trim())
+    .join('\n\n');
+}
+
+/** What a resumed agent is told about the brief: its session holds the instructions from before these updates. */
+export const renderBriefNews = (updates: string, file: string): string =>
+  `The brief gained this since you last started. It is newer than your instructions and the plan, so follow it where they differ. The whole brief is in ${file}.\n\n${updates}`;
+
 export interface JobContextInput {
   job: Job;
   agent: Pick<AgentRecord, 'id' | 'role' | 'kind' | 'phase' | 'attempts'>;

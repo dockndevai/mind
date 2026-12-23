@@ -43,6 +43,21 @@ describe('a tool call that needs approval', () => {
     expect(parked.agents.find((a) => a.id === 'builder')).toMatchObject({ status: 'stopped', sessionId: expect.any(String) });
   });
 
+  it('tells the resumed agent what the brief gained while it waited, and not what it already knew', async () => {
+    let clock = Date.now();
+    const { h, job, policy, runs } = await setup(needs(), { now: () => new Date((clock += 1000)) });
+    await h.brief(job.id, 'OLD-NEWS');
+    const parked = await h.run(job.id);
+    await h.brief(job.id, 'The class listing is in api.txt.');
+    await (await policy.approvals('p')).resolve(parked.park?.approvals?.[0]?.id as string, 'approve');
+    await h.resumeApproved();
+    await h.run(job.id);
+    const second = buildRuns(runs)[1] as AgentRun;
+    expect(second.continuation).toContain(`approved "${COMMAND}"`);
+    expect(second.continuation).toContain('The class listing is in api.txt.');
+    expect(second.continuation).not.toContain('OLD-NEWS');
+  });
+
   it('runs the phase again on approval, resuming the agent session with the rule added for this job only', async () => {
     const { h, job, policy, runs, home } = await setup(needs());
     const parked = await h.run(job.id);
@@ -60,6 +75,7 @@ describe('a tool call that needs approval', () => {
     expect(second.session).toEqual({ id: sessionBefore, resume: true });
     expect(second.continuation).toContain(`approved "${COMMAND}"`);
     expect(second.scope.allow).toContain(exactBashRule(COMMAND));
+    expect(second.continuation).not.toContain('The brief gained');
     // The grant belongs to this job: the policy a new job gets has no trace of it.
     expect((await openPolicy(home).load('p')).rules.some((r) => r.match.args?.includes('left-pad'))).toBe(false);
     expect(await jobFile(home, job.id, 'agents/builder.prompt.md')).toContain('Add a thing');
@@ -133,17 +149,17 @@ describe('a tool call that needs approval', () => {
   });
 
   it('does not stop a planner that wrote its plan without the command it was refused', async () => {
-    const { h, job, policy, events } = await setup({ behavior: { planner: { denied: ['javap -protected Thing'] } } });
+    const { h, job, policy, events } = await setup({ behavior: { planner: { denied: ['unzip -l lib.jar'] } } });
     const done = await h.run(job.id);
     expect(done.phase).toBe('done');
     expect(done.agents.find((a) => a.id === 'planner')).toMatchObject({ status: 'done', attempts: 1 });
     expect(await (await policy.approvals('p')).list()).toEqual([]);
     expect(events.filter((e) => e.type === 'approval')).toEqual([]);
-    expect((await policy.audit.query({ jobId: job.id })).map((r) => r.action)).toContain('Bash: javap -protected Thing');
+    expect((await policy.audit.query({ jobId: job.id })).map((r) => r.action)).toContain('Bash: unzip -l lib.jar');
   });
 
   it('still asks when a planner stopped at a refused command with no plan', async () => {
-    const { h, job } = await setup({ behavior: { planner: { needs: 'javap -protected Thing' } } });
+    const { h, job } = await setup({ behavior: { planner: { needs: 'unzip -l lib.jar' } } });
     expect(await h.run(job.id)).toMatchObject({ phase: 'need_human', park: { kind: 'awaiting_approval', from: 'plan' } });
   });
 

@@ -265,6 +265,7 @@ describe('direct mode: housekeeping', () => {
     expect(runs.find((r) => r.role === 'planner')?.scope.allow).not.toContain(`Edit(/${fx.repo}/**)`);
     // Whatever Maven settings this machine has are hidden from the shell and from the Read tool alike.
     for (const r of runs) for (const f of r.sandbox?.denyRead ?? ['no list']) expect(r.scope.deny).toContain(`Read(/${f})`);
-    expect(runs.find((r) => r.role === 'planner')?.env).toEqual({});
+    // A planner looks inside libraries but never builds.
+    expect(runs.find((r) => r.role === 'planner')?.env?.['PATH'] ?? '').not.toContain('/maven/bin');
   });
 });

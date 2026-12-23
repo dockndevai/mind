@@ -73,8 +73,9 @@ const deniedFor = (r: CommandRule, c: RoleCeiling): boolean => r.effect === 'den
 function denyPatterns(r: CommandRule): string[] {
   const base = words(r);
   const any = r.match.anyOf;
-  if (any === undefined || any.some((a) => !a.startsWith('-') || a.includes('*'))) return [bashRule(base)];
-  return any.flatMap((f) => [
+  // `-J*` can be stated as it is. A `*` anywhere else cannot.
+  if (any === undefined || any.some((a) => !a.startsWith('-') || a.slice(0, -1).includes('*'))) return [bashRule(base)];
+  return any.flatMap((f) => f.endsWith('*') ? [`Bash(${[...base, f].join(' ')})`, `Bash(${[...base, '*', f].join(' ')})`] : [
     `Bash(${[...base, f, '*'].join(' ')})`,
     `Bash(${[...base, '*', f, '*'].join(' ')})`,
     `Bash(${[...base, '*', f].join(' ')})`,

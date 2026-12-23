@@ -28,7 +28,7 @@ describe('claudeToolRules', () => {
 
   it('keeps a planner to reading', () => {
     const r = claudeToolRules(policy, 'planner', WT);
-    expect(bash(r.allow).sort()).toEqual(['git blame *', 'git diff *', 'git grep *', 'git log *', 'git ls-files *', 'git rev-parse *', 'git show *', 'git status *', 'git branch --show-current *', 'diff *', 'find *', 'grep *', 'head *', 'ls *', 'pwd *', 'rg *', 'tail *', 'wc *'].sort());
+    expect(bash(r.allow).sort()).toEqual(['git blame *', 'git diff *', 'git grep *', 'git log *', 'git ls-files *', 'git rev-parse *', 'git show *', 'git status *', 'git branch --show-current *', 'diff *', 'find *', 'grep *', 'head *', 'javap *', 'ls *', 'pwd *', 'rg *', 'tail *', 'wc *'].sort());
   });
 
   it('denies git push and the other ways to publish for a builder', () => {

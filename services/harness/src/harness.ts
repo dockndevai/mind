@@ -36,9 +36,10 @@ import { transitionEvents, type EventSink } from './events.js';
 import { paths, readHarnessConfig, readProjectConfig, readTiers } from './files.js';
 import { changedFiles, currentBranch, head, pullFastForward, pushBranch, pushTarget, upstreamOf } from './checkout.js';
 import { changedLines, commitLeftovers, commitsAhead, git } from './git.js';
-import { assemblePrompt, readRoleTemplate, renderBrief, renderHelperOutputs, renderJobContext, SAFETY_RULES } from './instructions.js';
+import { assemblePrompt, briefUpdatesSince, readRoleTemplate, renderBrief, renderBriefNews, renderHelperOutputs, renderJobContext, SAFETY_RULES } from './instructions.js';
 import { ledgerEntries } from './ledger.js';
 import { answerWord, lastPhaseFinish, phasesOf } from './machine.js';
+import { prepareJavap } from './javap.js';
 import { mavenSecrets, prepareMaven } from './maven.js';
 import { neighbours, planOverlap, renderOtherWork } from './parallel.js';
 import { openProjects } from './projects.js';
@@ -431,8 +432,14 @@ export function openHarness(deps: HarnessDeps) {
     const policyFor = await loadPolicy(home, job.project);
     const session = resuming === undefined ? { id: randomUUID(), resume: false } : { id: resuming.sessionId, resume: true };
     const sandbox = await sandboxPlan(job, spec, ctx, policyFor.network?.allowedDomains ?? []);
-    // An agent that only reads never builds, so it gets no Maven.
-    const env = sandbox === undefined || READ_ONLY_ROLES[spec.role] === 0 ? {} : await prepareMaven(await realpath(jobDir), homedir(), process.env['PATH'] ?? '');
+    // An agent that only reads never builds, so it gets no Maven. It still looks inside libraries.
+    const realJobDir = await realpath(jobDir);
+    const path = process.env['PATH'] ?? '';
+    const maven = sandbox === undefined || READ_ONLY_ROLES[spec.role] === 0 ? {} : await prepareMaven(realJobDir, homedir(), path);
+    const env = { ...maven, ...(await prepareJavap(realJobDir, maven['PATH'] ?? path, process.env['JAVA_HOME'])) };
+    // A resumed session still holds the brief as it was, so what was added since has to be told.
+    const lastStart = job.agents.find((a) => a.id === spec.id)?.startedAt;
+    const news = resuming === undefined || lastStart === undefined ? '' : briefUpdatesSince((await readText(join(jobDir, 'brief.md'))) ?? '', lastStart);
     const scope = claudeToolRules(policyFor, spec.role, spec.worktree, {
       jobDir,
       deliverables: spec.deliverables,
@@ -460,7 +467,7 @@ export function openHarness(deps: HarnessDeps) {
       scope: { ...scope, deny: [...scope.deny, ...(sandbox?.denyRead ?? []).map((f) => `Read(/${f})`)] },
       env,
       session,
-      ...(resuming === undefined ? {} : { continuation: resuming.note }),
+      ...(resuming === undefined ? {} : { continuation: news === '' ? resuming.note : `${resuming.note}\n\n${renderBriefNews(news, join(jobDir, 'brief.md'))}` }),
       ...(sandbox === undefined ? {} : { sandbox }),
       deliverables: spec.deliverables,
     };
