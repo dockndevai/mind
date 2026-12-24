@@ -3,7 +3,6 @@ import type { OrchestratorContext, OrchestratorStep, PlannedStep, Step, StepCont
 import { execAllowlist } from './exec-allowlist.js';
 import { mcpServers } from './mcp-servers.js';
 import { memoryPlugins } from './memory-plugins.js';
-import { openHands } from './openhands.js';
 import { orchestratorDelegation } from './orchestrator-delegation.js';
 import { mindConfig } from './mind-config.js';
 import { mindExtensions } from './mind-extensions.js';
@@ -50,7 +49,6 @@ const ORDER: Array<{ home: Step; when?: (answers: SetupAnswers) => boolean } | {
   { home: instantAck },
   { home: notifyTarget },
   { home: mindConfig },
-  { home: openHands, when: (answers) => answers.openhands },
 ];
 
 const eachId = (id: StepId): boolean => (ORCHESTRATOR_STEP_IDS as readonly StepId[]).includes(id);

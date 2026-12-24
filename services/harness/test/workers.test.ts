@@ -146,6 +146,8 @@ describe('a job on a remote worker', () => {
     const id = parked.park?.approvals?.[0]?.id as string;
     const mirrored = await until('the request on the coordinator', async () => (await (await openPolicy(t.coordinator).approvals()).get(id)) ?? undefined);
     expect(mirrored).toMatchObject({ status: 'pending', jobId: created.id, action: 'pnpm add left-pad' });
+    // The request is stored first and announced after.
+    await until('the notice', async () => (t.events.some((e) => e.type === 'approval') ? true : undefined));
     expect(t.events.filter((e) => e.type === 'approval')).toEqual([expect.objectContaining({ type: 'approval', id, job: created.id })]);
     // `mind approve` and `mind_approval_answer` both resolve the request in the coordinator's store.
     await (await openPolicy(t.coordinator).approvals()).resolve(id, 'approve', 'user');

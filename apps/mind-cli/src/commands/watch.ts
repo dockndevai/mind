@@ -32,8 +32,6 @@ export interface WatchOptions {
   reflect?: (home: string, now: Date) => Promise<unknown>;
   /** Carries out the GitHub writes the user has said yes to, wherever they said it. Without it the watcher leaves triage alone. */
   settleTriage?: (home: string) => Promise<unknown>;
-  /** Keeps the OpenHands desk running, so a link to it works whenever the user opens one. Without it only jobs start the desk. */
-  desk?: (home: string) => Promise<unknown>;
   /** Rebuilds the knowledge graph when it is due. It is told every sweep and decides itself; a sweep never waits on it. Without it the watcher leaves the graph alone. */
   graph?: (home: string, now: Date) => Promise<unknown>;
   /** The system steward's turn: runs the health checks when they are due and sends the alerts and the morning report through `send`. Without it the watcher leaves system health alone. */
@@ -89,7 +87,6 @@ export async function runWatch(
     opts.syncZone?.();
     // Not awaited: a scan takes tens of seconds and must never hold up a sweep or fail it.
     if (opts.rescan !== undefined) void opts.rescan(opts.home).catch(() => undefined);
-    if (opts.desk !== undefined) void opts.desk(opts.home).catch(() => undefined);
     if (opts.graph !== undefined) void opts.graph(opts.home, (opts.now ?? (() => new Date()))()).catch(() => undefined);
     if (opts.reflect !== undefined) await opts.reflect(opts.home, (opts.now ?? (() => new Date()))()).catch(() => undefined);
     if (opts.settleTriage !== undefined) await opts.settleTriage(opts.home).catch(() => undefined);

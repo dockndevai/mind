@@ -1,7 +1,7 @@
 import { stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { JOB_TYPES, MAX_BRIEF_CHARS, RUNNERS, estimateSentence, isActive, jobId, type Job } from '@openclaw-mind/contracts';
-import { deskLinks, deskUrl, estimateJob, estimateNew, isStopped, latestProgress, openProjects, resumeAll, stopAll, type Harness, type ProgressLine } from '@openclaw-mind/harness';
+import { JOB_TYPES, MAX_BRIEF_CHARS, estimateSentence, isActive, jobId, type Job } from '@openclaw-mind/contracts';
+import { estimateJob, estimateNew, isStopped, latestProgress, openProjects, readFailures, resumeAll, stopAll, type Harness, type ProgressLine } from '@openclaw-mind/harness';
 import { openPolicy } from '@openclaw-mind/policy';
 import { z } from 'zod';
 import type { JobRunner } from './runner.js';
@@ -14,7 +14,6 @@ export function parseInput<S extends z.ZodType>(schema: S, input: unknown): z.ou
 }
 
 /** The engines an orchestrator may choose between. The stub is for tests. */
-export const ENGINES = RUNNERS.filter((r) => r !== 'stub');
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 const id = jobId.max(128);
@@ -28,7 +27,6 @@ export const newInput = z
     type: z.enum(JOB_TYPES).optional(),
     tags: z.array(text(32)).max(10).optional(),
     planFirst: z.boolean().optional(),
-    runner: z.enum(ENGINES).optional(),
     brief: text(MAX_BRIEF_CHARS).optional(),
   })
   .strict()
@@ -103,7 +101,7 @@ async function runInBackground(ex: Execution, job: Job): Promise<boolean> {
 
 /** `orchestrator` is the agent that called the tool, as OpenClaw reports it. The job records it so its notices come back through that agent. */
 export async function jobNew(ex: Execution, input: unknown, orchestrator?: string) {
-  const { repo, project, title, type, tags, planFirst, brief, runner } = parseInput(newInput, input);
+  const { repo, project, title, type, tags, planFirst, brief } = parseInput(newInput, input);
   const entry = project === undefined ? undefined : await openProjects(ex.home).read(project);
   if (project !== undefined && entry === undefined) throw new Error(`There is no project ${project}. Ask the user which one they mean, or register it with \`mind project add\`.`);
   const remote = entry?.worker !== undefined;
@@ -115,23 +113,21 @@ export async function jobNew(ex: Execution, input: unknown, orchestrator?: strin
   }
   await ex.runner.ensureAvailable();
   const job = await ex.harness
-    .create({ repo: where ?? '', ...(project === undefined ? {} : { project }), title, ...(runner === undefined ? {} : { runner }), ...(orchestrator === undefined ? {} : { orchestrator }), ...(type === undefined ? {} : { type }), ...(tags === undefined ? {} : { tags }), ...(planFirst === undefined ? {} : { planFirst }), ...(brief === undefined ? {} : { brief }) })
+    .create({ repo: where ?? '', ...(project === undefined ? {} : { project }), title, ...(orchestrator === undefined ? {} : { orchestrator }), ...(type === undefined ? {} : { type }), ...(tags === undefined ? {} : { tags }), ...(planFirst === undefined ? {} : { planFirst }), ...(brief === undefined ? {} : { brief }) })
     .catch((e: unknown) => {
       throw new Error(`Cannot start a job in ${remote ? `project ${project}` : where}: ${e instanceof Error ? e.message : String(e)}${remote ? '' : '. A job needs a local git repository with at least one commit.'}`);
     });
   const started = await runInBackground(ex, job);
   const estimate = await estimateFor(ex, { type: job.type, project: job.project, ...(job.repo === '' ? {} : { repo: job.repo }) });
   const what = `${job.type} job ${job.id} for project ${job.project}${job.worker === undefined ? '' : ` on worker ${job.worker}`}`;
-  const desk = job.runner === 'openhands' && job.worker === undefined ? await deskUrl(ex.home) : undefined;
   return {
     ...summary(job),
-    ...(desk === undefined ? {} : { desk }),
     estimate,
     message: `${
       started || job.worker !== undefined
         ? `Started ${what}. It runs in the background${job.planFirst ? ' and holds after the plan for your approval' : ''}. Ask for its status any time.`
         : `Created ${what}. It is ${describe(job)} and starts when the project has a free slot.`
-    } Tell the user what to expect: ${estimateSentence(estimate)}${desk === undefined ? '' : ` It runs on OpenHands: they can watch it live at ${desk}, on this Mac only.`}`,
+    } Tell the user what to expect: ${estimateSentence(estimate)}`,
   };
 }
 
@@ -154,11 +150,13 @@ export async function jobStatus(ex: Execution, input: unknown) {
     const job = await ex.harness.jobs.read(jobIdArg);
     const lines = await latestProgress(ex.home, job.id);
     const newest = lines[0];
-    const links = await deskLinks(ex.harness.jobs.dir(job.id));
+    // One failure is enough to act on, and commands that run the same tests repeat it.
+    const failures = job.park?.kind === 'verification_failed' || (job.verifyRounds ?? 0) > 0 ? (await readFailures(join(ex.harness.jobs.dir(job.id), 'evidence')).catch(() => [])).slice(0, 1) : [];
     return {
       ...summary(job),
-      agents: job.agents.map((a) => ({ role: a.id, status: a.status, model: a.model, ...(links[a.id] === undefined ? {} : { watch: links[a.id] }), ...progressOf(lines, a.id) })),
+      agents: job.agents.map((a) => ({ role: a.id, status: a.status, model: a.model, ...progressOf(lines, a.id) })),
       timeline: job.history.slice(-5).map((h) => ({ at: h.at, from: h.from, to: h.to, ...(h.note === undefined ? {} : { note: h.note }) })),
+      ...(failures.length === 0 ? {} : { failedTests: failures }),
       message: `Job ${job.id} (${job.title}) is ${describe(job)}.${newest === undefined ? '' : ` Latest from ${newest.agent}${newest.status === 'blocked' ? ' (blocked)' : ''}: ${newest.text}`}`,
     };
   }

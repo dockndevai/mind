@@ -89,7 +89,7 @@ describe('orchestrators in the answers', () => {
 });
 
 describe('mindConfigSchema', () => {
-  const home = { mindHome: '/tmp/mind-home', mcp: 'none', openhands: true };
+  const home = { mindHome: '/tmp/mind-home', mcp: 'none' };
   const banner = { id: 'banner', name: 'Banner', role: 'general work', channel: 'whatsapp', model: 'anthropic/claude-sonnet-5-5' };
 
   it('round-trips a config with several orchestrators and their own records', () => {
@@ -106,6 +106,12 @@ describe('mindConfigSchema', () => {
     expect(mindConfigSchema.parse(JSON.parse(JSON.stringify(config)))).toEqual(config);
   });
 
+  it('reads a config from when setup installed OpenHands', () => {
+    const config = mindConfigSchema.parse({ mindVersion: '0.1.0', answers: { ...home, openhands: true }, orchestrators: [{ ...banner, applied: [], restore: {} }], applied: ['mind-home', 'openhands'], restore: {} });
+    expect(config.answers).toEqual(home);
+    expect(config.applied).toEqual(['mind-home']);
+  });
+
   it('reads the config the single-persona MIND wrote as one orchestrator that owns its own steps and records', () => {
     const legacy = {
       mindVersion: '0.1.0',
@@ -114,7 +120,7 @@ describe('mindConfigSchema', () => {
       restore: { 'whatsapp-channel': 'main', 'persona-tools': '["mind_approval_answer"]', 'mind-extensions': '["mind-core"]', 'mcp-servers': '["context7"]', 'mcp-servers:deny:main': '[]' },
     };
     const config = mindConfigSchema.parse(legacy);
-    expect(config.answers).toEqual({ mindHome: '/tmp/mind-home', openhands: true, mcp: 'claude-code', notify: 'orchestrator' });
+    expect(config.answers).toEqual({ mindHome: '/tmp/mind-home', mcp: 'claude-code', notify: 'orchestrator' });
     expect(config.orchestrators).toEqual([
       {
         ...banner,

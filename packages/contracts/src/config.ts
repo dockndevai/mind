@@ -71,7 +71,8 @@ export const mindConfigSchema = z.preprocess(
       mindVersion: z.string(),
       answers: homeAnswersSchema,
       orchestrators: z.array(orchestratorEntry).min(1),
-      applied: z.array(stepId),
+      // `openhands` was a step until ADR-0022.
+      applied: z.preprocess((v) => (Array.isArray(v) ? v.filter((id) => id !== 'openhands') : v), z.array(stepId)),
       /** What MIND changed that belonged to someone else, keyed by step, so uninstall can put it back. No secrets. */
       restore: restoreSchema,
     })

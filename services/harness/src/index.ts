@@ -19,13 +19,11 @@ export * from './machine.js';
 export * from './javap.js';
 export * from './maven.js';
 export * from './parallel.js';
-export * from './openhands-desk.js';
 export * from './progress.js';
 export * from './projects.js';
 export * from './reflect.js';
 export * from './runner.js';
 export * from './runners/claude.js';
-export * from './runners/openhands.js';
 export * from './runners/stub.js';
 export * from './schedule-launch.js';
 export * from './schedules.js';
@@ -39,9 +37,9 @@ export * from './workers/index.js';
 export * from './worktrees.js';
 
 import { createClaudeRunner } from './runners/claude.js';
-import { createOpenHandsRunner } from './runners/openhands.js';
 import { createStubRunner } from './runners/stub.js';
 import type { RunnerRegistry } from './runner.js';
 
 /** The runners `mind job` chooses between. */
-export const defaultRunners = (): RunnerRegistry => ({ stub: createStubRunner(), claude: createClaudeRunner(), openhands: createOpenHandsRunner() });
+export const defaultRunners = (): RunnerRegistry => ({ stub: createStubRunner(), claude: createClaudeRunner() });
+export { readFailures } from './verify.js';

@@ -18,7 +18,9 @@ cd mind
 ./install.sh
 ```
 
-The script checks prerequisites, installs OpenClaw when it is missing or too old, and starts `mind setup`, which asks a few questions and configures everything else. It is safe to run again.
+The script checks prerequisites, installs OpenClaw when it is missing or too old, and starts `mind setup`, which asks a few questions and configures everything else. It is safe to run again. MIND's agents run on Claude Code, so install it and sign in with `claude auth login` first.
+
+To update later, run `git pull` and `./install.sh --config <your answers file>` while no job is running. See [Updating MIND on this Mac](ONBOARDING.md#updating-mind-on-this-mac).
 
 ### Set up with a coding agent
 
@@ -38,13 +40,11 @@ Each orchestrator has its own workspace, OpenClaw agent, tools, model and channe
 
 ## Watching jobs work
 
-Jobs that change code run on OpenHands, which shows each agent live: its steps, commands and edits, on a board for each project. The orchestrator gives you the link when it starts a job, or open it yourself:
+Each agent a job runs is a Claude Code session named `MIND: <job title> (<agent>)`, and OpenClaw lists it with your other Claude Code sessions. For who is working on what, ask the orchestrator in chat, or run:
 
 ```bash
-mind desk
+mind job status <id>
 ```
-
-It opens on this machine only and cannot change a job. Setup installs it in MIND home (about 1 GB); answer no, or put `"openhands": false` in the answers file, to go without. The agents are Claude Code under MIND's rules either way.
 
 ## Hearing from MIND
 

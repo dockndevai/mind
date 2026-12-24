@@ -1,6 +1,6 @@
 # 0021. OpenHands shows jobs, and Claude Code stays in the harness
 
-Status: accepted
+Status: superseded by [ADR-0022](0022-jobs-run-on-claude-code-and-show-in-openclaw.md)
 
 ## Context
 

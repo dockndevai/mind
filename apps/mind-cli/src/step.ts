@@ -1,6 +1,5 @@
 import type { ClaudeCodeProbe, Orchestrator, SetupAnswers, StepId } from '@openclaw-mind/contracts';
 import type { MindExtension } from './extensions.js';
-import type { OpenHandsInstaller } from './openhands.js';
 import type { OpenClaw } from './openclaw/port.js';
 import type { BuildRuntime } from './runtime.js';
 
@@ -24,7 +23,6 @@ export interface StepContext {
   extensions: readonly MindExtension[];
   /** Makes the files of the runtime setup installs into MIND home. */
   buildRuntime: BuildRuntime;
-  openHands: OpenHandsInstaller;
   /** Whether the Claude Code CLI is installed and logged in on this machine. */
   claudeCode: ClaudeCodeProbe;
   /** Only ever held in memory. Absent when the user has not supplied one. */

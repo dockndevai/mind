@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import type { Deps, Prompts } from '../src/deps.js';
 import { MIND_EXTENSIONS, type MindExtension } from '../src/extensions.js';
 import { mcpPolicyFile, templatesDir } from '../src/paths.js';
-import type { OpenHandsInstaller, OpenHandsState } from '../src/openhands.js';
 import type { RuntimeFiles } from '../src/runtime.js';
 import { FakeOpenClaw } from './fake-openclaw.js';
 
@@ -14,16 +13,6 @@ export const fakeRuntime: RuntimeFiles = new Map([
   ['mind-runtime.json', '{"mindVersion":"test"}\n'],
   ['templates/roles/builder.md', 'builder\n'],
 ]);
-
-/** Stands in for the 1 GB download: remembers which homes it installed OpenHands in. */
-export function fakeOpenHands(state?: OpenHandsState): OpenHandsInstaller {
-  const homes = new Set<string>();
-  return {
-    state: async (home) => (homes.has(home) ? { kind: 'installed' } : (state ?? { kind: 'missing', reason: 'OpenHands is not installed' })),
-    install: async (home) => void homes.add(home),
-    remove: async (home) => void homes.delete(home),
-  };
-}
 
 export interface Harness {
   deps: Deps;
@@ -53,7 +42,7 @@ const noPrompts = (calls: string[]): Prompts => ({
 });
 
 export async function makeHarness(
-  opts: { fake?: FakeOpenClaw; env?: NodeJS.ProcessEnv; prompts?: Prompts; extensions?: readonly MindExtension[]; openHands?: OpenHandsInstaller } = {},
+  opts: { fake?: FakeOpenClaw; env?: NodeJS.ProcessEnv; prompts?: Prompts; extensions?: readonly MindExtension[] } = {},
 ): Promise<Harness> {
   const fake = opts.fake ?? new FakeOpenClaw();
   const out: string[] = [];
@@ -66,7 +55,6 @@ export async function makeHarness(
     extensions: opts.extensions ?? MIND_EXTENSIONS,
     mcpPolicyFile,
     buildRuntime: async () => fakeRuntime,
-    openHands: opts.openHands ?? fakeOpenHands(),
     homeDir: '/Users/someone',
     platform: 'darwin',
     claudeConfigFile: join(home, '..', 'claude.json'),

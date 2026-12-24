@@ -69,8 +69,6 @@ const homeFields = {
   mcp: z.enum(['claude-code', 'none']).default('none'),
   /** With `mcp: claude-code`, the names of the servers to copy. Unset copies all of them. */
   mcpOnly: z.array(z.string().trim().min(1).max(100)).max(100).optional(),
-  /** Installs OpenHands into MIND home (about 1 GB), so jobs that change code can be watched live on its screen. */
-  openhands: z.boolean().default(true),
   profile: profileSchema.optional(),
   /**
    * How MIND tells the user a job needs them, stalls or ends. `orchestrator` runs the starting orchestrator's own turn
@@ -86,7 +84,13 @@ const homeFields = {
   notifyTarget: z.string().trim().min(1).max(100).optional(),
 };
 
-export const homeAnswersSchema = z.object(homeFields).strict();
+/** Drops answers MIND no longer asks for, so files that still hold one are read. `openhands`: ADR-0022. */
+const dropRetired = (input: unknown): unknown => {
+  if (typeof input !== 'object' || input === null || !('openhands' in input)) return input;
+  return Object.fromEntries(Object.entries(input).filter(([key]) => key !== 'openhands'));
+};
+
+export const homeAnswersSchema = z.preprocess(dropRetired, z.object(homeFields).strict());
 export type HomeAnswers = z.output<typeof homeAnswersSchema>;
 
 const orchestratorList = z
@@ -109,7 +113,7 @@ const legacyPersonaToOrchestrators = (input: unknown): unknown => {
 };
 
 export const setupAnswersSchema = z.preprocess(
-  legacyPersonaToOrchestrators,
+  (input) => legacyPersonaToOrchestrators(dropRetired(input)),
   z.object({ ...homeFields, orchestrators: orchestratorList }).strict(),
 );
 

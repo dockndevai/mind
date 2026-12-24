@@ -9,7 +9,7 @@ import { git } from './git.js';
 import { prepareMaven } from './maven.js';
 import { describeFinding, mergeFindings, redactSecrets, runGitleaks, scanDiff, unallowed, type GitleaksPort } from './secrets.js';
 import type { NewEvent } from './store.js';
-import { evidenceNotes, failureTail, parseTestCommands, readVerifySummary, runVerify, type CommandRunner } from './verify.js';
+import { evidenceNotes, readEvidence, failureTail, parseTestCommands, readVerifySummary, runVerify, type CommandRunner } from './verify.js';
 
 /**
  * ARCHITECTURE: Jobs and phases (Verified done) and Governance (Secret scan). The two gates the harness runs itself,
@@ -154,7 +154,7 @@ export function openGates(deps: GateDeps) {
     async reviewerNotes(job: Job): Promise<string[]> {
       const dir = join(paths(deps.home).jobDir(job.id), 'evidence');
       const summary = await readVerifySummary(dir);
-      return summary === undefined && job.unverified === undefined ? [] : evidenceNotes(summary, dir, job.unverified);
+      return summary === undefined && job.unverified === undefined ? [] : evidenceNotes(summary, dir, job.unverified, (await readEvidence(dir)).filter((e) => e.exitCode === 0).map((e) => e.command));
     },
   };
 }

@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, realpath, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createStubRunner, openHandsPaths, openHarness } from '@openclaw-mind/harness';
+import { createStubRunner, openHarness } from '@openclaw-mind/harness';
 import { ESTIMATE_DEFAULTS } from '@openclaw-mind/contracts';
 import { buildManifest, openBus } from '@openclaw-mind/agents';
 import { describe, expect, it } from 'vitest';
@@ -75,23 +75,6 @@ describe('mind_job_new', () => {
     expect(started).toEqual([{ id: r.id, log: join(home, 'state', 'jobs', r.id, 'run.log') }]);
   });
 
-  it('lets the orchestrator choose OpenHands, and gives the address to watch it at', async () => {
-    const { ex, repo, home } = await fixture();
-    await expect(jobNew(ex, { repo, title: 'Watch me', runner: 'openhands' })).rejects.toThrow(/OpenHands is not installed/);
-    const p = openHandsPaths(home);
-    for (const f of [p.python, p.adapterEntry]) {
-      await mkdir(dirname(f), { recursive: true });
-      await writeFile(f, '');
-    }
-    await writeFile(p.deskFile, '{"port":4797}');
-    await writeFile(p.installed, '{}');
-    const r = await jobNew(ex, { repo, title: 'Watch me' });
-    expect(r).toMatchObject({ runner: 'openhands', desk: 'http://127.0.0.1:4797' });
-    expect(r.message).toContain('watch it live at http://127.0.0.1:4797');
-    expect((await jobNew(ex, { repo, title: 'Plain', runner: 'claude' })).message).not.toContain('watch it live');
-    await expect(jobNew(ex, { repo, title: 'x', runner: 'stub' })).rejects.toThrow(/Invalid input/);
-  });
-
   it('records the agent that called the tool as the job\'s orchestrator, and none when there is no caller', async () => {
     const { ex, repo, harness } = await fixture();
     const byBruce = await jobNew(ex, { repo, title: 'Triage' }, 'bruce');
@@ -157,6 +140,20 @@ describe('mind_job_status', () => {
     const r = await jobStatus(ex, { id: a.id });
     expect(r.message).toContain('needs you: the phase ran past its time limit');
     expect(r).toMatchObject({ timeline: expect.arrayContaining([expect.objectContaining({ to: 'need_human' })]) });
+  });
+
+  it('says which test failed when the harness stopped the job over it', async () => {
+    const { ex, repo, harness } = await fixture();
+    const a = await jobNew(ex, { repo, title: 'Failing one' });
+    const evidence = join(harness.jobs.dir(a.id), 'evidence');
+    await mkdir(evidence, { recursive: true });
+    const stdoutTail = 'building\n[ERROR]   LoginIT.locks:208 expected: <3> but was: <2>\nbye';
+    await writeFile(join(evidence, 'verify-1.json'), JSON.stringify({ command: 'mvn -q test', exitCode: 0, durationMs: 1, stdoutTail: 'an ERROR it expected', stderrTail: '' }));
+    await writeFile(join(evidence, 'verify-2.json'), JSON.stringify({ command: 'mvn verify', exitCode: 1, durationMs: 1, stdoutTail, stderrTail: '' }));
+    expect(await jobStatus(ex, { id: a.id })).not.toHaveProperty('failedTests');
+    const file = join(harness.jobs.dir(a.id), 'job.json');
+    await writeFile(file, JSON.stringify({ ...JSON.parse(await readFile(file, 'utf8')), verifyRounds: 1 }));
+    expect(await jobStatus(ex, { id: a.id })).toMatchObject({ failedTests: [{ command: 'mvn verify', exitCode: 1, output: ['[ERROR]   LoginIT.locks:208 expected: <3> but was: <2>'] }] });
   });
 
   it('names an unknown job and refuses a path-like id', async () => {

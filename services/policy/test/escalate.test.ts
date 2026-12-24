@@ -61,6 +61,28 @@ describe('Maven', () => {
   });
 });
 
+describe('looking inside an archive', () => {
+  it('lets a builder list and print without asking, and never unpack without a yes', () => {
+    const p = defaultPolicy();
+    for (const c of ['unzip -l target/x.jar', "unzip -p /m2/k.jar org/k/Urls.class | strings | grep -iE 'theme'"]) expect(decide(p, as('builder', c)).effect, c).toBe('allow');
+    for (const c of ['unzip target/x.jar', 'unzip -o x.zip -d /tmp/y']) expect(decide(p, as('builder', c)).effect, c).not.toBe('allow');
+    expect(openclawAllowlist(p).patterns).not.toContain('unzip');
+  });
+});
+
+describe('sed', () => {
+  it('runs for a role that changes code, and only prints for the others', () => {
+    const p = defaultPolicy();
+    const edit = "sed -i '' 's#it/a.json#it/b.json#g' src/test/A.java";
+    expect(decide(p, as('builder', edit)).effect).toBe('allow');
+    expect(claudeToolRules(p, 'builder', WT).allow).toContain('Bash(sed *)');
+    expect(decide(p, as('reviewer', edit)).effect).toBe('deny');
+    expect(decide(p, as('reviewer', 'sed -n 1,20p src/A.java')).effect).toBe('allow');
+    expect(claudeToolRules(p, 'reviewer', WT).allow).not.toContain('Bash(sed *)');
+    expect(openclawAllowlist(p).patterns).not.toContain('sed');
+  });
+});
+
 describe('javap', () => {
   const p = defaultPolicy();
   it('runs for every job role without asking, wherever the library is', () => {

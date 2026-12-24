@@ -86,6 +86,12 @@ export function scrubbedEnv(env: NodeJS.ProcessEnv): { env: NodeJS.ProcessEnv; v
 const tail = (text: string, max = TAIL_CHARS): string => (text.length <= max ? text : `[...${text.length - max} characters cut]\n${text.slice(-max)}`);
 const hold = (text: string): string => (text.length <= HOLD_CHARS ? text : text.slice(-HOLD_CHARS));
 
+/**
+ * Gives what it starts the usual file permissions. OpenClaw's Gateway runs with umask 077 and the jobs it starts inherit
+ * that, so without this a build's output is private to the user and a container that mounts it cannot read it.
+ */
+export const USUAL_UMASK = 'umask 022';
+
 /** Runs `command` through `/bin/sh -c` in `cwd`. A command that outlives `timeoutMs` has its whole process group killed. */
 export const runShell: CommandRunner = ({ command, cwd, env, timeoutMs }) =>
   new Promise((resolve) => {
@@ -94,7 +100,7 @@ export const runShell: CommandRunner = ({ command, cwd, env, timeoutMs }) =>
     let stderr = '';
     let timedOut = false;
     let settled = false;
-    const child = spawn('/bin/sh', ['-c', command], { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn('/bin/sh', ['-c', `${USUAL_UMASK}\n${command}`], { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
     const finish = (exitCode: number | null): void => {
       if (settled) return;
       settled = true;
@@ -201,14 +207,40 @@ export async function readVerifySummary(evidenceDir: string): Promise<VerifySumm
 /** What a failure tells the builder: the command and what it printed, scrubbed already. */
 export const failureTail = (e: VerifyEvidence): string => tail([e.stderrTail.trim(), e.stdoutTail.trim()].filter((t) => t !== '').join('\n---- stdout ----\n') || '(no output)');
 
+const FAILURE_LINE = /\b(FAIL(ED|URES?)?|ERROR|error|Error|expected|panic|assert\w*)\b|✗|✘|×|●/;
+const MAX_FAILURE_LINES = 20;
+
+/** The lines of a failed command that say what failed, for someone who asks. Without any that look like it, its last lines. */
+export function failureLines(e: VerifyEvidence): string[] {
+  const all = `${e.stderrTail}\n${e.stdoutTail}`.split('\n').map((l) => l.trim().slice(0, 300)).filter((l) => l !== '');
+  const telling = [...new Set(all.filter((l) => FAILURE_LINE.test(l)))];
+  // A test tool ends with its summary, so the last ones say the most.
+  return (telling.length > 0 ? telling : all).slice(-MAX_FAILURE_LINES);
+}
+
+/** The commands that failed when the harness last ran the plan's tests, and what they said. */
+export async function readFailures(evidenceDir: string): Promise<{ command: string; exitCode: number | null; timedOut?: true; output: string[] }[]> {
+  return (await readEvidence(evidenceDir)).filter((e) => e.exitCode !== 0).map((e) => ({ command: e.command, exitCode: e.exitCode, ...(e.timedOut === true ? { timedOut: true as const } : {}), output: failureLines(e) }));
+}
+
+/** The commands that ran when the harness last tested the job, in order. */
+export async function readEvidence(evidenceDir: string): Promise<VerifyEvidence[]> {
+  const names = await readdir(evidenceDir).catch(() => [] as string[]);
+  const numbers = names.map((n) => /^verify-(\d+)\.json$/.exec(n)?.[1]).filter((n) => n !== undefined).map(Number).sort((a, b) => a - b);
+  const all = await Promise.all(numbers.map(async (n) => JSON.parse(await readFile(join(evidenceDir, `verify-${n}.json`), 'utf8')) as VerifyEvidence));
+  return all.filter((e) => e.skipped === undefined);
+}
+
 /** The line the reviewer's instructions carry about what the harness ran, from `verify.json`. */
-export function evidenceNotes(summary: VerifySummary | undefined, evidenceDir: string, unverified: string | undefined): string[] {
+export function evidenceNotes(summary: VerifySummary | undefined, evidenceDir: string, unverified: string | undefined, passed: readonly string[] = []): string[] {
   const lines: string[] = [];
   if (summary === undefined) lines.push('The harness has no verification evidence for this job.');
   else {
     lines.push(
       `The harness ran the plan's test commands itself. ${summary.ran} ran, ${summary.failed} failed, ${summary.skipped} skipped by policy; ${summary.passed ? 'all that ran passed' : 'it did not pass'}. The evidence is in ${evidenceDir}: verify.json, and verify-<n>.json with each command's exit code and output.`,
     );
+    // The reviewer's sandbox has no Docker, so a command it cannot repeat may still have run here.
+    if (passed.length > 0) lines.push(`These passed, outside your sandbox and with Docker when it is running: ${passed.map((c) => `\`${c}\``).join(', ')}. When one fails for you only because your sandbox cannot reach Docker, use this evidence.`);
   }
   if (unverified !== undefined) lines.push(`This job is marked unverified: ${unverified}. Say in your review whether that matters for this change.`);
   return lines;

@@ -7,7 +7,9 @@ export const JOB_TYPES = ['feature', 'review', 'cleanup'] as const;
 export const WORK_PHASES = ['intake', 'plan', 'plan_review', 'build', 'test', 'review', 'execute'] as const;
 export const TERMINAL_PHASES = ['done', 'cancelled'] as const;
 export const PHASES = ['queued', ...WORK_PHASES, 'need_human', ...TERMINAL_PHASES] as const;
-export const RUNNERS = ['stub', 'claude', 'openhands'] as const;
+export const RUNNERS = ['stub', 'claude'] as const;
+/** A runner as stored. Jobs from before OpenHands was removed (ADR-0022) carry on with Claude Code, which did their work there too. */
+export const storedRunner = z.preprocess((v) => (v === 'openhands' ? 'claude' : v), z.enum(RUNNERS));
 /**
  * Where a job's agents work (ARCHITECTURE: Worktrees). `direct`: every agent in the project's own checkout, on the
  * branch it has checked out, one after another. `worktree`: each agent in its own git worktree on its own branch.
@@ -290,7 +292,7 @@ export const jobSchema = z.object({
   /** Reviews that said fail, over the job's life. Drives the ledger's `plan_rejected`. */
   planRejections: z.number().int().nonnegative().default(0),
   planFirst: z.boolean(),
-  runner: z.enum(RUNNERS),
+  runner: storedRunner,
   /** Absolute path of the git repository the job works on. */
   repo: nonEmpty,
   /** The commit agents' worktrees start from, resolved when the job was created. A direct-mode job moves it when a pull before the build brings commits. */

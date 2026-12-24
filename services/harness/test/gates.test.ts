@@ -86,6 +86,7 @@ describe('verified done: the harness runs the plan\'s test commands itself', () 
     expect((first.stdoutTail as string).trim()).toBe(repo);
     const reviewer = runs.find((r) => r.role === 'reviewer');
     expect(await readFile(reviewer?.promptFile ?? '', 'utf8')).toContain("The harness ran the plan's test commands itself. 2 ran, 0 failed, 0 skipped by policy; all that ran passed.");
+    expect(await readFile(reviewer?.promptFile ?? '', 'utf8')).toContain('with Docker when it is running: `node -e "console.log(process.cwd())"`, `git status --short`.');
     expect((await readdir(join(home, 'state', 'jobs', job.id, 'evidence'))).sort()).toEqual(['verify-1.json', 'verify-2.json', 'verify.json']);
     const at = (id: string, key: 'startedAt' | 'endedAt'): number => Date.parse(done.agents.find((a) => a.id === id)?.[key] ?? '');
     const verifiedAt = Date.parse((await evidence(job.id, 'verify.json')).at as string);

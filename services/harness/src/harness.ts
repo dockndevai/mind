@@ -45,7 +45,6 @@ import { neighbours, planOverlap, renderOtherWork } from './parallel.js';
 import { openProjects } from './projects.js';
 import { readInitModel } from './runners/claude.js';
 import { isStopped, readStop } from './stop.js';
-import { openHandsReady } from './openhands-desk.js';
 import { runnerFor, type AgentRun, type Denial, type RunHandle, type RunnerRegistry, type RunResult, type SandboxPlan } from './runner.js';
 import { openJobs, TransitionError, type NewEvent } from './store.js';
 import { ensureWorktree, removeWorktree, repoRoot, resolveCommit } from './worktrees.js';
@@ -263,7 +262,7 @@ export function openHarness(deps: HarnessDeps) {
       planRounds: 0,
       planRejections: 0,
       planFirst: input.planFirst ?? false,
-      runner: await chooseRunner(type, input.runner),
+      runner: input.runner ?? 'claude',
       repo,
       baseRef,
       ...(checkout === undefined ? {} : { checkout }),
@@ -276,14 +275,6 @@ export function openHarness(deps: HarnessDeps) {
     if (written !== '') await writeFile(join(p.jobDir(id), 'brief.md'), `${written}\n`);
     await promote(project);
     return jobs.read(id);
-  }
-
-  /** The engine for a new job: the one asked for, else the one `harness.json` sets for its type. A default that is not installed gives way to Claude Code; a request does not. */
-  async function chooseRunner(type: JobType, asked: RunnerId | undefined): Promise<RunnerId> {
-    const want = asked ?? (await readHarnessConfig(home)).runners[type];
-    if (want !== 'openhands' || (await openHandsReady(home))) return want;
-    if (asked === undefined) return 'claude';
-    throw new Error('OpenHands is not installed in this MIND home. Run `mind setup` to install it, or start the job on claude.');
   }
 
   /** A direct-mode job works on the branch the checkout has now, from its HEAD. */

@@ -149,17 +149,17 @@ describe('a tool call that needs approval', () => {
   });
 
   it('does not stop a planner that wrote its plan without the command it was refused', async () => {
-    const { h, job, policy, events } = await setup({ behavior: { planner: { denied: ['unzip -l lib.jar'] } } });
+    const { h, job, policy, events } = await setup({ behavior: { planner: { denied: ['jar tf lib.jar'] } } });
     const done = await h.run(job.id);
     expect(done.phase).toBe('done');
     expect(done.agents.find((a) => a.id === 'planner')).toMatchObject({ status: 'done', attempts: 1 });
     expect(await (await policy.approvals('p')).list()).toEqual([]);
     expect(events.filter((e) => e.type === 'approval')).toEqual([]);
-    expect((await policy.audit.query({ jobId: job.id })).map((r) => r.action)).toContain('Bash: unzip -l lib.jar');
+    expect((await policy.audit.query({ jobId: job.id })).map((r) => r.action)).toContain('Bash: jar tf lib.jar');
   });
 
   it('still asks when a planner stopped at a refused command with no plan', async () => {
-    const { h, job } = await setup({ behavior: { planner: { needs: 'unzip -l lib.jar' } } });
+    const { h, job } = await setup({ behavior: { planner: { needs: 'jar tf lib.jar' } } });
     expect(await h.run(job.id)).toMatchObject({ phase: 'need_human', park: { kind: 'awaiting_approval', from: 'plan' } });
   });
 

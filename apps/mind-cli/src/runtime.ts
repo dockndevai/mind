@@ -2,7 +2,7 @@ import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promise
 import { dirname, join } from 'node:path';
 import { build } from 'esbuild';
 import { MIND_VERSION } from '@openclaw-mind/contracts';
-import { mcpPolicyFile, mindCliFile, openHandsDriver, repoRoot, RUNTIME_MARKER } from './paths.js';
+import { mcpPolicyFile, mindCliFile, repoRoot, RUNTIME_MARKER } from './paths.js';
 
 /** The files of an installed runtime, by path relative to `<MIND home>/runtime`. */
 export type RuntimeFiles = ReadonlyMap<string, string>;
@@ -45,7 +45,6 @@ export const bundleRuntime: BuildRuntime = async () => {
   await filesUnder(join(repoRoot, 'templates', 'roles'), 'templates/roles/', files);
   await filesUnder(join(repoRoot, 'templates', 'workspace'), 'templates/workspace/', files);
   await filesUnder(join(repoRoot, 'templates', 'presets'), 'templates/presets/', files);
-  for (const f of ['driver.py', 'desk.py']) files.set(`openhands/${f}`, await readFile(join(dirname(openHandsDriver), f), 'utf8'));
   files.set('data/mcp-policy.json', await readFile(mcpPolicyFile, 'utf8'));
   return files;
 };

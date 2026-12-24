@@ -5,7 +5,7 @@ import { defineToolPlugin } from 'openclaw/plugin-sdk/tool-plugin';
 import { jsonResult } from 'openclaw/plugin-sdk/tool-results';
 import { Type } from 'typebox';
 import { detachedRunner } from './runner.js';
-import { ENGINES, approvalAnswer, jobAnswer, jobBrief, jobCancel, jobEstimate, jobNew, jobRecover, jobStatus, resumeAllTool, stopAllTool, type Execution } from './tools.js';
+import { approvalAnswer, jobAnswer, jobBrief, jobCancel, jobEstimate, jobNew, jobRecover, jobStatus, resumeAllTool, stopAllTool, type Execution } from './tools.js';
 
 const open = (config: { mindHome: string; mindCli: string }): Execution => ({
   home: config.mindHome,
@@ -20,11 +20,6 @@ const newJobParameters = Type.Object({
   type: Type.Optional(Type.Union(JOB_TYPES.map((t) => Type.Literal(t)), { description: 'feature (default), review or cleanup.' })),
   tags: Type.Optional(Type.Array(Type.String({ minLength: 1, maxLength: 32 }), { maxItems: 10, description: 'Tags such as ui or e2e, which add phases.' })),
   planFirst: Type.Optional(Type.Boolean({ description: 'Hold after the plan until the user approves it.' })),
-  runner: Type.Optional(
-    Type.Union(ENGINES.map((r) => Type.Literal(r)), {
-      description: 'Which engine works on it. Leave it out: MIND picks by the type of work (changing code on openhands, reviews and cleanups on claude). Set it only when the user asks to watch, or for one by name. openhands: the user can watch it live on the OpenHands desk on their Mac. claude: runs without a screen. Both use Claude Code under the same rules and cost the same.',
-    }),
-  ),
   brief: Type.Optional(
     Type.String({
       minLength: 1,
@@ -85,7 +80,7 @@ export default defineToolPlugin({
     tool({
       name: 'mind_job_status',
       label: 'Job status',
-      description: 'Report on one job by id, or on the newest jobs when no id is given. Says which jobs are waiting for the user and why, and for one job the newest progress line each agent posted. Use it when the user asks how a job is going.',
+      description: 'Report on one job by id, or on the newest jobs when no id is given. Says which jobs are waiting for the user and why, and for one job the newest progress line each agent posted and, when its tests failed, what they printed. Use it when the user asks how a job is going.',
       parameters: Type.Object({ id: Type.Optional(jobIdParam('The job id. Omit to list jobs.')) }),
       workspaceAccess: false,
       execute: (params, config) => jobStatus(open(config), params),

@@ -79,13 +79,12 @@ export interface RunHandle {
   stop(): void;
 }
 
-/** How agents are run. ADR-0018 records why none goes through OpenClaw's ACP path: it cannot carry the guarantees a runner here must keep. ADR-0021 is how the OpenHands one keeps them. */
+/** How agents are run. ADR-0018 records why none goes through OpenClaw's ACP path: it cannot carry the guarantees a runner here must keep. */
 export interface AgentRunner {
   readonly id: RunnerId;
   start(run: AgentRun): Promise<RunHandle>;
 }
-/** The built-in runners are always there. An engine that needs its own install, such as OpenHands, is optional. */
-export type RunnerRegistry = Record<'stub' | 'claude', AgentRunner> & Partial<Record<RunnerId, AgentRunner>>;
+export type RunnerRegistry = Record<RunnerId, AgentRunner>;
 
 /** The runner a job asked for, or an error that says it is not set up on this machine. */
 export function runnerFor(runners: RunnerRegistry, id: RunnerId): AgentRunner {

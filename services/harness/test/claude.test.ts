@@ -1,10 +1,12 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { agentEnv, claudeArgs, pushBlockEnv, readResultLine } from '../src/runners/claude.js';
+import { agentEnv, claudeArgs, createClaudeRunner, pushBlockEnv, readResultLine, runCost, sessionTotal } from '../src/runners/claude.js';
 import { claudeToolRules, defaultPolicy } from '@openclaw-mind/policy';
-import type { AgentRun } from '../src/runner.js';
+import type { AgentRun, RunResult } from '../src/runner.js';
+import { runShell } from '../src/verify.js';
 import { fixture, git } from './helpers.js';
 
 const scope = (role: string, team = false) => claudeToolRules(defaultPolicy(), role, '/w/wt', { jobDir: '/h/jobs/j1', deliverables: ['/h/jobs/j1/plan.md'], team });
@@ -100,6 +102,71 @@ describe('resuming and confinement', () => {
   it('reads the turns, and whether Claude Code stopped the run at its spending cap', () => {
     expect(readResultLine('{"type":"result","subtype":"error_max_budget_usd","is_error":true,"total_cost_usd":5.01,"num_turns":12}')).toEqual({ isError: true, costUsd: 5.01, turns: 12, budgetHit: true });
     expect(readResultLine('{"type":"result","subtype":"success","is_error":false,"num_turns":4}')).toEqual({ isError: false, turns: 4 });
+  });
+});
+
+describe('what a run cost', () => {
+  const init = (fields: object): string => JSON.stringify({ type: 'system', subtype: 'init', ...fields });
+  const result = (cost: number): string => JSON.stringify({ type: 'result', is_error: false, total_cost_usd: cost });
+
+  it('counts only what a resumed run added to its session, also after a log that names none', () => {
+    for (const first of [{ session_id: 'a' }, {}]) {
+      const before = [init(first), result(0.71), init(first), result(0.76), ''].join('\n');
+      expect(sessionTotal(before)).toBe(0.76);
+      expect(runCost(before, [init({ session_id: 'a' }), result(2.53)].join('\n'))).toBeCloseTo(1.77, 6);
+    }
+  });
+  it('counts a new session in full, also when it costs more than the one before it', () => {
+    expect(runCost([init({ session_id: 'a' }), result(0.2)].join('\n'), [init({ session_id: 'b' }), result(0.9)].join('\n'))).toBe(0.9);
+    expect(runCost(result(0.9), result(0.2))).toBe(0.2);
+  });
+  it('has no cost for a run that ended before it could report one', () => {
+    expect(runCost(result(0.9), init({ session_id: 'a' }))).toBeUndefined();
+  });
+});
+
+describe('a run', () => {
+  /** A stand-in for `claude`: makes a file, records its environment and prints a result. */
+  async function fakeRun(): Promise<(resultLine: string, exit?: number) => Promise<RunResult & { dir: string }>> {
+    const dir = await mkdtemp(join(tmpdir(), "mind it's-"));
+    const [wt, jobDir] = [join(dir, 'wt'), join(dir, 'job')];
+    await mkdir(wt);
+    await mkdir(jobDir);
+    await writeFile(join(jobDir, 'prompt.md'), 'do it');
+    const run: AgentRun = {
+      jobId: 'j1', agentId: 'builder', role: 'builder', phase: 'build', attempt: 1, round: 0, title: 't', model: 'm', maxBudgetUsd: 2, scope: scope('builder'), deliverables: [], timeoutMs: 10_000,
+      cwd: wt, jobDir, promptFile: join(jobDir, 'prompt.md'), logFile: join(jobDir, 'logs', 'builder.log'), pidFile: join(jobDir, 'logs', 'builder.pid'), session: { id: 'a', resume: false },
+    };
+    return async (resultLine, exit = 0) => {
+      const bin = join(dir, 'claude');
+      await writeFile(bin, `#!/bin/sh\nenv > ../env.txt\nrm -f built.jar\ntouch built.jar\necho '{"type":"system","subtype":"init","session_id":"a","model":"m"}'\necho '${resultLine}'\nexit ${exit}\n`, { mode: 0o755 });
+      const handle = await createClaudeRunner(bin, { PATH: process.env['PATH'], GH_TOKEN: 'secret' }).start(run);
+      return { ...(await handle.done), dir };
+    };
+  }
+
+  it('makes files a container can read, whatever umask the service that started the job has', async () => {
+    const start = await fakeRun();
+    const old = process.umask(0o077);
+    try {
+      const r = await start('{"type":"result","is_error":false,"total_cost_usd":0.25,"num_turns":3}');
+      expect(r).toMatchObject({ code: 0, model: 'm', costUsd: 0.25, turns: 3 });
+      expect((await stat(join(r.dir, 'wt', 'built.jar'))).mode & 0o777).toBe(0o644);
+      expect(await readFile(join(r.dir, 'env.txt'), 'utf8')).not.toContain('GH_TOKEN');
+      expect((await runShell({ command: 'umask', cwd: r.dir, env: {}, timeoutMs: 5000 })).stdout.trim()).toMatch(/^0*22$/);
+    } finally {
+      process.umask(old);
+    }
+  });
+
+  it('charges a second attempt for its own work, and reports nothing from the first when it is cut short', async () => {
+    const start = await fakeRun();
+    expect(await start('{"type":"result","is_error":false,"total_cost_usd":0.75,"permission_denials":[{"tool_name":"Bash","tool_input":{"command":"x"}}]}')).toMatchObject({ costUsd: 0.75 });
+    expect(await start('{"type":"result","is_error":false,"total_cost_usd":1}')).toMatchObject({ costUsd: 0.25 });
+    const cut = await start('stopped', 143);
+    expect(cut).toMatchObject({ code: 143 });
+    expect(cut.costUsd).toBeUndefined();
+    expect(cut.denials).toBeUndefined();
   });
 });
 

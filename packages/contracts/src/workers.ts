@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { jobId } from './agents.js';
 import { alertSchema } from './harness.js';
-import { JOB_TYPES, MAX_BRIEF_CHARS, RUNNERS } from './jobs.js';
+import { JOB_TYPES, MAX_BRIEF_CHARS, storedRunner } from './jobs.js';
 import { approvalSchema } from './policy.js';
 
 /**
@@ -41,8 +41,8 @@ export const workerCommandSchema = z.discriminatedUnion('type', [
       type: z.enum(JOB_TYPES).optional(),
       tags: z.array(nonEmpty.max(32)).max(10).default([]),
       planFirst: z.boolean().default(false),
-      /** Unset leaves it to the worker's own settings and what is installed there. */
-      runner: z.enum(RUNNERS).optional(),
+      /** Unset means `claude`. */
+      runner: storedRunner.optional(),
       issue: nonEmpty.max(64).optional(),
       orchestrator: nonEmpty.max(128).optional(),
       baseRef: nonEmpty.max(256).optional(),

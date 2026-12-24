@@ -54,6 +54,13 @@ function readRules(): Draft[] {
   // For jobs only: the persona's shell has no sandbox, and its allowlist goes by program name.
   out.push(rule('read-javap', 'javap', [], 0, 'allow', 'Prints what a compiled Java class declares.', { roles: JOB_ROLES }));
   out.push(rule('javap-jvm-option', 'javap', [], 3, 'deny', 'javap -J passes options to the Java machine, which can load and run code.', { anyOf: ['-J*'], locked: true }));
+  out.push(rule('read-strings', 'strings', [], 0, 'allow', 'Prints the text in a file.', { roles: JOB_ROLES }));
+  // Only listing and printing: any other unzip writes files.
+  out.push(rule('read-unzip-list', 'unzip', ['-l'], 0, 'allow', 'Lists what is in an archive.', { roles: JOB_ROLES }));
+  out.push(rule('read-unzip-print', 'unzip', ['-p'], 0, 'allow', 'Prints a file from an archive without unpacking it.', { roles: JOB_ROLES }));
+  // A role that changes code can already run `node` in the same sandbox, so `sed` adds nothing it could not do.
+  out.push(rule('read-sed', 'sed', ['-n'], 0, 'allow', 'Prints lines of a file.', { roles: JOB_ROLES }));
+  out.push(rule('edit-sed', 'sed', [], 1, 'allow', 'Prints or edits files in the worktree.', { when: IN_WORKTREE, writes: true, roles: JOB_ROLES }));
   out.push(rule('read-cd', 'cd', [], 0, 'allow', 'Changes the directory later commands in the line run in.'));
   out.push(rule('read-command-v', 'command', ['-v'], 0, 'allow', 'Looks up a program without running it.', { roles: PERSONA }));
   out.push(rule('git-output-file', 'git', [], 3, 'deny', 'git --output writes its result to a file, wherever that is.', { anyOf: ['--output'], writes: true, locked: true }));

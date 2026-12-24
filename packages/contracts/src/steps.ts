@@ -22,7 +22,6 @@ export const STEP_IDS = [
   'instant-ack',
   'notify-target',
   'mind-config',
-  'openhands',
 ] as const;
 
 export type StepId = (typeof STEP_IDS)[number];

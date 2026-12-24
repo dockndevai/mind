@@ -3,6 +3,7 @@ import { closeSync, openSync } from 'node:fs';
 import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { AgentRun, AgentRunner, Denial, RunHandle, RunResult } from '../runner.js';
+import { USUAL_UMASK } from '../verify.js';
 
 /** Credentials a coding agent has no business holding. */
 const WITHHELD = ['GH_TOKEN', 'GITHUB_TOKEN', 'GITLAB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'NPM_TOKEN', 'NODE_AUTH_TOKEN'];
@@ -149,14 +150,48 @@ export function readResultLine(log: string): ResultLine | undefined {
 }
 
 /**
+ * What the session that a log ends in has cost so far. Claude Code reports a session's running total on every
+ * `result` line, also after a resume, and each attempt of an agent appends to the same log.
+ */
+export function sessionTotal(log: string): number {
+  let total = 0;
+  let session: string | undefined;
+  for (const line of log.split('\n')) {
+    if (!line.startsWith('{') || !(line.includes('"subtype":"init"') || line.includes('"type":"result"'))) continue;
+    try {
+      const e = JSON.parse(line) as { type?: unknown; subtype?: unknown; session_id?: unknown; total_cost_usd?: unknown };
+      if (e.type === 'system' && e.subtype === 'init') {
+        const id = typeof e.session_id === 'string' ? e.session_id : undefined;
+        // Logs from before ADR-0022 name no session. What follows one carries it on.
+        if (id !== undefined && session !== undefined && id !== session) total = 0;
+        session = id ?? session;
+      } else if (e.type === 'result' && typeof e.total_cost_usd === 'number') total = e.total_cost_usd;
+    } catch {
+      // not a JSON line
+    }
+  }
+  return total;
+}
+
+/** What one run cost, from the log before it and what it added. */
+export function runCost(before: string, added: string): number | undefined {
+  const reported = readResultLine(added)?.costUsd;
+  if (reported === undefined) return undefined;
+  const init = added.split('\n').find((l) => l.startsWith('{') && l.includes('"subtype":"init"'));
+  const earlier = sessionTotal(init === undefined ? before : `${before}\n${init}`);
+  // A total below the earlier one can only belong to a new session.
+  return reported >= earlier ? Math.round((reported - earlier) * 1e9) / 1e9 : reported;
+}
+
+/**
  * Starts an agent's process in its worktree and follows it to the end: output streams to `logs/<agent>.log`, the pid
  * goes to `logs/<agent>.pid`, the run is stopped at its timeout, and the result is read from the log's `result` line.
- * Both runners use it, so a stop, a timeout and a cost are handled the same way whichever engine ran the agent.
  */
-export async function runAgentProcess(run: AgentRun, proc: { bin: string; args: string[]; cwd: string; env: Record<string, string>; stdin?: string }): Promise<RunHandle> {
+async function runAgentProcess(run: AgentRun, proc: { bin: string; args: string[]; cwd: string; env: Record<string, string>; stdin?: string }): Promise<RunHandle> {
   await mkdir(dirname(run.logFile), { recursive: true });
+  const before = await readFile(run.logFile).catch(() => Buffer.alloc(0));
   const log = openSync(run.logFile, 'a');
-  const child = spawn(proc.bin, proc.args, { cwd: proc.cwd, env: proc.env, stdio: ['pipe', log, log], detached: true });
+  const child = spawn('/bin/sh', ['-c', `${USUAL_UMASK}; exec "$0" "$@"`, proc.bin, ...proc.args], { cwd: proc.cwd, env: proc.env, stdio: ['pipe', log, log], detached: true });
   if (child.pid !== undefined) await writeFile(run.pidFile, `${child.pid}\n`);
   child.stdin?.on('error', () => undefined);
   child.stdin?.end(proc.stdin ?? '');
@@ -180,14 +215,16 @@ export async function runAgentProcess(run: AgentRun, proc: { bin: string; args: 
     const finish = async (code: number | null): Promise<void> => {
       clearTimeout(timer);
       closeSync(log);
-      const text = await readFile(run.logFile, 'utf8').catch(() => '');
+      // Only what this run wrote: without that, a run that was stopped early would report the attempt before it again.
+      const text = await readFile(run.logFile).then((b) => b.subarray(before.length).toString('utf8'), () => '');
       const result = readResultLine(text);
       const model = readInitModel(text);
+      const costUsd = runCost(before.toString('utf8'), text);
       resolve({
         code: code === 0 && result?.isError === true ? 1 : code,
         timedOut,
         ...(model === undefined ? {} : { model }),
-        ...(result?.costUsd === undefined ? {} : { costUsd: result.costUsd }),
+        ...(costUsd === undefined ? {} : { costUsd }),
         ...(result?.inputTokens === undefined ? {} : { inputTokens: result.inputTokens, outputTokens: result.outputTokens ?? 0 }),
         ...(result?.turns === undefined ? {} : { turns: result.turns }),
         ...(result?.budgetHit === true ? { budget: 'agent_cost' as const } : {}),
