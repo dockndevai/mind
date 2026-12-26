@@ -1,8 +1,8 @@
 {
   "id": "mind-projects",
   "name": "MIND projects",
-  "description": "Lets the persona see the registered projects and their job boards, register a repository as a project, and put one on GitHub as a private repository.",
-  "version": "0.2.1",
+  "description": "Lets the persona see the registered projects and their job boards, register a repository as a project, start a new one in an empty folder, and put one on GitHub as a private repository.",
+  "version": "0.3.0",
   "configSchema": {
     "type": "object",
     "required": [
@@ -23,6 +23,7 @@
     "tools": [
       "mind_projects",
       "mind_project_add",
+      "mind_project_create",
       "mind_repo_create",
       "mind_project_board"
     ]

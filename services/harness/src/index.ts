@@ -11,6 +11,7 @@ export * from './events.js';
 export * from './files.js';
 export * from './git.js';
 export * from './github-repo.js';
+export * from './new-repo.js';
 export * from './harness.js';
 export * from './instructions.js';
 export * from './learning-lessons.js';

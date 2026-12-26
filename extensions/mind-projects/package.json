@@ -1,6 +1,6 @@
 {
   "name": "@openclaw-mind/mind-projects",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "MIND projects extension for OpenClaw: list projects, add or infer one from a repository, show a project board and its job limit, as agent tools",
   "type": "module",
   "license": "Apache-2.0",

@@ -1,4 +1,5 @@
 export * from './checks.js';
+export * from './docker.js';
 export * from './files.js';
 export * from './fixes.js';
 export * from './locks.js';

@@ -1,8 +1,8 @@
 {
   "id": "mind-ops",
   "name": "MIND system steward",
-  "description": "Lets the persona say how the system is doing, read the morning system report and apply the steward's safe fixes. Nothing else changes.",
-  "version": "0.1.2",
+  "description": "Lets the persona say how the system is doing, read the morning system report and apply the steward's safe fixes, and remove unused Docker images once the user has said yes.",
+  "version": "0.2.0",
   "configSchema": {
     "type": "object",
     "required": [
@@ -29,7 +29,8 @@
     "tools": [
       "mind_system_health",
       "mind_system_report",
-      "mind_ops_fix"
+      "mind_ops_fix",
+      "mind_docker_cleanup"
     ]
   }
 }

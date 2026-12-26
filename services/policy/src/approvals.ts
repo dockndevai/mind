@@ -21,6 +21,12 @@ export interface ApprovalRequest {
 /** The actor of a request the harness makes for itself, with no agent in the loop. */
 export const HARNESS_ACTOR = 'harness';
 
+/**
+ * How the rule of a request starts when the persona asked for it in the conversation and is waiting for the answer there.
+ * The watcher sends no notice about one, or the user would be asked twice.
+ */
+export const ASKED_IN_CHAT = 'chat:';
+
 /** The answers that mean yes. Anything else, however polite, means no. */
 const YES = new Set(['approve', 'yes', 'ok']);
 

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { AgentRecord, UserEvent } from '@openclaw-mind/contracts';
 import { createStubRunner, openHarness } from '@openclaw-mind/harness';
 import { createDispatcher, createFakeNotifier } from '@openclaw-mind/notify';
-import { openPolicy } from '@openclaw-mind/policy';
+import { ASKED_IN_CHAT, openPolicy } from '@openclaw-mind/policy';
 import { describe, expect, it } from 'vitest';
 import { runJob, type JobOptions } from '../src/commands/job.js';
 import { runPolicy, type PolicyOptions } from '../src/commands/policy.js';
@@ -48,6 +48,7 @@ async function world(progress: 'quiet' | 'checkpoints' = 'quiet', recovery: { au
     notifier,
     events,
     alive,
+    now,
     advance: (minutes: number): void => void (t += minutes * 60_000),
     stub: (job: string, config: Record<string, unknown>): Promise<void> => writeFile(join(home, 'state', 'jobs', job, 'stub.json'), JSON.stringify(config)),
     newJob: (title: string, extra: { planFirst?: boolean } = {}) => harness.create({ repo, title, runner: 'stub', ...extra }),
@@ -232,6 +233,19 @@ describe('the flaky path on a home nobody has told yet', () => {
     await runWatch({ home, once: true, notifier: flaky }, () => undefined, () => silent);
     await runWatch({ home, once: true, notifier: flaky }, () => undefined, () => silent);
     expect(flaky.sent).toEqual([`"Flaky" is cancelled.\nNo commits made on main in ${repo}. Nothing was reset or thrown away.`]);
+  });
+});
+
+describe('a request the persona made in the conversation', () => {
+  it('is not asked a second time by the watcher, while any other request still is', async () => {
+    const w = await world();
+    const approvals = await openPolicy(w.home, { now: w.now }).approvals();
+    const ask = (action: string, rule: string) => approvals.request({ actor: 'persona', role: 'persona', action, level: 2, rule, reason: 'it changes something' });
+    await ask('docker image rm node:24', `${ASKED_IN_CHAT}docker-cleanup`);
+    await ask('brew upgrade', 'default:unlisted');
+    await w.watch();
+    expect(w.notifier.sent.join('\n')).toContain('brew upgrade');
+    expect(w.notifier.sent.join('\n')).not.toContain('docker image rm');
   });
 });
 

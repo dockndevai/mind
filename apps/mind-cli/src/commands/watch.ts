@@ -2,7 +2,7 @@ import { graphSimilarJobs } from '@openclaw-mind/graph';
 import { approvalEvent, approvalEvents, defaultRunners, openHarness, openWatcher, readHarnessConfig, type Harness, type ScheduleLaunchers, type SweepReport } from '@openclaw-mind/harness';
 import type { UserEvent } from '@openclaw-mind/contracts';
 import { createDispatcher, type Delivery, type Notifier } from '@openclaw-mind/notify';
-import { openPolicy } from '@openclaw-mind/policy';
+import { ASKED_IN_CHAT, openPolicy } from '@openclaw-mind/policy';
 import { rolesDir } from '../paths.js';
 
 type Print = (line: string) => void;
@@ -44,7 +44,7 @@ export interface WatchOptions {
  */
 export async function speak(opts: { home: string; report: SweepReport; notifier: Notifier; now?: () => Date }): Promise<string[]> {
   const dispatcher = createDispatcher({ home: opts.home, notifier: opts.notifier, ...(opts.now === undefined ? {} : { now: opts.now }) });
-  const pending = approvalEvents(await (await openPolicy(opts.home, opts.now === undefined ? {} : { now: opts.now }).approvals()).pending());
+  const pending = approvalEvents((await (await openPolicy(opts.home, opts.now === undefined ? {} : { now: opts.now }).approvals()).pending()).filter((a) => !a.rule.startsWith(ASKED_IN_CHAT)));
   const lines: string[] = [];
   for (const event of [...opts.report.events, ...pending]) {
     const r = await dispatcher.notify(event);

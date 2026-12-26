@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, realpath, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStubRunner, openHarness } from '@openclaw-mind/harness';
 import { describe, expect, it } from 'vitest';
-import { inferProjectName, projectAdd, projectBoard, projects, repoCreate } from '../src/tools.js';
+import { inferProjectName, projectAdd, projectBoard, projectCreate, projects, repoCreate } from '../src/tools.js';
 
 const git = (cwd: string, ...args: string[]): string =>
   execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf8' }).trim();
@@ -74,6 +74,26 @@ describe('mind_project_board', () => {
     const { repo, home } = await fixture();
     await projectAdd(home, { repo, name: 'shop' });
     await expect(projectBoard(home, { name: 'nope' })).rejects.toThrow(/Registered: shop/);
+  });
+});
+
+describe('mind_project_create', () => {
+  it('starts a project a job can run in at once', async () => {
+    const userHome = await realpath(await mkdtemp(join(tmpdir(), 'mind-user-')));
+    const home = join(userHome, 'mind-home');
+    const made = await projectCreate(home, { path: join(userHome, 'Flick') }, { userHome });
+    expect(made).toMatchObject({ repo: join(userHome, 'Flick'), project: { name: 'flick', repos: [join(userHome, 'Flick')] } });
+    const harness = openHarness({ home, runners: { stub: createStubRunner(), claude: createStubRunner() } });
+    expect(await harness.create({ repo: made.repo, title: 'Build it', runner: 'stub' })).toMatchObject({ project: 'flick' });
+  });
+
+  it('makes no folder when the project name is taken', async () => {
+    const userHome = await realpath(await mkdtemp(join(tmpdir(), 'mind-user-')));
+    const home = join(userHome, 'mind-home');
+    await projectCreate(home, { path: join(userHome, 'flick') }, { userHome });
+    await mkdir(join(userHome, 'other'));
+    await expect(projectCreate(home, { path: join(userHome, 'other', 'flick') }, { userHome })).rejects.toThrow(/already a project named flick/);
+    await expect(access(join(userHome, 'other', 'flick'))).rejects.toThrow();
   });
 });
 
