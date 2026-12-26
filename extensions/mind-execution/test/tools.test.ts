@@ -265,6 +265,18 @@ describe('mind_approval_answer', () => {
     expect((await harness.jobs.read(made.id)).phase).toBe('build');
   });
 
+  it('says the job is still waiting when it asked for more than the user has answered', async () => {
+    const { ex, home, repo } = await fixture();
+    const first = await request(home, repo);
+    const { approval } = await openPolicy(home).authorize({ input: { actor: 'builder', role: 'persona', cwd: repo, worktree: repo, command: 'curl https://example.org' }, jobId: 'j1' });
+    const r = await approvalAnswer(ex, { id: first.id, answer: 'approve' });
+    expect(r.message).toContain('Job j1 is NOT running yet: it still waits for one more answer');
+    expect(r).toMatchObject({ waitingApprovals: [{ id: approval?.id, asks: expect.stringContaining('curl https://example.org') }] });
+    const last = await approvalAnswer(ex, { id: approval?.id as string, answer: 'approve' });
+    expect(last.message).not.toContain('NOT running');
+    expect(last).not.toHaveProperty('waitingApprovals');
+  });
+
   it('records a no', async () => {
     const { ex, home, repo } = await fixture();
     const ap = await request(home, repo);

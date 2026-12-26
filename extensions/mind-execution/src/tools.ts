@@ -267,5 +267,13 @@ export async function approvalAnswer(ex: Execution, input: unknown) {
   for (const id of await ex.harness.resumeApproved()) {
     if ((await ex.harness.runnerOf(id)) !== undefined || (await runInBackground(ex, await ex.harness.jobs.read(id)))) resumed.push(id);
   }
-  return { id: done.id, status: done.status, message: `Recorded: request ${done.id} is ${done.status}. ${done.context}${resumed.length === 0 ? '' : ` Job ${resumed.join(', ')} is running again.`}` };
+  // A job that asked for several things stays parked until the last is answered. Say so, or the persona reports it as running.
+  const left = done.jobId === undefined ? [] : (await approvals.pending()).filter((a) => a.jobId === done.jobId);
+  const waiting = left.length === 0 ? '' : ` Job ${done.jobId} is NOT running yet: it still waits for ${left.length === 1 ? 'one more answer' : `${left.length} more answers`} (${left.map((a) => `${a.id}: ${a.action}`).join('; ')}). Record those the user has already agreed to, and ask about the rest now.`;
+  return {
+    id: done.id,
+    status: done.status,
+    ...(left.length === 0 ? {} : { waitingApprovals: left.map((a) => ({ id: a.id, asks: a.context })) }),
+    message: `Recorded: request ${done.id} is ${done.status}. ${done.context}${resumed.length === 0 ? '' : ` Job ${resumed.join(', ')} is running again.`}${waiting}`,
+  };
 }

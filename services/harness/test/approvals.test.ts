@@ -1,5 +1,6 @@
 import { openPolicy, exactBashRule } from '@openclaw-mind/policy';
 import type { UserEvent } from '@openclaw-mind/contracts';
+import { formatForUser } from '../../notify/src/format.js';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -136,10 +137,14 @@ describe('a tool call that needs approval', () => {
   });
 
   it('waits for every request before it resumes', async () => {
-    const { h, job, policy } = await setup({ behavior: { builder: { needs: COMMAND, denied: ['npm install lodash'] } } });
+    const { h, job, policy, events } = await setup({ behavior: { builder: { needs: COMMAND, denied: ['npm install lodash'] } } });
     const parked = await h.run(job.id);
     const ids = (parked.park?.approvals ?? []).map((a) => a.id);
     expect(ids).toHaveLength(2);
+    // One notice asks about both: a second one of the same kind would be held back, and the user would never see it.
+    const asked = events.filter((e) => e.type === 'approval');
+    expect(asked).toHaveLength(1);
+    for (const command of [COMMAND, 'npm install lodash']) expect(formatForUser(asked[0] as UserEvent)).toContain(command);
     const approvals = await policy.approvals('p');
     await approvals.resolve(ids[0] as string, 'approve');
     expect(await h.resumeApproved()).toEqual([]);

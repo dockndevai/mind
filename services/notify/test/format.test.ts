@@ -45,7 +45,7 @@ const FIXTURES: Record<Exclude<UserEventType, 'parked'>, UserEvent[]> & { parked
     { type: 'plan_hold', estimate: { type: 'feature', basis: 'project', basedOn: 4, minutes: { median: 38, p80: 62 }, costUsd: { median: 3.2 }, tokens: { median: 1_900_000 } }, ...base },
   ],
   parked: PARK_KIND_NAMES.map(parked),
-  approval: [{ type: 'approval', id: 'ap_1a2b3c4d', job: J, role: 'builder', action: 'pnpm add left-pad', reason: 'pnpm is not on the list of commands that run without asking.', at }],
+  approval: [{ type: 'approval', id: 'ap_1a2b3c4d', job: J, role: 'builder', action: 'pnpm add left-pad', reason: 'pnpm is not on the list of commands that run without asking.', at }, { type: 'approval', id: 'ap_1a2b3c4d', job: J, role: 'test step', action: 'sh run.sh', also: ['./check.sh'], reason: 'It runs on this Mac.', at }],
   stalled: [{ type: 'stalled', phase: 'build', minutes: 95, ...base }],
   dead_agent: [{ type: 'dead_agent', agent: 'hire-scout', ...base }],
   recovered: [{ type: 'recovered', agent: 'builder', phase: 'build', attempt: 1, max: 2, ...base }],

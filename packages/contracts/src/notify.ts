@@ -121,8 +121,11 @@ export type UserEvent =
   | ({ type: 'plan_hold'; estimate?: JobEstimate } & AboutJob)
   /** Any other reason a job parks for the user. */
   | ({ type: 'parked'; kind: ParkKind; from: AgentPhase; reason: string; missing: string[] } & AboutJob)
-  /** Policy asked the user whether an agent may do something: `action` is the command or named action, `reason` why it asks. */
-  | ({ type: 'approval'; id: string; job?: string; role: string; action: string; reason: string } & About)
+  /**
+   * Policy asked the user whether an agent may do something: `action` is the command or named action, `reason` why it asks.
+   * `also` lists the other actions the same job waits for, so one message asks about all of them.
+   */
+  | ({ type: 'approval'; id: string; job?: string; role: string; action: string; reason: string; also?: string[] } & About)
   /** A phase has run for the escalation time without finishing. */
   | ({ type: 'stalled'; phase: string; minutes: number } & AboutJob)
   /** The sweep found an agent whose process is gone. */

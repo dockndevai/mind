@@ -67,6 +67,8 @@ function readRules(): Draft[] {
   out.push(rule('edit-ffmpeg', 'ffmpeg', [], 1, 'allow', 'Makes media files in the worktree.', { when: IN_WORKTREE, writes: true, roles: JOB_ROLES }));
   for (const p of ['echo', 'printf']) out.push(rule(`edit-${p}`, p, [], 1, 'allow', 'Prints text, or writes it to a file in the worktree.', { when: IN_WORKTREE, writes: true, roles: JOB_ROLES }));
   out.push(rule('edit-chmod-exec', 'chmod', ['+x'], 1, 'allow', 'Marks a file in the worktree as a program.', { when: IN_WORKTREE, writes: true, roles: JOB_ROLES }));
+  // Checks a file or compares two values, and only sets an exit code. A command inside `$( )` is judged on its own.
+  out.push(rule('read-test', 'test', [], 0, 'allow', 'Checks a file or a value.', { roles: JOB_ROLES }));
   out.push(rule('read-cd', 'cd', [], 0, 'allow', 'Changes the directory later commands in the line run in.'));
   out.push(rule('read-command-v', 'command', ['-v'], 0, 'allow', 'Looks up a program without running it.', { roles: PERSONA }));
   out.push(rule('git-output-file', 'git', [], 3, 'deny', 'git --output writes its result to a file, wherever that is.', { anyOf: ['--output'], writes: true, locked: true }));

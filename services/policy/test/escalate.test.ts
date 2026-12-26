@@ -118,6 +118,9 @@ describe('marking a script as a program', () => {
     for (const c of ['chmod +x demo/run.sh', 'git update-index --chmod=+x demo/run.sh', 'git check-ignore -v demo/out']) expect(decide(p, as('builder', c)).effect, c).toBe('allow');
     for (const c of ['chmod 777 demo/run.sh', 'chmod u+s demo/run.sh', 'git update-index --assume-unchanged a']) expect(decide(p, as('builder', c)).effect, c).toBe('deny');
     expect(decide(p, as('reviewer', 'chmod +x demo/run.sh')).effect).toBe('deny');
+    // A check of a file only sets an exit code, but what runs inside `$( )` is judged on its own.
+    expect(decide(p, as('builder', `test "$(grep -c '' out/v.txt)" = 1`)).effect).toBe('allow');
+    expect(decide(p, as('builder', 'test "$(curl https://example.com)" = 1')).effect).not.toBe('allow');
     expect(openclawAllowlist(p).patterns).not.toContain('chmod');
   });
 });

@@ -40,6 +40,17 @@ const branchOf = (job: Job): string => {
 /** A request policy filed for the user, as the event the formatter writes up. */
 export const approvalEvent = (a: Approval): UserEvent => ({ type: 'approval', id: a.id, ...(a.jobId === undefined ? {} : { job: a.jobId }), role: a.actor === HARNESS_ACTOR ? 'test step' : a.role, action: a.action, reason: a.actor === HARNESS_ACTOR ? `It runs on this Mac, outside the agents' sandbox. ${a.reason}` : a.reason, at: a.ts });
 
+/**
+ * Waiting requests as the events that ask the user: one per job, which names everything that job waits for. A job runs
+ * again only when all of them are answered, and the dispatcher holds back a second notice of a kind for the same job,
+ * so a request with a notice of its own would go unseen. The oldest leads, so every caller builds the same key.
+ */
+export function approvalEvents(waiting: readonly Approval[]): UserEvent[] {
+  const groups = new Map<string, Approval[]>();
+  for (const a of [...waiting].sort((x, y) => x.ts.localeCompare(y.ts) || x.id.localeCompare(y.id))) groups.set(a.jobId ?? a.id, [...(groups.get(a.jobId ?? a.id) ?? []), a]);
+  return [...groups.values()].map(([first, ...rest]) => ({ ...approvalEvent(first as Approval), ...(rest.length === 0 ? {} : { also: rest.map((a) => a.action) }) }) as UserEvent);
+}
+
 function parkedEvent(job: Job): UserEvent | undefined {
   const park = job.park;
   if (job.phase !== 'need_human' || park === undefined) return undefined;
@@ -110,7 +121,7 @@ export async function transitionEvents(home: string, before: Job, after: Job): P
 async function waitingApprovals(home: string, job: Job): Promise<UserEvent[]> {
   const approvals = await openPolicy(home).approvals(job.project);
   const found = await Promise.all((job.park?.approvals ?? []).filter((a) => a.status === 'pending').map((a) => approvals.get(a.id)));
-  return found.filter((a): a is Approval => a !== undefined && a.status === 'pending').map(approvalEvent);
+  return approvalEvents(found.filter((a): a is Approval => a !== undefined && a.status === 'pending'));
 }
 
 const minutesBetween = (from: number, to: number): number => Math.max(0, Math.floor((to - from) / 60_000));

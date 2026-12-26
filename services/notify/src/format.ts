@@ -147,6 +147,10 @@ export function formatForUser(event: UserEvent): string {
     case 'parked':
       return parked(event);
     case 'approval':
+      if (event.also !== undefined && event.also.length > 0) {
+        const actions = [event.action, ...event.also];
+        return [mark('ask', `OK for the ${words(event.role)} to run these ${actions.length} commands?`), ...listLines(actions.map((a) => oneLine(a, 80))), sentence(event.reason, QUOTE_MAX, false), `Reply ${reply('yes')} or ${reply('no')} for all of them.`].join('\n');
+      }
       return [mark('ask', `OK for the ${words(event.role)} to run ${reply(oneLine(event.action, 50))}?`), sentence(event.reason, QUOTE_MAX, false), `Reply ${reply('yes')} or ${reply('no')}.`].join('\n');
     case 'stalled': {
       return [mark('problem', `${shortTitle(event.title)} has been in ${words(event.phase)} for ${duration(event.minutes)}.`), `Keep waiting, or reply ${reply('cancel')} to stop it.`].join('\n');
