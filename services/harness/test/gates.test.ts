@@ -168,7 +168,7 @@ describe('verified done: the harness runs the plan\'s test commands itself', () 
     expect(await evidence(job.id, 'verify-1.json')).toMatchObject({ exitCode: 3 });
     const notice = events.at(-1);
     expect(notice).toMatchObject({ type: 'parked', kind: 'verification_failed' });
-    expect(formatForUser(notice as UserEvent)).toContain(`answer ${job.id} accept`);
+    expect(formatForUser(notice as UserEvent)).toContain('reply "accept"');
 
     await h.answer(job.id, 'Accept.');
     const done = await h.run(job.id);
@@ -244,7 +244,7 @@ describe('secret scan: a hit in the work parks the job', () => {
     expect(notice).toMatchObject({ type: 'parked', kind: 'secret_detected', missing: [MASKED] });
     const text = formatForUser(notice);
     expect(text).toContain(MASKED);
-    expect(text).toContain(`answer ${job.id} allow`);
+    expect(text).toContain('Reply "allow"');
     expect(await audit(job.id)).toContainEqual(expect.objectContaining({ actor: 'harness', effect: 'deny', rule: 'secret-scan:aws-access-key', action: `secret scan: ${MASKED}` }));
     // The value is in the user's repository, where they put it. It is in nothing the harness kept.
     expect(await everything(home)).not.toContain(AWS.slice(4));

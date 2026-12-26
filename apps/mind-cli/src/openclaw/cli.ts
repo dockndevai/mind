@@ -129,7 +129,7 @@ export class OpenClawCli implements OpenClaw {
   }
 
   async listSessions(activeMinutes: number): Promise<SessionInfo[]> {
-    return parseSessions(parseJsonOutput(await this.run(['sessions', '--all-agents', '--active', String(activeMinutes), '--json'])));
+    return parseSessions(parseJsonOutput(await this.run(['sessions', '--all-agents', '--active', String(activeMinutes), '--limit', 'all', '--json'])));
   }
 
   async addAgent(id: string, workspace: string): Promise<void> {

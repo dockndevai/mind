@@ -93,11 +93,11 @@ describe('the persona workspace template', () => {
       ...(['missing_outputs', 'agent_failed', 'rounds_exhausted', 'review_blocked', 'review_question', 'parallel_overlap'] as const).map((kind): UserEvent => ({ type: 'parked', kind, from: 'build', reason: 'r', missing: [], job, title: 'T', at: 'x' })),
       { type: 'stalled', phase: 'build', minutes: 90, job, title: 'T', at: 'x' },
       { type: 'dead_agent', agent: 'builder', job, title: 'T', at: 'x' },
-      { type: 'approval', id: 'ap_1a2b3c4d', role: 'builder', action: 'x', reason: 'x is not on the list.', at: 'x' },
+      { type: 'approval', id: 'ap_1a2b3c4d', role: 'builder', action: 'pnpm add x', reason: 'x is not on the list.', at: 'x' },
     ];
-    const replies = new Set(events.flatMap((e) => [...formatForUser(e).matchAll(/\b(approve|deny|answer|cancel) (j-1|ap_1a2b3c4d)\b/g)].map((m) => `${m[1]} ${m[2] === job ? '<job-id>' : '<approval-id>'}`)));
-    expect([...replies].sort()).toEqual(['answer <job-id>', 'approve <approval-id>', 'approve <job-id>', 'cancel <job-id>', 'deny <approval-id>']);
-    for (const form of replies) expect(template, `AGENTS.md does not say what to do with "${form}"`).toContain(`"${form}`);
+    const replies = new Set(events.flatMap((e) => [...formatForUser(e).matchAll(/"([a-z]+)"/g)].map((m) => m[1] as string)));
+    expect([...replies].sort()).toEqual(['cancel', 'go', 'no', 'yes']);
+    for (const form of replies) expect(template, `AGENTS.md does not say what to do with "${form}"`).toContain(`"${form}"`);
     expect(template).toContain('`mind_approval_answer`');
     // The orchestrator acts on a notice: it is told in this session, in its own voice, and settles what it can.
     expect(template).toContain('[MIND notice');

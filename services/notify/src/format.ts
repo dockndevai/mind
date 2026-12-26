@@ -1,5 +1,5 @@
 import type { CheckoutWork, DigestEntry, Expected, JobEstimate, OpsReport, ParkKind, UserEvent } from '@openclaw-mind/contracts';
-import { duration, FIRST_LINE_MAX, QUOTE_MAX, joinAnd, joinOr, jobHandle, listLines, lowerFirst, mark, money, oneLine, plural, reply, sentence, shortTitle, words } from './voice.js';
+import { duration, FIRST_LINE_MAX, QUOTE_MAX, joinAnd, joinOr, listLines, lowerFirst, mark, money, oneLine, plural, reply, sentence, shortTitle, words } from './voice.js';
 
 export { listLines, MAX_LIST_ITEMS } from './voice.js';
 
@@ -8,11 +8,11 @@ const MAX_NOTICE_CHARS = 3500;
 
 type Parked = Extract<UserEvent, { type: 'parked' }>;
 
-/** How a parked job's message opens, and the ask that ends it, by why it parked. `id` is what the user types. */
-function parkedLines(e: Parked, id: string): { lead: string; ask: string } {
+/** How a parked job's message opens, and the ask that ends it, by why it parked. */
+function parkedLines(e: Parked): { lead: string; ask: string } {
   const t = shortTitle(e.title);
-  const retry = `Retry? Reply ${reply(`answer ${id} go`)} or tell me what to change. ${reply(`cancel ${id}`)} stops it.`;
-  const buildAnyway = `Build it anyway? Reply ${reply(`approve ${id}`)}, tell me what to change, or ${reply(`cancel ${id}`)}.`;
+  const retry = `Retry? Reply ${reply('go')} or tell me what to change. ${reply('cancel')} stops it.`;
+  const buildAnyway = `Build it anyway? Reply ${reply('yes')}, tell me what to change, or ${reply('cancel')}.`;
   switch (e.kind) {
     case 'missing_outputs':
     case 'no_verdict':
@@ -26,37 +26,37 @@ function parkedLines(e: Parked, id: string): { lead: string; ask: string } {
     case 'verdict_need_human':
       return { lead: `Plan review on ${t} wants your call.`, ask: buildAnyway };
     case 'parallel_overlap':
-      return { lead: `${t} overlaps another job's files.`, ask: `Build in parallel anyway? Reply ${reply(`answer ${id} go`)}, tell me what to change, or ${reply(`cancel ${id}`)} and restart it later.` };
+      return { lead: `${t} overlaps another job's files.`, ask: `Build in parallel anyway? Reply ${reply('go')}, tell me what to change, or ${reply('cancel')} and restart it later.` };
     case 'review_blocked':
-      return { lead: `${t} didn't pass review.`, ask: `Accept it as is? Reply ${reply(`approve ${id}`)}, tell me what to fix, or ${reply(`cancel ${id}`)}.` };
+      return { lead: `${t} didn't pass review.`, ask: `Accept it as is? Reply ${reply('yes')}, tell me what to fix, or ${reply('cancel')}.` };
     case 'review_question':
-      return { lead: `The reviewer on ${t} needs your call.`, ask: `Reply ${reply(`answer ${id} <your call>`)}, or ${reply(`cancel ${id}`)}.` };
+      return { lead: `The reviewer on ${t} needs your call.`, ask: `Reply with your answer, or ${reply('cancel')}.` };
     case 'awaiting_approval':
-      return { lead: `${t} is waiting on your OK.`, ask: `Reply ${reply(`approve ${id}`)} or ${reply(`deny ${id}`)}.` };
+      return { lead: `${t} is waiting on your OK.`, ask: `Reply ${reply('yes')} or ${reply('no')}.` };
     case 'budget_exceeded':
-      return { lead: `${t} hit its budget.`, ask: `Raise it and carry on? Reply ${reply(`approve ${id}`)}, or ${reply(`cancel ${id}`)}.` };
+      return { lead: `${t} hit its budget.`, ask: `Raise it and carry on? Reply ${reply('yes')}, or ${reply('cancel')}.` };
     case 'plan_hold':
     case 'agent_question':
-      return { lead: `${t} needs an answer.`, ask: `Reply ${reply(`answer ${id} <your answer>`)}, or ${reply(`cancel ${id}`)}.` };
+      return { lead: `${t} needs an answer.`, ask: `Reply with your answer, or ${reply('cancel')}.` };
     case 'dirty_checkout':
-      return { lead: `${t} found uncommitted changes.`, ask: `Build on top of them? Reply ${reply(`answer ${id} go`)} (commit or stash first if you'd rather), or ${reply(`cancel ${id}`)}.` };
+      return { lead: `${t} found uncommitted changes.`, ask: `Build on top of them? Reply ${reply('go')} (commit or stash first if you'd rather), or ${reply('cancel')}.` };
     case 'checkout_blocked':
-      return { lead: `${t} can't get your checkout ready.`, ask: `Sort it out, then reply ${reply(`answer ${id} go`)}. Or ${reply(`cancel ${id}`)}.` };
+      return { lead: `${t} can't get your checkout ready.`, ask: `Sort it out, then reply ${reply('go')}. Or ${reply('cancel')}.` };
     case 'stopped':
       return { lead: `${t} is halted by the kill switch.`, ask: `Reply ${reply('resume')} to bring MIND back.` };
     case 'verification_failed':
-      return { lead: `Tests still fail on ${t}.`, ask: `Tell me what to try and it goes back to the builder, or reply ${reply(`answer ${id} accept`)} to review it unverified. ${reply(`cancel ${id}`)} stops it.` };
+      return { lead: `Tests still fail on ${t}.`, ask: `Tell me what to try and it goes back to the builder, or reply ${reply('accept')} to review it unverified. ${reply('cancel')} stops it.` };
     case 'secret_detected':
-      return { lead: `Possible secrets in ${t}.`, ask: `Not real? Reply ${reply(`answer ${id} allow`)}. Otherwise tell me and the builder removes them, or ${reply(`cancel ${id}`)}.` };
+      return { lead: `Possible secrets in ${t}.`, ask: `Not real? Reply ${reply('allow')}. Otherwise tell me and the builder removes them, or ${reply('cancel')}.` };
     case 'push_approval':
-      return { lead: `${t} is ready to push.`, ask: `Push it? Reply ${reply(`answer ${id} push`)}, or ${reply(`answer ${id} done`)} to finish without pushing.` };
+      return { lead: `${t} is ready to push.`, ask: `Push it? Reply ${reply('push')}, or ${reply('done')} to finish without pushing.` };
   }
 }
 
 const PARK_MARKER: Partial<Record<ParkKind, 'problem' | 'stopped'>> = { secret_detected: 'problem', stopped: 'stopped' };
 
 function parked(e: Parked): string {
-  const { lead, ask } = parkedLines(e, jobHandle(e.job));
+  const { lead, ask } = parkedLines(e);
   const missing = e.kind === 'missing_outputs' || e.kind === 'no_verdict';
   const detail = `${sentence(e.reason)}${e.kind === 'push_approval' ? " Nothing's pushed yet." : e.kind === 'secret_detected' ? ' Values are masked.' : ''}`;
   return [mark(PARK_MARKER[e.kind] ?? 'ask', lead), ...(missing ? [] : [detail]), ...(missing || e.kind === 'secret_detected' ? listLines(e.missing) : []), ask].join('\n');
@@ -133,37 +133,33 @@ function scheduleNotice(e: Extract<UserEvent, { type: 'schedule_notice' }>): str
 /**
  * ARCHITECTURE: Talking to the user. The one place a message to the user is written, in the voice `voice.ts` sets:
  * the point first, in a line that fits a phone's preview; a job by its title, never its id; only what is not zero;
- * and when the user must act, one last line with the exact words to reply. The id appears only there, where it is typed.
+ * and when the user must act, one last line with the exact words to reply. The words are ones a person types on a phone,
+ * never an id: the notice's header tells the orchestrator which job or request the reply is for.
  */
 export function formatForUser(event: UserEvent): string {
   switch (event.type) {
     case 'question': {
-      const id = jobHandle(event.job);
-      return [mark('ask', `The ${words(event.asker)} on ${shortTitle(event.title)} has a question:`), sentence(event.question), `Just reply, or ${reply(`answer ${id} <your answer>`)}.`].join('\n');
+      return [mark('ask', `The ${words(event.asker)} on ${shortTitle(event.title)} has a question:`), sentence(event.question), `Just reply with your answer.`].join('\n');
     }
     case 'plan_hold': {
-      const id = jobHandle(event.job);
-      return [mark('ask', `The plan for ${shortTitle(event.title)} passed review.`), `Nothing's built yet.${event.estimate === undefined ? '' : ` ${estimateLine(event.estimate)}`}`, `Build it? Reply ${reply(`approve ${id}`)}, or tell me what to change.`].join('\n');
+      return [mark('ask', `The plan for ${shortTitle(event.title)} passed review.`), `Nothing's built yet.${event.estimate === undefined ? '' : ` ${estimateLine(event.estimate)}`}`, `Build it? Reply ${reply('yes')}, or tell me what to change.`].join('\n');
     }
     case 'parked':
       return parked(event);
     case 'approval':
-      return [mark('ask', `OK for the ${words(event.role)} to run ${reply(oneLine(event.action, 50))}?`), sentence(event.reason, QUOTE_MAX, false), `Reply ${reply(`approve ${event.id}`)} or ${reply(`deny ${event.id}`)}.`].join('\n');
+      return [mark('ask', `OK for the ${words(event.role)} to run ${reply(oneLine(event.action, 50))}?`), sentence(event.reason, QUOTE_MAX, false), `Reply ${reply('yes')} or ${reply('no')}.`].join('\n');
     case 'stalled': {
-      const id = jobHandle(event.job);
-      return [mark('problem', `${shortTitle(event.title)} has been in ${words(event.phase)} for ${duration(event.minutes)}.`), `Keep waiting, or reply ${reply(`cancel ${id}`)} to stop it.`].join('\n');
+      return [mark('problem', `${shortTitle(event.title)} has been in ${words(event.phase)} for ${duration(event.minutes)}.`), `Keep waiting, or reply ${reply('cancel')} to stop it.`].join('\n');
     }
     case 'dead_agent': {
-      const id = jobHandle(event.job);
-      return [mark('problem', `The ${words(event.agent)} on ${shortTitle(event.title)} died.`), `The job's paused. Retry? Reply ${reply(`answer ${id} go`)}, or ${reply(`cancel ${id}`)}.`].join('\n');
+      return [mark('problem', `The ${words(event.agent)} on ${shortTitle(event.title)} died.`), `The job's paused. Retry? Reply ${reply('go')}, or ${reply('cancel')}.`].join('\n');
     }
     case 'recovered':
       return [mark('resumed', `${shortTitle(event.title)} is running again in ${words(event.phase)}.`), `It stopped when the Mac slept or restarted. Auto-resume ${event.attempt <= event.max ? `${event.attempt} of ${event.max}` : event.attempt}.`].join('\n');
     case 'checkpoint':
       return [`${shortTitle(event.title)}: ${lowerFirst(sentence(event.milestone, 120))}`, `Now in ${words(event.to)}, ${duration(event.elapsedMinutes)}${event.costUsd > 0 ? ` and ${money(event.costUsd)}` : ''} in${against(event.expected)}.`].join('\n');
     case 'blocked': {
-      const id = jobHandle(event.job);
-      return [mark('ask', `The ${words(event.agent)} on ${shortTitle(event.title)} is blocked.`), sentence(event.text), `Tell me what it should do and it goes in the brief, or reply ${reply(`cancel ${id}`)}.`].join('\n');
+      return [mark('ask', `The ${words(event.agent)} on ${shortTitle(event.title)} is blocked.`), sentence(event.text), `Tell me what it should do and it goes in the brief, or reply ${reply('cancel')}.`].join('\n');
     }
     case 'digest': {
       const waiting = event.jobs.filter((j) => j.needsUser).length;
@@ -181,8 +177,8 @@ export function formatForUser(event: UserEvent): string {
           : [
               `Parked on budget: ${joinAnd(parkedOn.map((p) => `${shortTitle(p.title)} (${oneLine(p.reason, 60)})`))}.`,
               parkedOn.length === 1
-                ? `Raise it and carry on? Reply ${reply(`approve ${jobHandle((parkedOn[0] as { job: string }).job)}`)}, or ${reply(`cancel ${jobHandle((parkedOn[0] as { job: string }).job)}`)}.`
-                : `Raise one and carry on? Reply ${joinOr(parkedOn.map((p) => reply(`approve ${jobHandle(p.job)}`)))}. ${reply('cancel <id>')} stops one.`,
+                ? `Raise it and carry on? Reply ${reply('yes')}, or ${reply('cancel')}.`
+                : `Raise them and carry on? Reply ${reply('yes')} for all, or name the ones to raise or cancel.`,
             ];
       return [lead, ...listLines(jobs, 160), ...budget].join('\n');
     }

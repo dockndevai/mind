@@ -50,12 +50,6 @@ export const lowerFirst = (text: string): string => (PLAIN_WORD.test(text) ? tex
 /** A job the way a person names it: its title in quotes, trimmed to about fifty characters at a word boundary. */
 export const shortTitle = (title: string): string => `"${clip(oneLine(title, 500).replace(/[.\s]+$/, ''), TITLE_MAX)}"`;
 
-/**
- * What the user types to refer to a job in a reply. The tools that take a reply (`mind_job_answer`, `mind job
- * answer`) accept only the full id, so that is the handle. It appears only in the reply hint, never in prose.
- */
-export const jobHandle = (job: string): string => job;
-
 /** A command the user types, quoted so it is plain where it starts and ends. */
 export const reply = (words: string): string => `"${words}"`;
 

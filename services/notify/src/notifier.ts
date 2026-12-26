@@ -12,6 +12,8 @@ export interface Notifier {
 export interface NoticeAbout {
   /** The job the message is about. Absent for an approval that no job asked for. */
   job?: string;
+  /** The policy request the message asks about, so a plain yes or no can be matched to it. */
+  approval?: string;
   /** The orchestrator that should speak it, when no job says (a schedule's notice). */
   orchestrator?: string;
   /** The kind of event, such as `question` or `done`. */

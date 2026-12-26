@@ -83,6 +83,17 @@ describe('sed', () => {
   });
 });
 
+describe('ffmpeg', () => {
+  it('lets a job check the version and a builder make media files without asking, and leaves docker blocked', () => {
+    const p = defaultPolicy();
+    for (const c of ['ffmpeg -version | head -1', 'ffprobe -v error demo/out/a.mp4', 'ffmpeg -i a.webm demo/out/a.mp4']) expect(decide(p, as('builder', c)).effect, c).toBe('allow');
+    expect(claudeToolRules(p, 'builder', WT).deny).toContain('Bash(docker *)');
+    expect(decide(p, as('reviewer', 'ffmpeg -version')).effect).toBe('allow');
+    expect(decide(p, as('reviewer', 'ffmpeg -i a.webm b.mp4')).effect).toBe('deny');
+    expect(openclawAllowlist(p).patterns).not.toContain('ffmpeg');
+  });
+});
+
 describe('javap', () => {
   const p = defaultPolicy();
   it('runs for every job role without asking, wherever the library is', () => {

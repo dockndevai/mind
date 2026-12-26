@@ -224,6 +224,47 @@ describe('notices through the orchestrator', () => {
     expect(timeouts[0]).toBeGreaterThan(120_000);
   });
 
+  it('lands in the session the user chats in when OpenClaw gives each sender their own', async () => {
+    const h = await twoOrchestrators({ notifyTarget: 'allowlist:2' });
+    h.fake.otherOwners.set('whatsapp', ['15550100777']);
+    h.fake.config.set('session.dmScope', 'per-channel-peer');
+    const at = (key: string, updatedAt: number) => ({ key, agentId: 'banner', status: 'done', updatedAt });
+    h.fake.sessions = [
+      at('agent:banner:main', 9),
+      at('agent:banner:whatsapp:direct:+15550100123', 8),
+      at('agent:banner:whatsapp:direct:+15550100777', 5),
+      at('agent:banner:whatsapp:default:direct:+15550100777', 3),
+      at('agent:banner:telegram:direct:15550100777', 7),
+      at('agent:bruce:whatsapp:direct:+15550100777', 6),
+    ];
+    const session = async (): Promise<string | undefined> => {
+      const { calls, exec } = recordingExec();
+      await (await resolveNotifier(h.home, { ...h.deps, exec }))?.send('x', { kind: 'test' });
+      return calls[0]?.[calls[0].indexOf('--session-key') + 1];
+    };
+    expect(await session()).toBe('agent:banner:whatsapp:direct:+15550100777');
+    // A session left from an earlier scope is not where the user chats now.
+    h.fake.config.set('session.dmScope', 'main');
+    expect(await session()).toBe('agent:banner:main');
+    // A binding's own scope wins over the one for the whole Gateway.
+    h.fake.config.set('bindings', [{ type: 'route', agentId: 'banner', match: { channel: 'whatsapp' }, session: { dmScope: 'per-channel-peer' } }]);
+    expect(await session()).toBe('agent:banner:whatsapp:direct:+15550100777');
+    // Before the first message, and when OpenClaw cannot list its sessions, the notice still goes out.
+    h.fake.sessions = [];
+    expect(await session()).toBe('agent:banner:main');
+  });
+
+  it('hides the address inside the session on a dry run', async () => {
+    const h = await configured('whatsapp');
+    h.fake.owners.set('whatsapp', '15550100123');
+    h.fake.config.set('session.dmScope', 'per-channel-peer');
+    h.fake.sessions = [{ key: 'agent:jarvis:whatsapp:direct:+15550100123', agentId: 'jarvis', status: 'done', updatedAt: 1 }];
+    const out: string[] = [];
+    await runNotify({ home: h.home, action: 'test', profile: undefined, channel: undefined, account: undefined, dryRun: true }, { ...h.deps, exec: recordingExec().exec }, (l) => out.push(l));
+    expect(out.join('\n')).toMatch(/--session-key agent:jarvis:whatsapp:direct:\*+0123 /);
+    expect(out.join('\n')).not.toContain('15550100123');
+  });
+
   it('keeps the profile the setup used and the notice in one argument', async () => {
     const h = await configured('whatsapp', { profile: 'scratch' });
     h.fake.owners.set('whatsapp', '15550100123');
@@ -328,13 +369,14 @@ describe('the message an orchestrator is given', () => {
   it('carries the notice and the job, and asks for a message the user can read as it is', () => {
     const m = noticeMessage('Job j1 (T) is paused.\nReply: approve j1', { job: 'j1', kind: 'parked' });
     expect(m.startsWith('[MIND notice, job j1]')).toBe(true);
+    expect(noticeMessage('OK?', { job: 'j1', approval: 'ap_1a2b3c4d', kind: 'approval' }).startsWith('[MIND notice, job j1, approval ap_1a2b3c4d]')).toBe(true);
     expect(m).toContain('Reply: approve j1');
     expect(m).toMatch(/not write it/);
     expect(m).toMatch(/sent to the user as it is/);
   });
 
-  it('is built into arguments that name the agent, its main session and the delivery', () => {
-    expect(agentTurnArgs({ agent: 'bruce', channel: 'telegram', target: '777', account: 'bruce', message: 'm' })).toEqual([
+  it('is built into arguments that name the agent, the session and the delivery', () => {
+    expect(agentTurnArgs({ agent: 'bruce', session: 'agent:bruce:main', channel: 'telegram', target: '777', account: 'bruce', message: 'm' })).toEqual([
       'agent', '--agent', 'bruce', '--session-key', 'agent:bruce:main', '--channel', 'telegram', '--to', '777', '--reply-account', 'bruce', '--deliver', '--message', 'm', '--json',
     ]);
     expect(masked('+15550100123')).toBe('********0123');

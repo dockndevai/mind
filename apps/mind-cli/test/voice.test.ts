@@ -85,7 +85,7 @@ describe('what the user is told, exactly once', () => {
     await w.harness.run(job.id);
     expect(w.notifier.sent).toHaveLength(1);
     expect(w.notifier.sent[0]?.split('\n')[0]).toBe('⏸ The builder on "Ask me" has a question:');
-    expect(w.notifier.sent[0]?.split('\n').slice(1)).toEqual(['Formal or casual?', `Just reply, or "answer ${job.id} <your answer>".`]);
+    expect(w.notifier.sent[0]?.split('\n').slice(1)).toEqual(['Formal or casual?', 'Just reply with your answer.']);
     expect(await w.job({ action: 'answer', args: [job.id, 'casual'] })).toBe(0);
     const resumed = await w.harness.run(job.id);
     expect(resumed.phase).toBe('done');
@@ -124,13 +124,13 @@ describe('what the user is told, exactly once', () => {
 
   it('a stall: nothing at 30 minutes, one message at 90, nothing more after', async () => {
     const w = await world();
-    const job = await w.newJob('Slow');
+    await w.newJob('Slow');
     w.advance(31);
     await w.watch();
     expect(w.notifier.sent).toEqual([]);
     w.advance(60);
     await w.watch();
-    expect(w.notifier.sent).toEqual([`⚠️ "Slow" has been in planning for 1h 31m.\nKeep waiting, or reply "cancel ${job.id}" to stop it.`]);
+    expect(w.notifier.sent).toEqual([`⚠️ "Slow" has been in planning for 1h 31m.\nKeep waiting, or reply "cancel" to stop it.`]);
     w.advance(5);
     await w.watch();
     w.advance(120);
@@ -146,7 +146,7 @@ describe('what the user is told, exactly once', () => {
     w.alive.value = false;
     w.advance(3);
     await w.watch();
-    expect(w.notifier.sent).toEqual([`⚠️ The planner on "Crash" died.\nThe job's paused. Retry? Reply "answer ${job.id} go", or "cancel ${job.id}".`]);
+    expect(w.notifier.sent).toEqual([`⚠️ The planner on "Crash" died.\nThe job's paused. Retry? Reply "go", or "cancel".`]);
     expect(w.events).toEqual([]);
     await w.watch();
     expect(w.notifier.sent).toHaveLength(1);
@@ -161,7 +161,7 @@ describe('what the user is told, exactly once', () => {
     await w.watch();
     expect(w.notifier.sent).toHaveLength(1);
     expect(w.notifier.sent[0]).toContain('to run "curl https://example.com"?');
-    expect(w.notifier.sent[0]?.split('\n').at(-1)).toBe(`Reply "approve ${approval?.id}" or "deny ${approval?.id}".`);
+    expect(w.notifier.sent[0]?.split('\n').at(-1)).toBe('Reply "yes" or "no".');
     await (await svc.approvals()).resolve(approval?.id ?? '', 'approve');
     w.advance(30);
     await w.watch();

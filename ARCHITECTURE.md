@@ -698,11 +698,13 @@ A request for a decision names the job, gives the context, then asks. The user's
 
 The 30-minute stall warning and a failing role are not events, and a phase change is one only as a `checkpoint`. A job parked in `awaiting_approval` speaks through its `approval` events, and a `budget_exceeded` park is a `parked` event that names the budget.
 
-A notice reaches the user through the orchestrator that started the job (ADR-0017). `mind_job_new` records the calling agent's id on the job as `orchestrator`. The notifier then runs that orchestrator's agent turn with delivery into its main session:
+A notice reaches the user through the orchestrator that started the job (ADR-0017). `mind_job_new` records the calling agent's id on the job as `orchestrator`. The notifier then runs that orchestrator's agent turn with delivery into the session the user chats in:
 
 ```text
-openclaw agent --agent <id> --session-key agent:<id>:main --channel <channel> --to <address> --deliver
+openclaw agent --agent <id> --session-key <chat> --channel <channel> --to <address> --deliver
 ```
+
+`<chat>` follows OpenClaw's `session.dmScope`: `agent:<id>:main` when it is `main` or unset, else the newest direct session of that address in `openclaw sessions`. A notice in any other session splits the orchestrator in two: one half chats, the other half reports, and neither knows what the other said.
 
 The message is the formatter's text under a header line that starts with `[MIND notice` and says the user did not write it. The orchestrator restates it in its own voice, settles what its `AGENTS.md` lets it settle (a retry, an answer that follows from what the user already said), and asks the user only when the decision is theirs. The exchange stays in the session the user chats in, so a reply such as "yes, go" arrives with its context. A notice costs one model turn. If the turn fails, the plain text goes out with `openclaw message send --channel <channel> --account <account> --target <owner> --message <text> --json`. A job started from the command line, or by an orchestrator that was removed, reports through the first orchestrator with a chat channel.
 

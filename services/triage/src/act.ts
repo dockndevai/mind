@@ -160,7 +160,7 @@ export async function actOn(home: string, deps: ActDeps, id: string, action: Act
   if (item.pending !== undefined && commandOf(item.repo, item.number, item.pending) === commandOf(item.repo, item.number, pending)) {
     const approvals = await openPolicy(home, { now: () => now }).approvals();
     const waiting = await approvals.get(item.pending.approvalId);
-    if (waiting?.status === 'pending') return done('waiting', `${what} is already waiting for your yes: ${waiting.context} Reply: approve ${waiting.id}, or deny ${waiting.id}.`, { approvalId: waiting.id });
+    if (waiting?.status === 'pending') return done('waiting', `${what} is already waiting for your yes: ${waiting.context} Reply yes or no.`, { approvalId: waiting.id });
   }
   const approval = await ask(home, item, pending, now);
   await changeQueue(home, (q) => {

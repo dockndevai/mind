@@ -61,6 +61,10 @@ function readRules(): Draft[] {
   // A role that changes code can already run `node` in the same sandbox, so `sed` adds nothing it could not do.
   out.push(rule('read-sed', 'sed', ['-n'], 0, 'allow', 'Prints lines of a file.', { roles: JOB_ROLES }));
   out.push(rule('edit-sed', 'sed', [], 1, 'allow', 'Prints or edits files in the worktree.', { when: IN_WORKTREE, writes: true, roles: JOB_ROLES }));
+  out.push(rule('read-ffmpeg-version', 'ffmpeg', ['-version'], 0, 'allow', 'Prints the version.', { roles: JOB_ROLES }));
+  out.push(rule('read-ffprobe', 'ffprobe', [], 0, 'allow', 'Prints what a media file holds.', { roles: JOB_ROLES }));
+  // As with `sed`: the sandbox confines what it writes and what it reaches.
+  out.push(rule('edit-ffmpeg', 'ffmpeg', [], 1, 'allow', 'Makes media files in the worktree.', { when: IN_WORKTREE, writes: true, roles: JOB_ROLES }));
   out.push(rule('read-cd', 'cd', [], 0, 'allow', 'Changes the directory later commands in the line run in.'));
   out.push(rule('read-command-v', 'command', ['-v'], 0, 'allow', 'Looks up a program without running it.', { roles: PERSONA }));
   out.push(rule('git-output-file', 'git', [], 3, 'deny', 'git --output writes its result to a file, wherever that is.', { anyOf: ['--output'], writes: true, locked: true }));

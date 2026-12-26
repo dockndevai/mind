@@ -147,9 +147,9 @@ export default defineToolPlugin({
       name: 'mind_approval_answer',
       label: 'Answer an approval request',
       description:
-        'Record a yes or no to a request that MIND\'s policy filed for the user: something an agent wanted to do that needs their approval. Use it when the user has just answered, with approve or deny and the request id from the message, or when the user has already said in this conversation that exactly this kind of action is fine. It only works on a request that exists and is still waiting. Never approve on your own judgment anything that pushes, deletes, installs, spends money or reaches outside the job\'s repository, never approve one you or an agent you manage made unless the user said so, and never guess an id.',
+        'Record a yes or no to a request that MIND\'s policy filed for the user: something an agent wanted to do that needs their approval. Use it when the user has just answered, in any words that mean yes or no; the request id is in the notice you got or in waitingApprovals of mind_job_status, never something to ask the user for, or when the user has already said in this conversation that exactly this kind of action is fine. It only works on a request that exists and is still waiting. Never approve on your own judgment anything that pushes, deletes, installs, spends money or reaches outside the job\'s repository, never approve one you or an agent you manage made unless the user said so, and never guess an id.',
       parameters: Type.Object({
-        id: Type.String({ pattern: '^ap_[0-9a-f]{8}$', description: 'The request id from the message the user was sent, such as ap_1a2b3c4d.' }),
+        id: Type.String({ pattern: '^ap_[0-9a-f]{8}$', description: 'The request id from the notice header or mind_job_status, such as ap_1a2b3c4d.' }),
         answer: Type.Union([Type.Literal('approve'), Type.Literal('deny')], { description: 'What the user answered.' }),
       }),
       workspaceAccess: false,

@@ -120,8 +120,9 @@ describe('the voice, for every kind of notice', () => {
     const all = lines(text);
     expect((all[0] as string).length, all[0]).toBeLessThanOrEqual(FIRST_LINE_MAX);
     expect(text.length).toBeLessThanOrEqual(MAX_CHARS[e.type] ?? 420);
-    // The generated id is typed, never read: only the last line may carry it.
-    for (const line of all.slice(0, -1)) expect(line).not.toContain(J);
+    // Nobody types a generated id on a phone, so no reply hint asks for one.
+    expect(text).not.toMatch(/ap_[0-9a-f]{8}/);
+    for (const line of all.filter((l) => !l.startsWith('Not pushed. Branch:'))) expect(line).not.toContain(J);
     for (const banned of BANNED) expect(text).not.toMatch(banned);
     // No markdown: no blank lines, code, headings or emphasis (a masked secret's *** is not emphasis).
     expect(text).not.toMatch(/\n\n|`|^#|\*[^*\s][^*]*\*/m);
@@ -132,15 +133,15 @@ describe('the voice, for every kind of notice', () => {
   });
 
   it.each(ALL.filter((e) => ASKS.has(e.type)).map((e) => [nameOf(e), e] as const))('%s ends on the exact words to reply', (_name, e) => {
-    expect(lines(formatForUser(e)).at(-1)).toMatch(/[Rr]eply "|[Jj]ust reply/);
+    expect(lines(formatForUser(e)).at(-1)).toMatch(/[Rr]eply ("|with your answer)/);
   });
 
   it.each(ALL.filter((e) => ['done', 'cancelled', 'checkpoint', 'recovered', 'resumed', 'digest', 'ops_recovered', 'test'].includes(e.type)).map((e) => [nameOf(e), e] as const))('%s asks nothing', (_name, e) => {
     expect(formatForUser(e)).not.toMatch(/\?|Reply "/);
   });
 
-  it('puts the id in the reply hint, where the user types it', () => {
-    expect(formatForUser(parked('push_approval')).split('\n').at(-1)).toBe(`Push it? Reply "answer ${J} push", or "answer ${J} done" to finish without pushing.`);
+  it('asks for a word a person types, never an id', () => {
+    expect(formatForUser(parked('push_approval')).split('\n').at(-1)).toBe('Push it? Reply "push", or "done" to finish without pushing.');
   });
 
   it('says only what is not zero in the morning report, and one line when all is quiet', () => {
@@ -188,33 +189,33 @@ describe('what each notice says', () => {
   it('a question: the question, then how to answer', () => {
     const t = lines(text(FIXTURES.question[0] as UserEvent));
     expect(t[1]).toBe('Should the greeting be formal or casual?');
-    expect(t[2]).toContain(`"answer ${J} <your answer>"`);
+    expect(t[2]).toBe('Just reply with your answer.');
   });
 
   it('a plan hold: what jobs like it took, then the ask', () => {
     const t = lines(text(FIXTURES.plan_hold[1] as UserEvent));
     expect(t[1]).toBe("Nothing's built yet. Jobs like it take ~38 min and $3.20 (from 4 past jobs here).");
-    expect(t[2]).toContain(`"approve ${J}"`);
+    expect(t[2]).toContain('"yes"');
   });
 
   it('a parked job: why, what is missing, and every way on', () => {
     const missing = text(parked('missing_outputs'));
     expect(listLines(['plan.md: Goal', 'plan.md: Test commands']).every((l) => missing.includes(l))).toBe(true);
-    expect(missing).toContain(`"answer ${J} go"`);
-    expect(missing).toContain(`"cancel ${J}"`);
+    expect(missing).toContain('"go"');
+    expect(missing).toContain('"cancel"');
     expect(text(parked('agent_failed'))).toContain('Builder exited with code 1.');
-    expect(text(parked('verification_failed'))).toContain(`reply "answer ${J} accept" to review it unverified`);
+    expect(text(parked('verification_failed'))).toContain('reply "accept" to review it unverified');
     const secret = text(parked('secret_detected'));
     expect(secret).toContain('Values are masked');
     expect(secret).toContain('- config.env:1 aws-access-key AKIA***');
-    expect(secret).toContain(`"answer ${J} allow"`);
+    expect(secret).toContain('"allow"');
     const push = text(parked('push_approval'));
     expect(push).toContain("Nothing's pushed yet.");
-    expect(text(parked('budget_exceeded'))).toContain(`"approve ${J}"`);
+    expect(text(parked('budget_exceeded'))).toContain('"yes"');
   });
 
   it('an approval: what the agent wants to run, why it asks, both answers', () => {
-    expect(lines(text(FIXTURES.approval[0] as UserEvent))).toEqual(['⏸ OK for the builder to run "pnpm add left-pad"?', 'pnpm is not on the list of commands that run without asking.', 'Reply "approve ap_1a2b3c4d" or "deny ap_1a2b3c4d".']);
+    expect(lines(text(FIXTURES.approval[0] as UserEvent))).toEqual(['⏸ OK for the builder to run "pnpm add left-pad"?', 'pnpm is not on the list of commands that run without asking.', 'Reply "yes" or "no".']);
   });
 
   it('a checkpoint and a digest: what moved, time and cost', () => {
@@ -229,7 +230,7 @@ describe('what each notice says', () => {
     const t = lines(text(FIXTURES.daily_summary[0] as UserEvent));
     expect(t[0]).toBe('$6 spent today of your $30 cap, $11 this week.');
     expect(t.join('\n')).not.toContain('Idle');
-    expect(t.at(-1)).toBe(`Raise it and carry on? Reply "approve ${J}", or "cancel ${J}".`);
+    expect(t.at(-1)).toBe('Raise it and carry on? Reply "yes", or "cancel".');
   });
 
   it('triage: counts, the list, and that nothing goes to GitHub without a reply', () => {

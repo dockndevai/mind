@@ -258,6 +258,7 @@ describe('mind_approval_answer', () => {
     expect(parked.park?.kind).toBe('awaiting_approval');
     started.length = 0;
     const id = parked.park?.approvals?.[0]?.id as string;
+    expect(await jobStatus(ex, { id: made.id })).toMatchObject({ waitingApprovals: [{ id, asks: expect.stringContaining('pnpm add left-pad') }] });
     const r = await approvalAnswer(ex, { id, answer: 'approve' });
     expect(r.message).toContain(`Job ${made.id} is running again.`);
     expect(started.map((s) => s.id)).toEqual([made.id]);

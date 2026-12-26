@@ -6,16 +6,13 @@ import { ownerTarget } from './openclaw.js';
 /** An agent turn runs a model, so it gets longer than a plain send. */
 const TURN_TIMEOUT_MS = 300_000;
 
-/** The session the user chats in with an orchestrator today. The notice lands there, so the orchestrator has it when the user replies. */
-export const mainSession = (orchestratorId: string): string => `agent:${orchestratorId}:main`;
-
 /**
  * What the orchestrator is told. The notice is MIND's text, which already says what the user can reply; the
  * orchestrator puts it in its own voice and acts on it first where its instructions allow. Its reply is what the user receives.
  */
 export function noticeMessage(text: string, about?: NoticeAbout): string {
   return [
-    `[MIND notice${about?.job === undefined ? '' : `, job ${about.job}`}] This is an automatic message from MIND. The user did not write it.`,
+    `[MIND notice${about?.job === undefined ? '' : `, job ${about.job}`}${about?.approval === undefined ? '' : `, approval ${about.approval}`}] This is an automatic message from MIND. The user did not write it.`,
     '',
     text,
     '',
@@ -25,15 +22,15 @@ export function noticeMessage(text: string, about?: NoticeAbout): string {
   ].join('\n');
 }
 
-/** The arguments of `openclaw agent` that run the orchestrator's turn in its main session and deliver the reply on its channel. Each is one argument, so nothing in the message reaches a shell. */
-export function agentTurnArgs(o: { profile?: string | undefined; agent: string; channel: string; account?: string | undefined; target: string; message: string }): string[] {
+/** The arguments of `openclaw agent` that run the orchestrator's turn in `session` and deliver the reply on its channel. Each is one argument, so nothing in the message reaches a shell. */
+export function agentTurnArgs(o: { profile?: string | undefined; agent: string; session: string; channel: string; account?: string | undefined; target: string; message: string }): string[] {
   return [
     ...(o.profile === undefined ? [] : ['--profile', o.profile]),
     'agent',
     '--agent',
     o.agent,
     '--session-key',
-    mainSession(o.agent),
+    o.session,
     '--channel',
     o.channel,
     '--to',
@@ -64,6 +61,8 @@ export interface OrchestratorNotifierOptions {
   jobOrchestrator: (job: string) => Promise<string | undefined>;
   /** The user's address on the route's channel. */
   address: (route: Route) => Promise<string | undefined>;
+  /** The session the user chats in with the route's orchestrator, so it has the notice when they reply. */
+  session: (route: Route, owner: string) => Promise<string>;
   /** The plain send on a route, used when the orchestrator's turn fails so the user is still told. */
   fallback: (route: Route) => Notifier;
   /** Print what would run and run nothing. */
@@ -86,7 +85,7 @@ export interface OrchestratorNotifier extends Notifier {
 
 /**
  * Delivers a notice by running the starting orchestrator's agent turn with delivery
- * (`openclaw agent --agent <id> --session-key agent:<id>:main --channel <channel> --to <address> --deliver`).
+ * (`openclaw agent --agent <id> --session-key <the user's chat> --channel <channel> --to <address> --deliver`).
  * The orchestrator rewrites the notice in its voice, and the exchange is in the session the user chats in, so it
  * has the context when they reply. When the turn fails the plain notice is sent instead.
  */
@@ -101,9 +100,9 @@ export function createOrchestratorNotifier(opts: OrchestratorNotifierOptions): O
       const owner = await opts.address(route);
       if (owner === undefined) throw new Error(`No address for you on ${route.channel}: OpenClaw's ${route.channel} allowlist has no entry for you, so MIND does not know where to send.`);
       const target = ownerTarget(route.channel, owner);
-      const args = agentTurnArgs({ profile: opts.profile, agent: route.orchestrator.id, channel: route.channel, account: route.account, target, message: noticeMessage(text, about) });
+      const args = agentTurnArgs({ profile: opts.profile, agent: route.orchestrator.id, session: await opts.session(route, owner), channel: route.channel, account: route.account, target, message: noticeMessage(text, about) });
       if (opts.dryRun === true) {
-        last = `would run: openclaw ${args.map((a) => (a === target ? masked(target) : a.includes('\n') ? '<notice>' : a)).join(' ')}`;
+        last = `would run: openclaw ${args.map((a) => (a === target ? masked(target) : a.includes('\n') ? '<notice>' : a.replace(/(:direct:)(.+)$/, (_, d: string, who: string) => d + masked(who)))).join(' ')}`;
         return;
       }
       const r = await exec('openclaw', args, TURN_TIMEOUT_MS);

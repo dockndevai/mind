@@ -28,11 +28,11 @@ describe('what the notifier is told about a message', () => {
     expect(notifier.calls.map((c) => c.about)).toEqual([{ job: 'j1', kind: 'parked' }]);
   });
 
-  it('names no job for an approval no job asked for', async () => {
+  it('names the request of an approval, and no job when no job asked', async () => {
     const notifier = spy();
     const d = createDispatcher({ home: await home(), notifier });
     await d.notify({ type: 'approval', id: 'ap_1a2b3c4d', role: 'builder', action: 'x', reason: 'x is not on the list.', at: '2026-12-02T09:00:00.000Z' });
-    expect(notifier.calls.map((c) => c.about)).toEqual([{ kind: 'approval' }]);
+    expect(notifier.calls.map((c) => c.about)).toEqual([{ approval: 'ap_1a2b3c4d', kind: 'approval' }]);
   });
 });
 

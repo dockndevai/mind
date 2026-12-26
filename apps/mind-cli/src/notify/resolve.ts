@@ -5,6 +5,7 @@ import { readConfig } from '../config-io.js';
 import type { ExecResult } from '../exec.js';
 import type { OpenClaw } from '../openclaw/port.js';
 import { linkedAccount } from '../steps/linked-channel.js';
+import { chatSession } from './chat-session.js';
 import { createOpenClawNotifier, type OpenClawNotifier } from './openclaw.js';
 import { chooseRoute, createOrchestratorNotifier, type Route } from './orchestrator.js';
 
@@ -89,5 +90,5 @@ export async function resolveNotifier(home: string, deps: NotifyDeps, override: 
     };
     return routed;
   }
-  return createOrchestratorNotifier({ profile, routes, jobOrchestrator, address, dryRun, fallback: direct, ...exec });
+  return createOrchestratorNotifier({ profile, routes, jobOrchestrator, address, session: (r, owner) => chatSession(openclaw, { agent: r.orchestrator.id, channel: r.channel, owner }), dryRun, fallback: direct, ...exec });
 }

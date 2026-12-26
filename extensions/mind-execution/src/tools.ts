@@ -152,8 +152,10 @@ export async function jobStatus(ex: Execution, input: unknown) {
     const newest = lines[0];
     // One failure is enough to act on, and commands that run the same tests repeat it.
     const failures = job.park?.kind === 'verification_failed' || (job.verifyRounds ?? 0) > 0 ? (await readFailures(join(ex.harness.jobs.dir(job.id), 'evidence')).catch(() => [])).slice(0, 1) : [];
+    const asks = (await (await openPolicy(ex.home).approvals()).pending()).filter((a) => a.jobId === job.id);
     return {
       ...summary(job),
+      ...(asks.length === 0 ? {} : { waitingApprovals: asks.map((a) => ({ id: a.id, asks: a.context })) }),
       agents: job.agents.map((a) => ({ role: a.id, status: a.status, model: a.model, ...progressOf(lines, a.id) })),
       timeline: job.history.slice(-5).map((h) => ({ at: h.at, from: h.from, to: h.to, ...(h.note === undefined ? {} : { note: h.note }) })),
       ...(failures.length === 0 ? {} : { failedTests: failures }),

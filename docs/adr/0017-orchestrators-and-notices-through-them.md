@@ -14,6 +14,8 @@ A job records the orchestrator that started it (`mind_job_new` reads the calling
 
 Jobs run from a copy of the CLI bundled into `<MIND home>/runtime`, because a launchd Gateway cannot read a checkout under ~/Documents.
 
+Amended 2026-12-26: the session is the one the user chats in, read from OpenClaw, not always `agent:<id>:main`. With `session.dmScope: per-channel-peer` OpenClaw keeps each sender's chat in its own session, so notices sent to the main session never reached the chat's memory.
+
 ## Consequences
 
 A WhatsApp account routes to one agent, so a second orchestrator on WhatsApp needs its own linked account or another channel. A notice costs one model turn. A removed orchestrator's jobs report through the first one left.
