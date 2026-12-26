@@ -21,7 +21,9 @@ describe('the plan\'s test commands', () => {
 
   it('are the bullets, numbered lines, fenced lines and backticked spans under the section', () => {
     expect(parseTestCommands(plan('- pnpm test\n* pnpm lint\n1. `pnpm -r typecheck` (must stay green)\n2) pnpm check'))).toEqual(['pnpm test', 'pnpm lint', 'pnpm -r typecheck', 'pnpm check']);
-    expect(parseTestCommands(plan('Run these:\n\n```sh\n# unit\npnpm test\n$ pnpm lint\n```'))).toEqual(['Run these:', 'pnpm test', 'pnpm lint']);
+    expect(parseTestCommands(plan('Run these in order. `run.sh` needs Docker.\n1. `sh run.sh`\n2. `node check.mjs`'))).toEqual(['sh run.sh', 'node check.mjs']);
+    expect(parseTestCommands(plan('Run `pnpm test` from the root.'))).toEqual(['pnpm test']);
+    expect(parseTestCommands(plan('Run these:\n\n```sh\n# unit\npnpm test\n$ pnpm lint\n```'))).toEqual(['pnpm test', 'pnpm lint']);
   });
 
   it('are listed once, and say nothing when the section says none', () => {

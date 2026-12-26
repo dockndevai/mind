@@ -1,5 +1,5 @@
-import type { AgentRecord, HarnessConfig, Job, SecretFinding } from '@openclaw-mind/contracts';
-import { decide, type openPolicy } from '@openclaw-mind/policy';
+import type { AgentRecord, HarnessConfig, Job, ParkApproval, SecretFinding } from '@openclaw-mind/contracts';
+import { decide, HARNESS_ACTOR, type openPolicy } from '@openclaw-mind/policy';
 import { readFile, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -90,6 +90,18 @@ export function openGates(deps: GateDeps) {
     return found;
   }
 
+  /** Files a request for each test command a person may approve. One that was answered before is not asked about again. */
+  async function askToRun(job: Job, commands: readonly string[], cwd: string, branch: string): Promise<ParkApproval[]> {
+    const asked: ParkApproval[] = [];
+    for (const command of commands) {
+      if (redactSecrets(command) !== command) continue;
+      const e = await policy.escalate({ input: { actor: HARNESS_ACTOR, role: 'builder', cwd, worktree: cwd, branch, command }, jobId: job.id, project: job.project });
+      // No grants: a yes to the harness lets no agent run it.
+      if (e.approval !== undefined) asked.push({ id: e.approval.id, command, grants: [], status: 'pending' });
+    }
+    return asked;
+  }
+
   async function verifyStep(job: Job, work: AgentRecord, cfg: HarnessConfig): Promise<NewEvent[]> {
     const evidenceDir = join(paths(deps.home).jobDir(job.id), 'evidence');
     const head = (await git(work.worktree, ['rev-parse', 'HEAD'])).trim();
@@ -99,13 +111,23 @@ export function openGates(deps: GateDeps) {
     const commands = parseTestCommands((await readFile(join(paths(deps.home).jobDir(job.id), 'plan.md'), 'utf8').catch(() => '')) ?? '');
     const cwd = await realpath(work.worktree);
     const policyFile = await policy.load(job.project);
-    const authorize = async (command: string): Promise<{ allow: boolean; reason: string }> => {
-      const d = decide(policyFile, { actor: 'harness', role: 'builder', cwd, worktree: cwd, branch: work.branch, command });
-      const allow = d.effect === 'allow' && d.level <= 1;
-      // A command that runs is in the evidence. One that does not is a refusal, and the audit trail keeps those.
-      if (!allow) await policy.audit.append({ actor: 'harness', role: 'builder', jobId: job.id, project: job.project, action: redactSecrets(command), level: d.level, effect: d.effect, rule: d.rule, reason: `verify skipped it: ${d.reason}` });
-      return { allow, reason: d.reason };
+    // The user's yes to the harness is not a yes to an agent, nor the other way round: this runs outside the sandbox.
+    const mine = (await (await policy.approvals(job.project)).list()).filter((a) => a.jobId === job.id && a.actor === HARNESS_ACTOR);
+    const judge = (command: string): { allow: boolean; d?: ReturnType<typeof decide>; reason: string } => {
+      if (mine.some((a) => a.action === command && a.status === 'approved')) return { allow: true, reason: 'The user approved it.' };
+      const d = decide(policyFile, { actor: HARNESS_ACTOR, role: 'builder', cwd, worktree: cwd, branch: work.branch, command });
+      return { allow: d.effect === 'allow' && d.level <= 1, d, reason: d.reason };
     };
+    const authorize = async (command: string): Promise<{ allow: boolean; reason: string }> => {
+      const { allow, d, reason } = judge(command);
+      // A command that runs is in the evidence. One that does not is a refusal, and the audit trail keeps those.
+      if (!allow && d !== undefined) await policy.audit.append({ actor: 'harness', role: 'builder', jobId: job.id, project: job.project, action: redactSecrets(command), level: d.level, effect: d.effect, rule: d.rule, reason: `verify skipped it: ${d.reason}` });
+      return { allow, reason };
+    };
+    // Asked before anything runs: without a skipped command the rest can fail for no fault of the builder's, or pass on a
+    // file an earlier check left behind.
+    const approvals = await askToRun(job, commands.filter((c) => !judge(c).allow), cwd, work.branch);
+    if (approvals.length > 0) return [{ type: 'verify_blocked', approvals }];
     const run = await runVerify({
       commands,
       cwd,
@@ -120,7 +142,9 @@ export function openGates(deps: GateDeps) {
     });
     if (run.failure !== undefined) {
       const f = run.failure;
-      return [{ type: 'verify_failed', command: f.command, exitCode: f.exitCode, tail: failureTail(f), maxRounds: cfg.verify.maxRounds }];
+      const skippedFirst = commands.slice(0, run.evidence.indexOf(f)).filter((_, i) => run.evidence[i]?.skipped !== undefined);
+      const unrun = skippedFirst.length === 0 ? '' : `\nNot run before it, because policy or the user did not allow it: ${skippedFirst.map((c) => redactSecrets(c)).join('; ')}`;
+      return [{ type: 'verify_failed', command: f.command, exitCode: f.exitCode, tail: `${failureTail(f)}${unrun}`, maxRounds: cfg.verify.maxRounds }];
     }
     if (commands.length === 0) return [{ type: 'verify_done', unverified: 'the plan lists no test commands, so the harness had nothing to run' }];
     if (run.summary.ran === 0) {

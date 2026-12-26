@@ -14,10 +14,11 @@ export const TAIL_CHARS = 4000;
 /** Characters of each stream held while a command runs. */
 const HOLD_CHARS = 256 * 1024;
 
-/** The commands under the plan's "Test commands" section, in order. A bullet, a numbered line or a code fence line is one command; a backticked span in prose is the command. */
+/** The commands under the plan's "Test commands" section, in order. A bullet, a numbered line or a code fence line is one command. Only a section with none of those is read as prose, where a backticked span is the command. */
 export function parseTestCommands(plan: string): string[] {
   const body = sectionBody(plan, 'Test commands') ?? '';
-  const commands: string[] = [];
+  const listed: string[] = [];
+  const prose: string[] = [];
   let inFence = false;
   for (const raw of body.split('\n')) {
     const line = raw.trim();
@@ -28,11 +29,14 @@ export function parseTestCommands(plan: string): string[] {
     if (line === '' || (inFence && line.startsWith('#'))) continue;
     const bare = line.replace(/^(?:[-*+]|\d+[.)])\s+/, '');
     const span = inFence ? undefined : /`([^`]+)`/.exec(bare)?.[1];
+    // A line that introduces the commands is not one.
+    if (!inFence && span === undefined && bare.endsWith(':')) continue;
+    const commands = inFence || bare !== line ? listed : prose;
     const command = (span ?? bare.replace(/^\$\s+/, '')).trim();
     if (command === '' || /^(?:none|n\/a|na|no (?:automated )?tests?|tbd|-+)\.?$/i.test(command)) continue;
     if (!commands.includes(command)) commands.push(command);
   }
-  return commands;
+  return listed.length > 0 ? listed : prose;
 }
 
 /** One command's record, `evidence/verify-<n>.json`. `exitCode` is null for a command that was skipped, timed out or was killed. */

@@ -113,18 +113,70 @@ describe('verified done: the harness runs the plan\'s test commands itself', () 
     expect(await evidence(job.id, 'verify-1.json')).toMatchObject({ exitCode: null, timedOut: true });
   });
 
-  it('does not run a command policy would not allow a builder, records it as skipped, and asks nobody', async () => {
+  it('never runs or asks about what policy denies, and records a declined command as skipped', async () => {
     const real: string[] = [];
     const { h, start, evidence, audit, home } = await setup({ verifyRunner: (req) => (real.push(req.command), runShell(req)) });
     const job = await start({ testCommands: ['curl http://localhost:1/never', 'git status --short', 'rm -rf /'] });
+    const parked = await h.run(job.id);
+    expect(parked.park?.approvals?.map((a) => a.command)).toEqual(['curl http://localhost:1/never']);
+    expect(real).toEqual([]);
+    await (await openPolicy(home).approvals(job.project)).resolve(parked.park?.approvals?.[0]?.id as string, 'no');
+    await h.resumeApproved();
     const done = await h.run(job.id);
     expect(done.phase).toBe('done');
     expect(real).toEqual(['git status --short']);
     expect(await evidence(job.id, 'verify-1.json')).toMatchObject({ command: 'curl http://localhost:1/never', exitCode: null, skipped: 'policy' });
     expect(await evidence(job.id, 'verify-3.json')).toMatchObject({ skipped: 'policy' });
     expect(await evidence(job.id, 'verify.json')).toMatchObject({ passed: true, ran: 1, failed: 0, skipped: 2 });
-    expect((await audit(job.id)).filter((r) => r.effect !== 'allow').map((r) => r.action)).toEqual(expect.arrayContaining(['curl http://localhost:1/never', 'rm -rf /']));
-    expect(await (await openPolicy(home).approvals('p')).list()).toEqual([]);
+    expect((await audit(job.id)).filter((r) => r.effect === 'deny').map((r) => r.action)).toEqual(expect.arrayContaining(['rm -rf /']));
+  });
+
+  describe('a test that needs a command policy would not run', () => {
+    // `./make.sh` is on no list, and the check after it needs the file it makes.
+    const script = { testCommands: ['./make.sh', '`node -e "require(\'fs\').accessSync(\'made.txt\')"`'], behavior: { builder: { files: { 'make.sh': '#!/bin/sh\necho made > made.txt\n' } } } };
+    const ranFor = async () => {
+      const real: string[] = [];
+      const s = await setup({ verifyRunner: (req) => (real.push(req.command), runShell({ ...req, command: req.command.replace('./make.sh', 'sh make.sh') })) });
+      const job = await s.start(script);
+      const parked = await s.h.run(job.id);
+      return { ...s, job, parked, real };
+    };
+
+    it('asks the user before it runs anything, and runs it all after a yes', async () => {
+      const { h, job, parked, real, events, home, builderRuns, evidence } = await ranFor();
+      expect(parked).toMatchObject({ phase: 'need_human', park: { kind: 'awaiting_approval', from: 'review', approvals: [{ command: './make.sh', status: 'pending', grants: [] }] } });
+      expect(real).toEqual([]);
+      expect(builderRuns()).toHaveLength(1);
+      const asked = events.filter((e) => e.type === 'approval');
+      expect(asked).toHaveLength(1);
+      expect(formatForUser(asked[0] as UserEvent)).toContain('OK for the test step to run "./make.sh"?');
+      expect(formatForUser(asked[0] as UserEvent)).toContain("outside the agents' sandbox");
+      await (await openPolicy(home).approvals(job.project)).resolve(parked.park?.approvals?.[0]?.id as string, 'yes');
+      await h.resumeApproved();
+      const done = await h.run(job.id);
+      expect(done.phase).toBe('done');
+      expect(done.grants ?? []).toEqual([]);
+      expect(real).toContain('./make.sh');
+      expect(await evidence(job.id, 'verify.json')).toMatchObject({ passed: true, ran: 2, skipped: 0 });
+      expect(builderRuns()).toHaveLength(1);
+    });
+
+    it('asks even when the later check would pass on a file the builder left behind', async () => {
+      const { h, start } = await setup();
+      const job = await start({ ...script, behavior: { builder: { files: { 'make.sh': 'exit 1\n', 'made.txt': 'made up\n' } } } });
+      expect((await h.run(job.id)).park).toMatchObject({ kind: 'awaiting_approval', approvals: [{ command: './make.sh' }] });
+    });
+
+    it('takes a no: never runs it, does not ask again, and tells the builder what was not run', async () => {
+      const { h, job, parked, real, events, home, builderRuns } = await ranFor();
+      await (await openPolicy(home).approvals(job.project)).resolve(parked.park?.approvals?.[0]?.id as string, 'no');
+      await h.resumeApproved();
+      const after = await h.run(job.id);
+      expect(after.park?.kind).toBe('verification_failed');
+      expect(real).not.toContain('./make.sh');
+      expect(events.filter((e) => e.type === 'approval')).toHaveLength(1);
+      expect(builderRuns()[1]?.continuation).toContain('Not run before it, because policy or the user did not allow it: ./make.sh');
+    });
   });
 
   it('runs Maven without the user\'s own settings, so a plan that names a publish as a test has no login', async () => {
@@ -206,10 +258,10 @@ describe('verified done: the harness runs the plan\'s test commands itself', () 
 
   it('goes on unverified when policy refuses every command', async () => {
     const { h, start } = await setup();
-    const job = await start({ testCommands: ['curl http://localhost:1/never'] });
+    const job = await start({ testCommands: ['rm -rf /'] });
     const done = await h.run(job.id);
     expect(done.phase).toBe('done');
-    expect(done.unverified).toMatch(/^policy would not let the harness run any of the plan's 1 test command \("curl http:\/\/localhost:1\/never"/);
+    expect(done.unverified).toMatch(/^policy would not let the harness run any of the plan's 1 test command \("rm -rf \/"/);
   });
 
   it('does nothing when verify is off', async () => {

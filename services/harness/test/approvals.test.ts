@@ -43,6 +43,14 @@ describe('a tool call that needs approval', () => {
     expect(parked.agents.find((a) => a.id === 'builder')).toMatchObject({ status: 'stopped', sessionId: expect.any(String) });
   });
 
+  it('asks nobody about Docker for a sandboxed agent, which could not reach it after a yes', async () => {
+    const { h, job, policy, events, home } = await setup(needs('docker version'));
+    await h.run(job.id);
+    expect(events.filter((e) => e.type === 'approval')).toEqual([]);
+    expect(await (await policy.approvals('p')).pending()).toEqual([]);
+    expect(await jobFile(home, job.id, 'notes.md')).toContain('the sandbox keeps agents from Docker');
+  });
+
   it('tells the resumed agent what the brief gained while it waited, and not what it already knew', async () => {
     let clock = Date.now();
     const { h, job, policy, runs } = await setup(needs(), { now: () => new Date((clock += 1000)) });

@@ -174,7 +174,7 @@ function parkOnBlock(job: Job, event: JobEvent, block: Block, session: Pick<Park
 
 const sentenceOf = (a: ParkApproval): string =>
   a.status === 'approved'
-    ? `The user approved "${a.command}". It is allowed now: carry on from where you stopped.`
+    ? `The user approved "${a.command}". It is allowed now, exactly as written: another form of it needs a new yes. Carry on from where you stopped.`
     : `${a.status === 'expired' ? `The user did not answer in time, so the request to run "${a.command}" counts as a no.` : `The user declined "${a.command}".`} Do not run it or work around the refusal. Finish what you can without it, and say in your deliverable what is left undone and why.`;
 
 /** What the resumed agent is told: one line per request, answered one way or the other. */
@@ -420,6 +420,14 @@ const HANDLERS: { [T in JobEventType]: Handler<T> } = {
     if (rounds >= event.maxRounds) return park(job, event, 'verification_failed', `${what}, after ${rounds} round${rounds === 1 ? '' : 's'} with the builder`, { missing: [event.command] });
     const note = `The harness ran the plan's test command ${what}. Fix the cause, commit, and stop. Its output:\n${event.tail}`;
     return moved(job, event, 'build', { verifyRounds: rounds + 1, ...toBuilder(job, note) }, `verify round ${rounds + 1}: ${what}`);
+  },
+
+  verify_blocked(job, event) {
+    const bad = needsAgentPhase(job, event);
+    if (bad) return bad;
+    if (job.phase !== 'review') return refuse(job, event, 'only a job about to be reviewed is verified');
+    // No session: the yes resumes the phase from its start, which runs the plan's test commands again.
+    return park(job, event, 'awaiting_approval', `the plan's tests need ${event.approvals.map((a) => `"${a.command}"`).join(', ')}, which MIND runs only with your approval`, { approvals: event.approvals });
   },
 
   verify_done(job, event) {

@@ -41,6 +41,7 @@ import { ledgerEntries } from './ledger.js';
 import { answerWord, lastPhaseFinish, phasesOf } from './machine.js';
 import { prepareJavap } from './javap.js';
 import { mavenSecrets, prepareMaven } from './maven.js';
+import { prepareNpm } from './npm.js';
 import { neighbours, planOverlap, renderOtherWork } from './parallel.js';
 import { openProjects } from './projects.js';
 import { readInitModel } from './runners/claude.js';
@@ -427,7 +428,8 @@ export function openHarness(deps: HarnessDeps) {
     const realJobDir = await realpath(jobDir);
     const path = process.env['PATH'] ?? '';
     const maven = sandbox === undefined || READ_ONLY_ROLES[spec.role] === 0 ? {} : await prepareMaven(realJobDir, homedir(), path);
-    const env = { ...maven, ...(await prepareJavap(realJobDir, maven['PATH'] ?? path, process.env['JAVA_HOME'])) };
+    const npm = sandbox === undefined || READ_ONLY_ROLES[spec.role] === 0 ? {} : await prepareNpm(realJobDir);
+    const env = { ...npm, ...maven, ...(await prepareJavap(realJobDir, maven['PATH'] ?? path, process.env['JAVA_HOME'])) };
     // A resumed session still holds the brief as it was, so what was added since has to be told.
     const lastStart = job.agents.find((a) => a.id === spec.id)?.startedAt;
     const news = resuming === undefined || lastStart === undefined ? '' : briefUpdatesSince((await readText(join(jobDir, 'brief.md'))) ?? '', lastStart);
@@ -559,11 +561,15 @@ export function openHarness(deps: HarnessDeps) {
    * below. Each becomes a request waiting for the user. A command already answered for this agent is not asked
    * again, and anything policy denies outright stays denied.
    */
-  async function askAboutDenials(job: Job, spec: AgentSpec, denials: readonly Denial[]): Promise<ParkApproval[]> {
+  async function askAboutDenials(job: Job, spec: AgentSpec, denials: readonly Denial[], sandboxed: boolean): Promise<ParkApproval[]> {
     const worktree = await realpath(spec.worktree).catch(() => spec.worktree);
     const asked: ParkApproval[] = [];
     for (const d of denials) {
       if (d.tool !== 'Bash' || d.target === '' || asked.some((a) => a.command === d.target)) continue;
+      if (sandboxed && DOCKER.test(d.target)) {
+        await jobs.note(job.id, `${spec.id} tried "${d.target}": the sandbox keeps agents from Docker, so a yes would not help and nobody was asked`);
+        continue;
+      }
       const e = await policy.escalate({ input: { actor: spec.id, role: spec.role, cwd: worktree, worktree, branch: spec.branch, command: d.target }, jobId: job.id, project: job.project });
       if (e.approval !== undefined) asked.push({ id: e.approval.id, command: d.target, grants: e.grants, status: 'pending' });
       else if (e.refused === 'answered') await jobs.note(job.id, `${spec.id} tried "${d.target}" again after the request for it was answered, so it was not asked about again`);
@@ -583,6 +589,9 @@ export function openHarness(deps: HarnessDeps) {
     // A plan from an earlier round proves nothing, unless this run carried on the session that wrote it.
     return job.resume?.agentId === spec.id || (await stat(file)).mtimeMs >= startedAt;
   }
+
+  /** A line that starts with Docker. */
+  const DOCKER = /^\s*docker(-compose)?\s/;
 
   const CHANGES_CODE = new Set(['builder', 'test-author', 'executor', 'helper']);
 
@@ -616,7 +625,7 @@ export function openHarness(deps: HarnessDeps) {
           ...(result.turns === undefined ? {} : { turns: result.turns }),
         };
         const denials = result.denials ?? [];
-        const asked = denials.length === 0 || (await finishedAnyway(job, spec, startedAt, result)) ? [] : await askAboutDenials(job, spec, denials);
+        const asked = denials.length === 0 || (await finishedAnyway(job, spec, startedAt, result)) ? [] : await askAboutDenials(job, spec, denials, ctx.cfg.sandbox.enabled);
         const limit = ctx.cfg.maxBudgetUsdPerAgent * budgetScale(job);
         const after = await commit(
           job.id,

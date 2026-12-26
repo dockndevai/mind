@@ -65,6 +65,8 @@ function readRules(): Draft[] {
   out.push(rule('read-ffprobe', 'ffprobe', [], 0, 'allow', 'Prints what a media file holds.', { roles: JOB_ROLES }));
   // As with `sed`: the sandbox confines what it writes and what it reaches.
   out.push(rule('edit-ffmpeg', 'ffmpeg', [], 1, 'allow', 'Makes media files in the worktree.', { when: IN_WORKTREE, writes: true, roles: JOB_ROLES }));
+  for (const p of ['echo', 'printf']) out.push(rule(`edit-${p}`, p, [], 1, 'allow', 'Prints text, or writes it to a file in the worktree.', { when: IN_WORKTREE, writes: true, roles: JOB_ROLES }));
+  out.push(rule('edit-chmod-exec', 'chmod', ['+x'], 1, 'allow', 'Marks a file in the worktree as a program.', { when: IN_WORKTREE, writes: true, roles: JOB_ROLES }));
   out.push(rule('read-cd', 'cd', [], 0, 'allow', 'Changes the directory later commands in the line run in.'));
   out.push(rule('read-command-v', 'command', ['-v'], 0, 'allow', 'Looks up a program without running it.', { roles: PERSONA }));
   out.push(rule('git-output-file', 'git', [], 3, 'deny', 'git --output writes its result to a file, wherever that is.', { anyOf: ['--output'], writes: true, locked: true }));
@@ -79,6 +81,8 @@ function readRules(): Draft[] {
 function gitRules(): Draft[] {
   const out: Draft[] = [];
   for (const s of ['add', 'commit', 'rm', 'mv', 'restore']) out.push(rule(`git-${s}`, 'git', [s], 1, 'allow', 'Changes the agent\'s own worktree.', { when: IN_WORKTREE, writes: true }));
+  out.push(rule('git-check-ignore', 'git', ['check-ignore'], 0, 'allow', 'Reads the repository.', { roles: JOB_ROLES }));
+  out.push(rule('git-update-index-exec', 'git', ['update-index', '--chmod=+x'], 1, 'allow', 'Marks a file in the worktree as a program.', { when: IN_WORKTREE, writes: true, roles: JOB_ROLES }));
   out.push(rule('git-branch-create', 'git', ['branch'], 1, 'allow', 'Creates or lists branches in the worktree.', { when: IN_WORKTREE, writes: true, roles: PERSONA }));
   out.push(rule('git-checkout-b', 'git', ['checkout', '-b'], 1, 'allow', 'Creates a branch in the worktree. Job agents get their branch from the harness.', { when: IN_WORKTREE, writes: true, roles: PERSONA }));
   out.push(rule('git-switch-c', 'git', ['switch', '-c'], 1, 'allow', 'Creates a branch in the worktree. Job agents get their branch from the harness.', { when: IN_WORKTREE, writes: true, roles: PERSONA }));

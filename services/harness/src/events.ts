@@ -1,5 +1,5 @@
 import { isActive, isTerminal, jobCost, type Alert, type Approval, type CheckoutWork, type Job, type UserEvent } from '@openclaw-mind/contracts';
-import { openPolicy } from '@openclaw-mind/policy';
+import { HARNESS_ACTOR, openPolicy } from '@openclaw-mind/policy';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { commitsAhead } from './git.js';
@@ -38,7 +38,7 @@ const branchOf = (job: Job): string => {
 };
 
 /** A request policy filed for the user, as the event the formatter writes up. */
-export const approvalEvent = (a: Approval): UserEvent => ({ type: 'approval', id: a.id, ...(a.jobId === undefined ? {} : { job: a.jobId }), role: a.role, action: a.action, reason: a.reason, at: a.ts });
+export const approvalEvent = (a: Approval): UserEvent => ({ type: 'approval', id: a.id, ...(a.jobId === undefined ? {} : { job: a.jobId }), role: a.actor === HARNESS_ACTOR ? 'test step' : a.role, action: a.action, reason: a.actor === HARNESS_ACTOR ? `It runs on this Mac, outside the agents' sandbox. ${a.reason}` : a.reason, at: a.ts });
 
 function parkedEvent(job: Job): UserEvent | undefined {
   const park = job.park;

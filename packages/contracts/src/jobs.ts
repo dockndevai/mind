@@ -388,6 +388,8 @@ export type JobEvent = { at: string } & (
   | { type: 'push_result'; push: Omit<PushRecord, 'at'> }
   /** A test command of the plan failed. `rounds` is how many times the builder may be sent back. `tail` is the command's output, scrubbed. */
   | { type: 'verify_failed'; command: string; exitCode: number | null; tail: string; maxRounds: number }
+  /** The plan's test commands include some that policy runs only with the user's yes. They are asked about together, before any of them runs. */
+  | { type: 'verify_blocked'; approvals: ParkApproval[] }
   /** The plan's test commands were run. `unverified` says why the job goes on without them having passed. */
   | { type: 'verify_done'; unverified?: string }
   /** The scan found secrets in the work, or in the commits about to be pushed. */

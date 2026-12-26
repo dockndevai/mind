@@ -18,6 +18,9 @@ export interface ApprovalRequest {
   reason: string;
 }
 
+/** The actor of a request the harness makes for itself, with no agent in the loop. */
+export const HARNESS_ACTOR = 'harness';
+
 /** The answers that mean yes. Anything else, however polite, means no. */
 const YES = new Set(['approve', 'yes', 'ok']);
 
@@ -72,7 +75,7 @@ export function openApprovals(stateDir: string, audit: Audit, opts: { now?: () =
         level: r.level,
         rule: r.rule,
         reason: r.reason,
-        context: oneLine(`The ${r.role}${r.jobId === undefined ? '' : ` on job ${r.jobId}`} wants to run "${r.action}", which is ${LEVEL_NAMES[r.level]} level (${r.reason.replace(/[.\s]+$/, '')}).`),
+        context: oneLine(`${r.actor === HARNESS_ACTOR ? `MIND's own test step${r.jobId === undefined ? '' : ` for job ${r.jobId}`} wants to run "${r.action}" on the machine itself, outside the agents' sandbox, each time it tests this job's work. That` : `The ${r.role}${r.jobId === undefined ? '' : ` on job ${r.jobId}`} wants to run "${r.action}", which`} is ${LEVEL_NAMES[r.level]} level (${r.reason.replace(/[.\s]+$/, '')}).`),
         question: 'Should it go ahead?',
       };
       await writeJsonAtomic(fileOf(id), approval);

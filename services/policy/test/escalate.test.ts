@@ -94,6 +94,34 @@ describe('ffmpeg', () => {
   });
 });
 
+describe('a test command the harness runs itself', () => {
+  it('may be a script handed to a shell, which no agent can be offered, but not a line for the shell to read', async () => {
+    const o = openPolicy(await tempHome());
+    const ask = async (actor: string, command: string) => (await o.escalate({ input: { ...as('builder', command), actor }, jobId: 'j', project: 'p' })).approval?.context;
+    for (const c of ['sh run.sh', 'bash demo/run.sh --fast', './run.sh']) expect(await ask('harness', c), c).toContain("on the machine itself, outside the agents' sandbox");
+    for (const c of ['sh -c "./run.sh"', 'eval ./run.sh', 'sh run.sh && sh -c "x"', 'git -C /tmp clean', 'sudo ls', 'git push']) expect(await ask('harness', c), c).toBeUndefined();
+    expect(await ask('builder', 'sh run.sh')).toBeUndefined();
+    expect(await ask('builder', './run.sh')).toMatch(/^The builder on job j wants to run/);
+  });
+});
+
+describe('marking a script as a program', () => {
+  it('leaves writing a small file to a builder, and not outside the worktree or to a reader', () => {
+    const p = defaultPolicy();
+    expect(decide(p, as('builder', "mkdir -p out && printf '{}' > out/a.json && node check.mjs")).effect).toBe('allow');
+    expect(decide(p, as('builder', 'echo x > /etc/hosts')).effect).toBe('deny');
+    expect(decide(p, as('reviewer', 'echo x > a.txt')).effect).toBe('deny');
+  });
+
+  it('is a builder\'s to do without asking, and any other chmod is not', () => {
+    const p = defaultPolicy();
+    for (const c of ['chmod +x demo/run.sh', 'git update-index --chmod=+x demo/run.sh', 'git check-ignore -v demo/out']) expect(decide(p, as('builder', c)).effect, c).toBe('allow');
+    for (const c of ['chmod 777 demo/run.sh', 'chmod u+s demo/run.sh', 'git update-index --assume-unchanged a']) expect(decide(p, as('builder', c)).effect, c).toBe('deny');
+    expect(decide(p, as('reviewer', 'chmod +x demo/run.sh')).effect).toBe('deny');
+    expect(openclawAllowlist(p).patterns).not.toContain('chmod');
+  });
+});
+
 describe('javap', () => {
   const p = defaultPolicy();
   it('runs for every job role without asking, wherever the library is', () => {

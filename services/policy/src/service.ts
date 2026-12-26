@@ -1,6 +1,6 @@
 import type { Approval, AuditRecord, Level, Policy, PolicyDecision } from '@openclaw-mind/contracts';
 import { stateDir } from '@openclaw-mind/memory';
-import { approvalId, openApprovals, requestFromDecision } from './approvals.js';
+import { approvalId, HARNESS_ACTOR, openApprovals, requestFromDecision } from './approvals.js';
 import { openAudit } from './audit.js';
 import { decide, type DecideInput } from './decide.js';
 import { loadPolicy } from './policy-file.js';
@@ -32,6 +32,13 @@ export interface Escalation {
 
 /** The highest level a person can approve in the middle of a job. Level 3 (deploy, push, delete data) is never offered. */
 export const MAX_APPROVABLE_LEVEL: Level = 2;
+
+/**
+ * Whether a yes could be acted on. What an agent may run has to be stated as one of Claude Code's rules. The harness runs
+ * its own line itself, so it may also ask about a script handed to a shell, which is the same as running the script.
+ */
+const offerable = (actor: string, command: string): boolean =>
+  actor === HARNESS_ACTOR ? !isEvasive(command.replace(/^\s*(?:sh|bash|zsh)\s+(?=[\w./])/, '')) : !isEvasive(command) && isLiteral(command);
 
 /**
  * Everything one MIND home's policy needs in one place. `authorize` is what an enforcement point calls: it loads the
@@ -71,7 +78,7 @@ export function openPolicy(home: string, opts: { now?: () => Date } = {}) {
       if (ceiling === undefined) return { decision: decide(policy, input), grants: [], refused: 'not-askable' };
       const askable: Policy = { ...policy, roles: { ...policy.roles, [input.role]: { ...ceiling, maxLevel: Math.max(ceiling.maxLevel, MAX_APPROVABLE_LEVEL) as Level, onAsk: 'ask' } } };
       const decision = decide(askable, input);
-      if (decision.effect !== 'ask' || decision.level > MAX_APPROVABLE_LEVEL || input.command === undefined || isEvasive(input.command) || !isLiteral(input.command)) return { decision, grants: [], refused: 'not-askable' };
+      if (decision.effect !== 'ask' || decision.level > MAX_APPROVABLE_LEVEL || input.command === undefined || !offerable(input.actor, input.command)) return { decision, grants: [], refused: 'not-askable' };
       const who = { actor: input.actor, role: input.role, ...(jobId === undefined ? {} : { jobId }), ...(project === undefined ? {} : { project }) };
       const approvals = approvalsFor(policy);
       const prior = await approvals.get(approvalId({ ...who, action }));
