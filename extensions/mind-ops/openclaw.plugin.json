@@ -2,7 +2,7 @@
   "id": "mind-ops",
   "name": "MIND system steward",
   "description": "Lets the persona say how the system is doing, read the morning system report and apply the steward's safe fixes. Nothing else changes.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "configSchema": {
     "type": "object",
     "required": [

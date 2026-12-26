@@ -46,7 +46,7 @@ describe('setup', () => {
     expect(h.fake.models.has('main')).toBe(false);
 
     const config = JSON.parse(await readFile(join(h.home, 'mind.config.json'), 'utf8'));
-    expect(config.applied).toEqual(['mind-home', 'mind-runtime', 'mind-extensions', 'memory-plugins', 'web-search', 'event-hooks', 'voice-replies', 'instant-ack', 'mind-config']);
+    expect(config.applied).toEqual(['mind-home', 'mind-runtime', 'mind-extensions', 'memory-plugins', 'web-search', 'event-hooks', ...(process.platform === 'darwin' ? ['voice-replies'] : []), 'instant-ack', 'mind-config']);
     expect(config.orchestrators).toHaveLength(1);
     expect(config.orchestrators[0].applied).toEqual(['persona-workspace', 'openclaw-agent', 'persona-tools', 'persona-model', 'orchestrator-delegation', 'exec-allowlist']);
     expect(config.answers.persona).toBeUndefined();

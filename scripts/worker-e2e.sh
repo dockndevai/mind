@@ -154,8 +154,9 @@ node -e 'const j=require(process.argv[1]);process.exit(j.worker==="vm1"&&j.phase
 on_worker "test -d $WORKER_HOME/projects/demo/worktrees/$A" || fail "the worker has no worktree for the job"
 [[ ! -e "$COORD/projects/demo/worktrees/$A" ]] || fail "the coordinator has the job's worktree"
 on_worker "git -C $WORKER_REPO branch --list 'mind/$A/*'" | grep -q "mind/$A/builder" || fail "the builder's branch is not in the worker's repository"
-for _ in $(seq 1 30); do [[ "$(notices | grep -c "$A" || true)" -ge 1 ]] && break; sleep 0.3; done
-[[ "$(notices | grep -c "$A" || true)" -eq 1 ]] || { notices; fail "expected exactly one notice about $A"; }
+# A notice names the job by its title, not its id.
+for _ in $(seq 1 30); do [[ "$(notices | grep -c "Remote hello" || true)" -ge 1 ]] && break; sleep 0.3; done
+[[ "$(notices | grep -c "Remote hello" || true)" -eq 1 ]] || { notices; fail "expected exactly one notice about $A"; }
 pass "job A ran on the worker (branch and worktree there), the coordinator mirrors it and sent one notice"
 
 # ---- 2. plan-first: parks on the worker, the answer given here reaches it --------------------------------------------
@@ -189,6 +190,8 @@ cmind job cancel "$D" >/dev/null || fail "cancel failed"
 wait_phase "$D" cancelled
 for _ in $(seq 1 30); do on_worker "node -e 'process.exit(require(\"$(wjob "$D")/job.json\").phase===\"cancelled\"?0:1)'" && break; sleep 0.3; done
 pass "job D was cancelled from the coordinator and is cancelled on the worker"
+# A stub agent lives in the process that runs the job, which cancel leaves alone, so this stalled one would wait for hours.
+on_worker "pkill -f '[j]ob run $D '" || true
 
 # ---- 5. the worker cannot be talked to without its token ------------------------------------------------------------
 CODE="$(curl -s -o /dev/null -w '%{http_code}' "http://$BIND:$PORT/v1/ping" || true)"

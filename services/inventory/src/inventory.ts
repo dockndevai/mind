@@ -1,5 +1,6 @@
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { LINUX_PS, linuxCpu, linuxHardware, linuxMemory, linuxOs, linuxUptime } from './linux.js';
 import { firstLine, parseBootTime, parseDf, parseLoadAvg, parseMemoryFreePercent, parseProfiler, parsePs, parseVmStat, pressureLevel, type DiskRow, type ProcessGroup, type VmStat } from './parse.js';
 import { mapPool, outputOf, type Run } from './run.js';
 
@@ -78,6 +79,15 @@ const ok = async (run: Run, file: string, args: string[], timeoutMs?: number): P
 const names = async (dir: string): Promise<string[]> => (await readdir(dir).catch(() => [] as string[])).sort((a, b) => a.localeCompare(b));
 const lines = (text: string | undefined): string[] => (text ?? '').split('\n').map((l) => l.trim()).filter((l) => l !== '');
 
+/** What differs between the systems: one reading of each, whichever commands it takes. */
+interface SystemReadings {
+  hardware: Inventory['hardware'];
+  os?: string | undefined;
+  uptimeSeconds?: number | undefined;
+  loadAverage?: [number, number, number] | undefined;
+  memory: Inventory['memory'];
+}
+
 async function hardware(run: Run): Promise<Inventory['hardware']> {
   const [chip, identifier, arch, cores, perf, eff, mem, profiler] = await Promise.all([
     ok(run, 'sysctl', ['-n', 'machdep.cpu.brand_string']),
@@ -103,6 +113,38 @@ async function hardware(run: Run): Promise<Inventory['hardware']> {
   if (num(eff) !== undefined) hw.efficiencyCores = num(eff) as number;
   if (num(mem) !== undefined) hw.memoryBytes = num(mem) as number;
   return hw;
+}
+
+async function readMac(run: Run, now: () => Date): Promise<SystemReadings> {
+  const [hw, osName, boot, load, vmText, pressureText, levelText] = await Promise.all([
+    hardware(run),
+    ok(run, 'sw_vers', []),
+    ok(run, 'sysctl', ['-n', 'kern.boottime']),
+    ok(run, 'sysctl', ['-n', 'vm.loadavg']),
+    ok(run, 'vm_stat', []),
+    ok(run, 'memory_pressure', [], 15_000),
+    ok(run, 'sysctl', ['-n', 'kern.memorystatus_vm_pressure_level']),
+  ]);
+  const product = /ProductName:\s*(.+)/.exec(osName ?? '')?.[1];
+  const version = /ProductVersion:\s*(.+)/.exec(osName ?? '')?.[1];
+  const build = /BuildVersion:\s*(.+)/.exec(osName ?? '')?.[1];
+  const bootSec = boot === undefined ? undefined : parseBootTime(boot);
+  const vm = vmText === undefined ? undefined : parseVmStat(vmText);
+  const freePercent = pressureText === undefined ? undefined : parseMemoryFreePercent(pressureText);
+  const pressure = levelText === undefined ? undefined : pressureLevel(levelText);
+  return {
+    hardware: hw,
+    os: version === undefined ? undefined : `${product ?? 'macOS'} ${version}${build === undefined ? '' : ` (${build})`}`,
+    uptimeSeconds: bootSec === undefined ? undefined : Math.max(0, Math.floor(now().getTime() / 1000) - bootSec),
+    loadAverage: load === undefined ? undefined : parseLoadAvg(load),
+    memory: { ...(pressure === undefined ? {} : { pressure }), ...(freePercent === undefined ? {} : { freePercent }), ...(vm === undefined ? {} : { vm }) },
+  };
+}
+
+async function readLinux(run: Run): Promise<SystemReadings> {
+  const out = (file: string, args: string[]): Promise<string | undefined> => ok(run, file, args);
+  const [hw, os, uptimeSeconds, cpu, memory] = await Promise.all([linuxHardware(out), linuxOs(out), linuxUptime(out), linuxCpu(out), linuxMemory(out)]);
+  return { hardware: hw, os, uptimeSeconds, loadAverage: cpu?.load, memory: { ...(memory?.pressure === undefined ? {} : { pressure: memory.pressure }), ...(memory?.freePercent === undefined ? {} : { freePercent: memory.freePercent }) } };
 }
 
 async function homeFolders(run: Run, homeDir: string, budgetMs: number, now: () => Date): Promise<Pick<Inventory, 'homeFolders' | 'homeFoldersSkipped'>> {
@@ -136,16 +178,11 @@ export async function collectInventory(o: InventoryOptions): Promise<Inventory> 
     return value;
   };
   const devTools = o.platform !== 'darwin' || (await run('xcode-select', ['-p'])).status === 0;
-  const [hw, osName, boot, load, vmText, pressureText, pressureLevelText, df, ps, formulae, casks, nvm, versions, folders] = await Promise.all([
-    hardware(run),
-    ok(run, 'sw_vers', []),
-    ok(run, 'sysctl', ['-n', 'kern.boottime']),
-    ok(run, 'sysctl', ['-n', 'vm.loadavg']),
-    ok(run, 'vm_stat', []),
-    ok(run, 'memory_pressure', [], 15_000),
-    ok(run, 'sysctl', ['-n', 'kern.memorystatus_vm_pressure_level']),
+  const linux = o.platform === 'linux';
+  const [system, df, ps, formulae, casks, nvm, versions, folders] = await Promise.all([
+    linux ? readLinux(run) : readMac(run, o.now),
     ok(run, 'df', ['-h'], 15_000),
-    ok(run, 'ps', ['-A', '-c', '-o', 'pcpu=', '-o', 'pmem=', '-o', 'comm=']),
+    ok(run, 'ps', linux ? LINUX_PS : ['-A', '-c', '-o', 'pcpu=', '-o', 'pmem=', '-o', 'comm=']),
     ok(run, 'brew', ['list', '--formula', '-1'], 20_000),
     ok(run, 'brew', ['list', '--cask', '-1'], 20_000),
     names(join(o.homeDir, '.nvm', 'versions', 'node')),
@@ -158,27 +195,19 @@ export async function collectInventory(o: InventoryOptions): Promise<Inventory> 
     homeFolders(run, o.homeDir, o.duBudgetMs, o.now),
   ]);
 
-  const product = /ProductName:\s*(.+)/.exec(osName ?? '')?.[1];
-  const productVersion = /ProductVersion:\s*(.+)/.exec(osName ?? '')?.[1];
-  const build = /BuildVersion:\s*(.+)/.exec(osName ?? '')?.[1];
-  const bootSec = boot === undefined ? undefined : parseBootTime(boot);
-  const loadAverage = load === undefined ? undefined : parseLoadAvg(load);
-  const vm = vmText === undefined ? undefined : parseVmStat(vmText);
-  const freePercent = pressureText === undefined ? undefined : parseMemoryFreePercent(pressureText);
-  const pressure = pressureLevelText === undefined ? undefined : pressureLevel(pressureLevelText);
   const groups = ps === undefined ? undefined : parsePs(ps);
-  need('hardware', hw.model ?? hw.chip);
-  need('macOS version', productVersion);
-  need('uptime', bootSec);
-  need('load average', loadAverage);
-  need('memory pressure', vm ?? freePercent);
+  need('hardware', system.hardware.model ?? system.hardware.chip);
+  need('system version', system.os);
+  need('uptime', system.uptimeSeconds);
+  need('load average', system.loadAverage);
+  need('memory pressure', system.memory.vm ?? system.memory.freePercent);
   need('disks', df);
   need('processes', groups);
-  need('Homebrew', formulae ?? casks);
+  if (!linux) need('Homebrew', formulae ?? casks);
 
   const inventory: Inventory = {
-    hardware: hw,
-    memory: { ...(pressure === undefined ? {} : { pressure }), ...(freePercent === undefined ? {} : { freePercent }), ...(vm === undefined ? {} : { vm }) },
+    hardware: system.hardware,
+    memory: system.memory,
     disks: df === undefined ? [] : parseDf(df),
     ...folders,
     apps: [...new Set((await Promise.all(o.applicationDirs.map(names))).flat().filter((n) => n.endsWith('.app')).map((n) => n.slice(0, -4)))].sort((a, b) => a.localeCompare(b)),
@@ -189,8 +218,8 @@ export async function collectInventory(o: InventoryOptions): Promise<Inventory> 
     topMemory: [...(groups ?? [])].sort((a, b) => b.mem - a.mem).slice(0, 10),
     unavailable,
   };
-  if (productVersion !== undefined) inventory.os = `${product ?? 'macOS'} ${productVersion}${build === undefined ? '' : ` (${build})`}`;
-  if (bootSec !== undefined) inventory.uptimeSeconds = Math.max(0, Math.floor(o.now().getTime() / 1000) - bootSec);
-  if (loadAverage !== undefined) inventory.loadAverage = loadAverage;
+  if (system.os !== undefined) inventory.os = system.os;
+  if (system.uptimeSeconds !== undefined) inventory.uptimeSeconds = system.uptimeSeconds;
+  if (system.loadAverage !== undefined) inventory.loadAverage = system.loadAverage;
   return inventory;
 }

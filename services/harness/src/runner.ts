@@ -68,6 +68,8 @@ export interface RunResult {
   turns?: number;
   /** The run stopped because it reached its own spending cap. */
   budget?: Extract<BudgetName, 'agent_cost'>;
+  /** Why the run failed, in a line for the user, when the runner knows. */
+  error?: string;
   /** Tool calls the runner refused, for the audit trail. */
   denials?: Denial[];
 }

@@ -52,4 +52,15 @@ describe.skipIf(!built)('the runtime bundled from the built CLI', () => {
     const b = await bundleRuntime();
     expect(b).toEqual(a);
   }, 60_000);
+
+  it('gives the same files from any folder, so doctor does not call a current runtime out of date', async () => {
+    const here = process.cwd();
+    const a = await bundleRuntime();
+    try {
+      process.chdir(tmpdir());
+      expect((await bundleRuntime()).get('main.js') === a.get('main.js')).toBe(true);
+    } finally {
+      process.chdir(here);
+    }
+  }, 60_000);
 });

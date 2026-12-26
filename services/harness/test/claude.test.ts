@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { agentEnv, claudeArgs, createClaudeRunner, pushBlockEnv, readResultLine, runCost, sessionTotal } from '../src/runners/claude.js';
+import { agentEnv, claudeArgs, createClaudeRunner, pushBlockEnv, readResultLine, runCost, sessionTotal, SIGNED_OUT } from '../src/runners/claude.js';
 import { claudeToolRules, defaultPolicy } from '@openclaw-mind/policy';
 import type { AgentRun, RunResult } from '../src/runner.js';
 import { runShell } from '../src/verify.js';
@@ -42,6 +42,10 @@ describe('claude arguments', () => {
   it('reads cost and error from the final result line', () => {
     expect(readResultLine('{"type":"system"}\n{"type":"result","is_error":false,"total_cost_usd":0.42}\n')).toEqual({ costUsd: 0.42, isError: false });
     expect(readResultLine('{"type":"result","is_error":true}\n')).toEqual({ isError: true });
+    // Claude Code 2.1.358 with no login, on Linux.
+    expect(readResultLine('{"type":"result","subtype":"success","is_error":true,"api_error":"no_credential","result":"Not logged in \u00b7 Please run /login"}')?.error).toBe(SIGNED_OUT);
+    expect(readResultLine('{"type":"result","is_error":true,"result":"API Error: 529 Overloaded\\nmore"}')?.error).toBe('API Error: 529 Overloaded');
+    expect(readResultLine('{"type":"result","is_error":false,"result":"All done."}')?.error).toBeUndefined();
     expect(readResultLine('{"duration_ms":5,"total_cost_usd":0.1,"is_error":false,"type":"result"}\n')).toEqual({ costUsd: 0.1, isError: false });
     expect(readResultLine('nothing')).toBeUndefined();
   });

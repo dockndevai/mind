@@ -13,7 +13,7 @@ function processes(rows: readonly ProcessGroup[], by: 'cpu' | 'mem'): string[] {
   return table(['Process', by === 'cpu' ? '% CPU' : '% memory', 'Instances'], rows.map((r) => [cell(r.name), (by === 'cpu' ? r.cpu : r.mem).toFixed(1), String(r.count)]));
 }
 
-/** `machine.md`: what the Mac is, what is on it and how it is doing, as of one scan. */
+/** `machine.md`: what the computer is, what is on it and how it is doing, as of one scan. */
 export function renderMachine(inv: Inventory, at: Date): string {
   const hw = inv.hardware;
   const cores = hw.cores === undefined ? undefined : `${hw.cores}${hw.performanceCores === undefined ? '' : ` (${hw.performanceCores} performance, ${hw.efficiencyCores ?? 0} efficiency)`}`;
@@ -26,7 +26,7 @@ export function renderMachine(inv: Inventory, at: Date): string {
     '',
     `- Model: ${hw.model ?? 'unavailable'}${hw.identifier === undefined || hw.identifier === hw.model ? '' : ` (${hw.identifier})`}`,
     `- Chip: ${hw.chip ?? 'unavailable'}${hw.arch === undefined ? '' : `, ${hw.arch}`}`,
-    `- macOS: ${inv.os ?? 'unavailable'}`,
+    `- System: ${inv.os ?? 'unavailable'}`,
     `- CPU cores: ${cores ?? 'unavailable'}`,
     `- Memory: ${hw.memoryBytes === undefined ? 'unavailable' : gb(hw.memoryBytes)}`,
     `- Uptime: ${inv.uptimeSeconds === undefined ? 'unavailable' : formatUptime(inv.uptimeSeconds)}`,
@@ -49,9 +49,11 @@ export function renderMachine(inv: Inventory, at: Date): string {
   if (inv.homeFoldersSkipped.length > 0) out.push('', `Not sized: ${inv.homeFoldersSkipped.map((s) => cell(s)).join(', ')}.`);
   out.push('', `## Installed apps (${inv.apps.length})`, '', inv.apps.length === 0 ? 'none found' : inv.apps.map((a) => cell(a)).join(', '));
   const { formulae, casks } = inv.brew;
-  out.push('', '## Homebrew', '');
-  if (formulae === undefined && casks === undefined) out.push('unavailable');
-  else out.push(`- Formulae (${formulae?.length ?? 0}): ${list(formulae ?? [])}`, `- Casks (${casks?.length ?? 0}): ${list(casks ?? [])}`);
+  // Linux machines rarely have Homebrew, so its absence is only worth a line where a probe was expected to answer.
+  if (formulae !== undefined || casks !== undefined || inv.unavailable.includes('Homebrew')) out.push('', '## Homebrew', '');
+  if (formulae === undefined && casks === undefined) {
+    if (inv.unavailable.includes('Homebrew')) out.push('unavailable');
+  } else out.push(`- Formulae (${formulae?.length ?? 0}): ${list(formulae ?? [])}`, `- Casks (${casks?.length ?? 0}): ${list(casks ?? [])}`);
   out.push('', '## Runtimes and tools', '');
   const present = inv.tools.filter((t) => t.version !== undefined);
   out.push(...(present.length === 0 ? ['none found'] : present.map((t) => `- ${t.name}: ${cell(t.version, 120)}`)));

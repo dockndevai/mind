@@ -3,6 +3,7 @@ import { closeSync, openSync } from 'node:fs';
 import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import type { AgentRun, AgentRunner, Denial, RunHandle, RunResult } from '../runner.js';
+import { redactSecrets } from '../secrets.js';
 import { USUAL_UMASK } from '../verify.js';
 
 /** Credentials a coding agent has no business holding. */
@@ -108,7 +109,20 @@ export interface ResultLine {
   turns?: number;
   /** Claude Code stopped the run at `--max-budget-usd`. */
   budgetHit?: boolean;
+  /** Why the run failed, in a line for the user. */
+  error?: string;
   denials?: Denial[];
+}
+
+const ERROR_CHARS = 200;
+/** What to say when Claude Code has no usable login: its own words name a slash command that nobody can type into a job. */
+export const SIGNED_OUT = 'Claude Code is not signed in on the machine that runs this job. Run `claude auth login` there first';
+
+/** Why a failed run failed, from its `result` line. Undefined when the line does not say. */
+function errorOf(r: { api_error?: unknown; result?: unknown }): string | undefined {
+  const text = typeof r.result === 'string' ? (r.result.split('\n').find((l) => l.trim() !== '') ?? '').trim() : '';
+  if (r.api_error === 'no_credential' || /^not logged in\b|please run \/login/i.test(text)) return SIGNED_OUT;
+  return text === '' ? undefined : redactSecrets(text).slice(0, ERROR_CHARS);
 }
 
 const count = (n: unknown): number => (typeof n === 'number' && Number.isFinite(n) && n >= 0 ? Math.round(n) : 0);
@@ -130,16 +144,18 @@ export function readResultLine(log: string): ResultLine | undefined {
   for (const line of log.split('\n').reverse()) {
     if (!line.startsWith('{') || !line.includes('"type":"result"')) continue;
     try {
-      const r = JSON.parse(line) as { type?: unknown; subtype?: unknown; total_cost_usd?: unknown; is_error?: unknown; num_turns?: unknown; usage?: Record<string, unknown>; permission_denials?: unknown };
+      const r = JSON.parse(line) as { type?: unknown; subtype?: unknown; total_cost_usd?: unknown; is_error?: unknown; num_turns?: unknown; usage?: Record<string, unknown>; permission_denials?: unknown; api_error?: unknown; result?: unknown };
       if (r.type !== 'result') continue;
       const u = r.usage;
       const denials = denialsOf(r.permission_denials);
+      const error = r.is_error === true && r.subtype !== 'error_max_budget_usd' ? errorOf(r) : undefined;
       return {
         isError: r.is_error === true,
         ...(typeof r.total_cost_usd === 'number' ? { costUsd: r.total_cost_usd } : {}),
         ...(u === undefined || typeof u !== 'object' ? {} : { inputTokens: count(u['input_tokens']) + count(u['cache_creation_input_tokens']) + count(u['cache_read_input_tokens']), outputTokens: count(u['output_tokens']) }),
         ...(typeof r.num_turns === 'number' ? { turns: count(r.num_turns) } : {}),
         ...(r.subtype === 'error_max_budget_usd' ? { budgetHit: true } : {}),
+        ...(error === undefined ? {} : { error }),
         ...(denials.length === 0 ? {} : { denials }),
       };
     } catch {
@@ -228,6 +244,7 @@ async function runAgentProcess(run: AgentRun, proc: { bin: string; args: string[
         ...(result?.inputTokens === undefined ? {} : { inputTokens: result.inputTokens, outputTokens: result.outputTokens ?? 0 }),
         ...(result?.turns === undefined ? {} : { turns: result.turns }),
         ...(result?.budgetHit === true ? { budget: 'agent_cost' as const } : {}),
+        ...(result?.error === undefined ? {} : { error: result.error }),
         ...(result?.denials === undefined ? {} : { denials: result.denials }),
       });
     };

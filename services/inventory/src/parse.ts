@@ -96,7 +96,8 @@ export function parsePs(text: string): ProcessGroup[] {
   for (const line of text.split('\n')) {
     const m = /^\s*([\d.]+)\s+([\d.]+)\s+(.+?)\s*$/.exec(line);
     if (m === null) continue;
-    const name = (m[3] as string).replace(/ Helper.*$/, '');
+    // Node names its main thread, and Linux reports that name for the whole program.
+    const name = (m[3] as string).replace(/ Helper.*$/, '').replace(/^MainThread$/, 'node');
     const g = groups.get(name) ?? { name, cpu: 0, mem: 0, count: 0 };
     g.cpu += Number(m[1]);
     g.mem += Number(m[2]);
