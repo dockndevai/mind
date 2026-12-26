@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { access } from 'node:fs/promises';
 import type { OpsReport } from '@openclaw-mind/contracts';
 import { formatForUser } from '@openclaw-mind/notify';
-import { buildReport, healthFileSchema, readHealth, SAFE_FIXES, SAFE_FIX_IDS, type HealthFile } from '@openclaw-mind/ops';
+import { buildReport, dockerCleanup, healthFileSchema, readHealth, SAFE_FIXES, SAFE_FIX_IDS, type DockerRun, type HealthFile } from '@openclaw-mind/ops';
 import { z } from 'zod';
 
 /** Parses a tool's input at the boundary. The message names every bad field so the model can fix its call. */
@@ -82,6 +82,12 @@ export async function systemReport(home: string, input: unknown, now: () => Date
   parseInput(noInput, input);
   const event = await buildReport(home, now(), await readHealth(home));
   return { report: event, message: formatForUser(event) };
+}
+
+/** Lists the unused Docker images and asks, or carries out what the user said yes to. */
+export async function dockerCleanupTool(home: string, input: unknown, docker?: DockerRun) {
+  parseInput(noInput, input);
+  return dockerCleanup(home, docker);
 }
 
 /** Applies one fix from the steward's safe registry through `mind ops fix`. An id outside the registry is refused here and again by the CLI. */

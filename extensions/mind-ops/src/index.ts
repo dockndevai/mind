@@ -1,6 +1,6 @@
 import { defineToolPlugin } from 'openclaw/plugin-sdk/tool-plugin';
 import { Type } from 'typebox';
-import { nodeRunner, opsFix, systemHealth, systemReport } from './tools.js';
+import { dockerCleanupTool, nodeRunner, opsFix, systemHealth, systemReport } from './tools.js';
 
 /**
  * Thin adapter between OpenClaw's plugin interface and the system steward (ADR-0004). The manifest
@@ -11,7 +11,7 @@ import { nodeRunner, opsFix, systemHealth, systemReport } from './tools.js';
 export default defineToolPlugin({
   id: 'mind-ops',
   name: 'MIND system steward',
-  description: 'Lets the persona say how the system is doing, read the morning system report and apply the steward\'s safe fixes. Nothing else changes.',
+  description: 'Lets the persona say how the system is doing, read the morning system report and apply the steward\'s safe fixes, and remove unused Docker images once the user has said yes.',
   configSchema: Type.Object({
     mindHome: Type.String({ minLength: 1, description: 'Absolute path of the MIND home directory.' }),
     mindCli: Type.String({ minLength: 1, description: 'Absolute path of the mind CLI that runs a fresh check or a fix: the self-contained copy setup installs in MIND home (<mindHome>/runtime/main.js).' }),
@@ -43,6 +43,15 @@ export default defineToolPlugin({
       parameters: Type.Object({ fix: Type.String({ minLength: 1, description: 'One of clear-stale-locks, prune-worktrees, rotate-logs, rescan-machine.' }) }),
       workspaceAccess: false,
       execute: (params, config) => opsFix({ home: config.mindHome, mindCli: config.mindCli, run: nodeRunner({ mindCli: config.mindCli }) }, params),
+    }),
+    tool({
+      name: 'mind_docker_cleanup',
+      label: 'Clean up Docker images',
+      description:
+        'Free space by removing Docker images that nothing uses. Call it when the user asks to clean up Docker; do not use the shell or give them commands to run. The first call removes nothing: it returns the exact images with sizes, why the others stay, and an approval id. Show the user the list and ask. After they say yes, record it with mind_approval_answer and call this again: it removes only the listed images that are still unused. It never touches containers, volumes, Docker Desktop\'s own images or images built here.',
+      parameters: Type.Object({}),
+      workspaceAccess: false,
+      execute: (params, config) => dockerCleanupTool(config.mindHome, params),
     }),
   ],
 });

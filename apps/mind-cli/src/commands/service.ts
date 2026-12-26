@@ -155,7 +155,8 @@ export async function installService(opts: InstallOptions, print: Print): Promis
   const config = env['XDG_CONFIG_HOME'] !== undefined && env['XDG_CONFIG_HOME'].startsWith('/') ? env['XDG_CONFIG_HOME'] : join(env['HOME'] ?? homedir(), '.config');
   const dir = opts.systemdUserDir ?? join(config, 'systemd', 'user');
   const file = join(dir, SERVICES[name].unit);
-  await mkdir(dir, { recursive: true });
+  // Ubuntu's umask leaves new folders writable by the group, and OpenClaw will not install its service in such a folder.
+  await mkdir(dir, { recursive: true, mode: 0o755 });
   await writeFile(file, renderSystemdUnit(def));
   print(`Wrote ${file}`);
   print(`It is not started yet. To start ${SERVICES[name].what} now and at every login:`);

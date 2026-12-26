@@ -20,8 +20,8 @@ export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
  * sets (a test checks), so a new tool is classified on purpose and never counted as an action by accident.
  */
 export const ACTION_TOOLS: ReadonlySet<string> = new Set([
-  'mind_approval_answer', 'mind_decide', 'mind_job_answer', 'mind_job_brief', 'mind_job_cancel', 'mind_job_new', 'mind_job_recover',
-  'mind_learn', 'mind_machine_scan', 'mind_move_in', 'mind_ops_fix', 'mind_project_add', 'mind_reflect', 'mind_repo_create', 'mind_resume_all',
+  'mind_approval_answer', 'mind_decide', 'mind_docker_cleanup', 'mind_job_answer', 'mind_job_brief', 'mind_job_cancel', 'mind_job_new', 'mind_job_recover',
+  'mind_learn', 'mind_machine_scan', 'mind_move_in', 'mind_ops_fix', 'mind_project_add', 'mind_project_create', 'mind_reflect', 'mind_repo_create', 'mind_resume_all',
   'mind_route_record', 'mind_schedule_add', 'mind_schedule_remove', 'mind_schedule_run_now', 'mind_schedule_update',
   'mind_skill_propose', 'mind_skill_review', 'mind_stop_all', 'mind_triage_act', 'mind_triage_run',
 ]);

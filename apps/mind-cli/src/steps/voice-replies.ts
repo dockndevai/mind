@@ -88,7 +88,7 @@ async function speech(): Promise<Setting[]> {
 export const voiceReplies: Step = {
   id: 'voice-replies',
   needs: ['orchestrator-delegation'],
-  title: 'Voice replies to voice notes, spoken on this Mac',
+  title: 'Voice replies to voice notes, spoken on this computer',
   async check(ctx) {
     if (process.platform !== 'darwin') return { kind: 'satisfied' };
     const missing = await unmet(ctx.openclaw, [...(await speech()), ...(await transcription(ctx))]);

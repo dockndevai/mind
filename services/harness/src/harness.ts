@@ -654,6 +654,7 @@ export function openHarness(deps: HarnessDeps) {
           ...(result.costUsd === undefined ? {} : { costUsd: result.costUsd }),
           ...(result.inputTokens === undefined ? {} : { inputTokens: result.inputTokens, outputTokens: result.outputTokens ?? 0 }),
           ...(result.turns === undefined ? {} : { turns: result.turns }),
+          ...(result.error === undefined ? {} : { error: result.error }),
         };
         const denials = result.denials ?? [];
         const asked = denials.length === 0 || (await finishedAnyway(job, spec, startedAt, result)) ? [] : await askAboutDenials(job, spec, denials, ctx.cfg.sandbox.enabled);

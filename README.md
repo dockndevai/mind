@@ -50,14 +50,14 @@ Claude Code and Cursor change often. This was checked in December 2026 against t
 MIND works today for one person on a Mac, and is in daily use there. It is still young, so expect rough edges.
 
 - **Works:** install and setup, WhatsApp, jobs with planning, real tests and review, approvals and budgets in chat, memory and learning from past problems, projects, schedules, issue triage, and health checks.
-- **Built, tested less:** Telegram (not yet tried with a real bot), Linux, and running jobs on another machine. Linux and remote jobs have been tested only with a stand-in for Claude Code.
+- **Built, tested less:** Telegram (not yet tried with a real bot), Linux, and running jobs on another machine. On Ubuntu 24.04 the install, OpenClaw, the watcher and jobs sent from a Mac are tested, but no job there has yet run with a signed-in Claude Code.
 - **Not there yet:** several users on one install.
 
 See the [roadmap](ARCHITECTURE.md#roadmap).
 
 ## Install
 
-macOS or Linux. On Linux the job sandbox needs `bubblewrap` and `socat` (`sudo apt-get install bubblewrap socat`), and Ubuntu 24.04 also needs an AppArmor profile for `bwrap`; `mind doctor` checks both and says how to fix them.
+macOS or Linux. On Linux the job sandbox needs `bubblewrap` and `socat` (`sudo apt-get install bubblewrap socat`), and Ubuntu 24.04 also needs an AppArmor profile for `bwrap`; `mind doctor` checks both and says how to fix them. If npm may not write to its global folder, give it one of yours first (`npm config set prefix ~/.npm-global`, and put `~/.npm-global/bin` on your `PATH`). On a small machine, such as 2 cores and 4 GB, the first setup takes about 20 minutes. Then start OpenClaw with `openclaw gateway install`, and run `loginctl enable-linger "$USER"` once so it keeps running after you log out.
 
 ```bash
 git clone https://github.com/dockndevai/mind.git ~/code/mind

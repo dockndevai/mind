@@ -49,7 +49,7 @@ describe('mind ops check', () => {
     const out: string[] = [];
     const code = await runOps({ home: h, action: 'check', args: [] }, await deps(), (l) => out.push(l), ctxFor(h, healthyProbes({ gatewayRunning: async () => false })));
     expect(code).toBe(1);
-    expect(out).toContain("FAIL  OpenClaw Gateway: The Gateway is down, so Banner can't get messages.");
+    expect(out).toContain("FAIL  OpenClaw Gateway: The Gateway is down, so your messages reach no one.");
     expect(out).toContain('      Fix: openclaw gateway start');
   });
 

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -74,6 +74,17 @@ WantedBy=default.target
     ]);
     const xdg = await installService({ home, mindCli: '/m/main.js', node: '/n/node', platform: 'linux', name: 'hub', env: { HOME: root, XDG_CONFIG_HOME: join(root, 'xdg') } }, () => undefined);
     expect(xdg).toBe(join(root, 'xdg', 'systemd', 'user', 'mind-hub.service'));
+  });
+
+  it('keeps the unit folder closed to the group under the umask Ubuntu gives its users, or OpenClaw refuses to install beside it', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'mind-linux-'));
+    const before = process.umask(0o002);
+    try {
+      await installService({ home: join(root, 'h'), mindCli: '/m/main.js', node: '/n/node', platform: 'linux', env: { HOME: root } }, () => undefined);
+    } finally {
+      process.umask(before);
+    }
+    expect((await stat(join(root, '.config', 'systemd', 'user'))).mode & 0o022).toBe(0);
   });
 
   it('writes the launchd agent on macOS and refuses any other system', async () => {

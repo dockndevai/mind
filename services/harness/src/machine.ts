@@ -229,7 +229,7 @@ const HANDLERS: { [T in JobEventType]: Handler<T> } = {
     if (agents === undefined) return refuse(job, event, `no agent ${event.agentId} on this job`);
     const who = agents.find((a) => a.id === event.agentId);
     if (event.code !== 0 && who?.kind === 'phase' && isActive(job.phase) && who.phase === job.phase) {
-      return park(job, event, 'agent_failed', `${who.role} exited with code ${event.code ?? 'none'}`, {}, agents);
+      return park(job, event, 'agent_failed', event.error === undefined ? `${who.role} exited with code ${event.code ?? 'none'}` : `${who.role} stopped: ${event.error}`, {}, agents);
     }
     return touched(job, event, agents);
   },

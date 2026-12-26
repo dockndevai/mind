@@ -92,7 +92,7 @@ const FIXTURES: Record<Exclude<UserEventType, 'parked'>, UserEvent[]> & { parked
   ],
   resumed: [{ type: 'resumed', resumed: [{ job: J, title: TITLE, phase: 'build' }], at }, { type: 'resumed', resumed: [], at }],
   ops_alert: [
-    { type: 'ops_alert', check: 'gateway', title: 'OpenClaw Gateway', status: 'fail', detail: "The Gateway is down, so Banner can't get messages.", fix: 'openclaw gateway start', at },
+    { type: 'ops_alert', check: 'gateway', title: 'OpenClaw Gateway', status: 'fail', detail: "The Gateway is down, so your messages reach no one.", fix: 'openclaw gateway start', at },
     { type: 'ops_alert', check: 'memory', title: 'Memory pressure', status: 'warn', detail: 'Memory is tight, 20 GB of swap in use. Jobs will run slow until it eases. Quitting big apps helps.', look: 'mind machine live', at },
     { type: 'ops_alert', check: 'plugins', title: 'MIND plugins', status: 'fail', detail: `MIND plugin trouble: mind-core did not load: ${'x'.repeat(120)}, mind-ops is disabled.`, at },
   ],
@@ -257,7 +257,7 @@ describe('what each notice says', () => {
 
   it('a system alert: what is wrong, and a command only when it fixes it', () => {
     const [gateway, memory, plugins] = FIXTURES.ops_alert.map(text) as [string, string, string];
-    expect(lines(gateway)).toEqual(["⚠️ The Gateway is down, so Banner can't get messages.", 'Fix: openclaw gateway start']);
+    expect(lines(gateway)).toEqual(["⚠️ The Gateway is down, so your messages reach no one.", 'Fix: openclaw gateway start']);
     expect(memory).toContain('To see more: mind machine live');
     expect(memory).not.toContain('Fix:');
     expect(lines(plugins)[0]).toBe('⚠️ Trouble with MIND plugins.');

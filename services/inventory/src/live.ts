@@ -1,4 +1,5 @@
 import { homedir } from 'node:os';
+import { LINUX_PS, linuxBattery, linuxCpu, linuxMemory, linuxUptime } from './linux.js';
 import { formatUptime, parseBootTime, parseDf, parseLoadAvg, parseMemoryFreePercent, parsePs, pressureLevel, type ProcessGroup } from './parse.js';
 import { execRun, outputOf, type Run } from './run.js';
 
@@ -54,11 +55,12 @@ export interface LiveSnapshot {
 }
 
 export interface LiveOptions {
-  /** Only these sections are read. Default: all. */
+  /** Only these sections are read. Default: all this system can answer, which on Linux leaves out `thermal`. */
   sections?: readonly LiveSection[];
   run?: Run;
   now?: () => Date;
   homeDir?: string;
+  platform?: NodeJS.Platform;
   timeoutMs?: number;
 }
 
@@ -111,7 +113,8 @@ export async function liveSnapshot(opts: LiveOptions = {}): Promise<LiveSnapshot
   const run = opts.run ?? execRun(opts.homeDir ?? homedir());
   const now = opts.now ?? (() => new Date());
   const timeoutMs = opts.timeoutMs ?? LIVE_TIMEOUT_MS;
-  const wanted = new Set<LiveSection>(opts.sections ?? LIVE_SECTIONS);
+  const linux = (opts.platform ?? process.platform) === 'linux';
+  const wanted = new Set<LiveSection>(opts.sections ?? LIVE_SECTIONS.filter((s) => !linux || s !== 'thermal'));
   const out = async (file: string, args: string[]): Promise<string | undefined> => outputOf(await run(file, args, { timeoutMs }));
 
   const readers: Record<LiveSection, () => Promise<unknown>> = {
@@ -121,6 +124,7 @@ export async function liveSnapshot(opts: LiveOptions = {}): Promise<LiveSnapshot
       return disks === undefined || disks.length === 0 ? undefined : disks;
     },
     memory: async () => {
+      if (linux) return linuxMemory(out);
       const [level, pressure, swap] = await Promise.all([out('sysctl', ['-n', 'kern.memorystatus_vm_pressure_level']), out('memory_pressure', []), out('sysctl', ['-n', 'vm.swapusage'])]);
       const level_ = level === undefined ? undefined : pressureLevel(level);
       const free = pressure === undefined ? undefined : parseMemoryFreePercent(pressure);
@@ -129,19 +133,21 @@ export async function liveSnapshot(opts: LiveOptions = {}): Promise<LiveSnapshot
       return { ...(level_ === undefined ? {} : { pressure: level_ }), ...(free === undefined ? {} : { freePercent: free }), ...(swapUsed === undefined ? {} : { swapUsedBytes: swapUsed }) } satisfies LiveMemory;
     },
     cpu: async () => {
+      if (linux) return linuxCpu(out);
       const [loadText, ncpu] = await Promise.all([out('sysctl', ['-n', 'vm.loadavg']), out('sysctl', ['-n', 'hw.ncpu'])]);
       const load = loadText === undefined ? undefined : parseLoadAvg(loadText);
       if (load === undefined) return undefined;
       return { load, ...(ncpu !== undefined && /^\d+$/.test(ncpu) ? { cores: Number(ncpu) } : {}) } satisfies LiveCpu;
     },
     processes: async () => {
-      const ps = await out('ps', ['-A', '-c', '-o', 'pcpu=', '-o', 'pmem=', '-o', 'comm=']);
+      const ps = await out('ps', linux ? LINUX_PS : ['-A', '-c', '-o', 'pcpu=', '-o', 'pmem=', '-o', 'comm=']);
       const groups = ps === undefined ? undefined : parsePs(ps);
       if (groups === undefined || groups.length === 0) return undefined;
       const top = (key: 'cpu' | 'mem'): ProcessGroup[] => [...groups].sort((a, b) => b[key] - a[key]).slice(0, TOP_PROCESSES);
       return { byCpu: top('cpu'), byMemory: top('mem') };
     },
     battery: async () => {
+      if (linux) return linuxBattery(run, out, timeoutMs);
       const text = await out('pmset', ['-g', 'batt']);
       return text === undefined ? undefined : parseBattery(text);
     },
@@ -150,6 +156,7 @@ export async function liveSnapshot(opts: LiveOptions = {}): Promise<LiveSnapshot
       return text === undefined ? undefined : parseThermal(text);
     },
     uptime: async () => {
+      if (linux) return linuxUptime(out);
       const boot = await out('sysctl', ['-n', 'kern.boottime']);
       const sec = boot === undefined ? undefined : parseBootTime(boot);
       return sec === undefined ? undefined : Math.max(0, Math.floor(now().getTime() / 1000) - sec);

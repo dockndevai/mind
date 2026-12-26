@@ -28,6 +28,8 @@ async function filesUnder(dir: string, prefix: string, out: Map<string, string>)
  */
 export const bundleRuntime: BuildRuntime = async () => {
   const bundle = await build({
+    // esbuild writes module paths relative to this folder into the bundle, so without it the text depends on where `mind` was run.
+    absWorkingDir: repoRoot,
     entryPoints: [mindCliFile],
     bundle: true,
     platform: 'node',

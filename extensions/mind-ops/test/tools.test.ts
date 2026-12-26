@@ -36,8 +36,8 @@ const noCli: CliRunner = async () => {
 const cli = (home: string): string => join(home, 'main.js');
 
 describe('the tools', () => {
-  it('registers exactly the three tools, each named once', () => {
-    expect(getToolPluginMetadata(entry)?.tools.map((t) => t.name)).toEqual(['mind_system_health', 'mind_system_report', 'mind_ops_fix']);
+  it('registers exactly the four tools, each named once', () => {
+    expect(getToolPluginMetadata(entry)?.tools.map((t) => t.name)).toEqual(['mind_system_health', 'mind_system_report', 'mind_ops_fix', 'mind_docker_cleanup']);
   });
 });
 

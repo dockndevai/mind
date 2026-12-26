@@ -1,6 +1,6 @@
 import { defineToolPlugin } from 'openclaw/plugin-sdk/tool-plugin';
 import { Type } from 'typebox';
-import { projectAdd, projectBoard, projects, repoCreate } from './tools.js';
+import { projectAdd, projectBoard, projectCreate, projects, repoCreate } from './tools.js';
 
 /**
  * Thin adapter between OpenClaw's plugin interface and the harness's project registry (ADR-0004).
@@ -10,7 +10,7 @@ import { projectAdd, projectBoard, projects, repoCreate } from './tools.js';
 export default defineToolPlugin({
   id: 'mind-projects',
   name: 'MIND projects',
-  description: 'Lets the persona see the registered projects and their job boards, register a repository as a project, and put one on GitHub as a private repository.',
+  description: 'Lets the persona see the registered projects and their job boards, register a repository as a project, start a new one in an empty folder, and put one on GitHub as a private repository.',
   configSchema: Type.Object({
     mindHome: Type.String({ minLength: 1, description: 'Absolute path of the MIND home directory.' }),
   }),
@@ -35,6 +35,17 @@ export default defineToolPlugin({
       }),
       workspaceAccess: false,
       execute: (params, config) => projectAdd(config.mindHome, params),
+    }),
+    tool({
+      name: 'mind_project_create',
+      label: 'Start a new project',
+      description:
+        "Make a new, empty project on this machine: the folder, a git repository with a first commit on main, and its registration, so a job can start in it at once. Use it when the user asks you to build something that has no repository yet. Look with mind_repo_find first. Put it next to the user's other projects unless they name a place, and tell them where it is. The folder must be new or empty. Never ask the user to make the folder or run git init.",
+      parameters: Type.Object({
+        path: Type.String({ minLength: 1, maxLength: 1024, description: 'Absolute path of the new folder. Its last part becomes the project name. Its parent folder must exist.' }),
+      }),
+      workspaceAccess: false,
+      execute: (params, config) => projectCreate(config.mindHome, params),
     }),
     tool({
       name: 'mind_repo_create',

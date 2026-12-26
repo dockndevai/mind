@@ -354,6 +354,8 @@ export interface AgentExit {
   inputTokens?: number;
   outputTokens?: number;
   turns?: number;
+  /** Why it failed, in a line for the user, when the runner knows. */
+  error?: string;
 }
 
 export type Block = { kind: 'approval'; approvals: ParkApproval[] } | { kind: 'budget'; budget: BudgetName; limit: number; spent: number };

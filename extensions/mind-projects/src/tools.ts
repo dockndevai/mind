@@ -1,6 +1,6 @@
 import { basename } from 'node:path';
 import { isActive, isTerminal, jobId, type Job } from '@openclaw-mind/contracts';
-import { createPrivateRepo, openJobs, openProjects, repoRoot, type GhRun, type ProjectEntry } from '@openclaw-mind/harness';
+import { createLocalRepo, createPrivateRepo, openJobs, openProjects, repoRoot, type GhRun, type ProjectEntry } from '@openclaw-mind/harness';
 import { z } from 'zod';
 
 /** Parses a tool's input at the boundary. The message names every bad field so the model can fix its call. */
@@ -15,6 +15,7 @@ export const addInput = z
   .object({ repo: z.string().trim().min(1).max(1024), name: z.string().trim().min(1).max(128).optional(), maxActiveJobs: z.number().int().min(1).max(20).optional() })
   .strict();
 export const repoCreateInput = z.object({ repo: z.string().trim().min(1).max(1024), name: z.string().trim().min(1).max(100).optional(), description: z.string().trim().min(1).max(350).optional() }).strict();
+export const projectCreateInput = z.object({ path: z.string().trim().min(1).max(1024) }).strict();
 export const boardInput = z.object({ name: z.string().trim().min(1).max(128) }).strict();
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -75,6 +76,16 @@ export async function projectAdd(home: string, input: unknown) {
     inferredName: name === undefined,
     message: `${created ? `Created project ${entry.name}` : `Project ${entry.name} already existed`}. ${added ? `Registered ${root}.` : `${root} was already registered.`} It runs ${plural(entry.maxActiveJobs, 'job')} at a time.`,
   };
+}
+
+export async function projectCreate(home: string, input: unknown, opts: { userHome?: string } = {}) {
+  const { path } = parseInput(projectCreateInput, input);
+  const name = inferProjectName(basename(path));
+  const taken = await openProjects(home).read(name);
+  if (taken !== undefined) throw new Error(`There is already a project named ${name} (${taken.repos.join(', ')}). Use it, or choose another folder name.`);
+  const repo = await createLocalRepo(path, opts);
+  const { project } = await projectAdd(home, { repo, name });
+  return { project, repo, message: `Created ${repo} with a first commit on main and registered it as project ${name}. A job can start there now. It is on this machine only, not on GitHub.` };
 }
 
 export async function repoCreate(home: string, input: unknown, gh?: GhRun) {

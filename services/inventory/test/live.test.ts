@@ -34,7 +34,7 @@ const RULES: Parameters<typeof fakeRun>[0] = [
 ];
 
 const snap = (rules = RULES, sections?: Parameters<typeof liveSnapshot>[0] extends infer O ? (O extends { sections?: infer S } ? S : never) : never) =>
-  liveSnapshot({ run: fakeRun(rules), now: () => NOW, ...(sections === undefined ? {} : { sections }) });
+  liveSnapshot({ run: fakeRun(rules), now: () => NOW, platform: 'darwin', ...(sections === undefined ? {} : { sections }) });
 
 describe('liveSnapshot', () => {
   it('reads every section', async () => {
@@ -85,7 +85,7 @@ describe('liveSnapshot', () => {
 
   it('only runs the sections asked for', async () => {
     const run = fakeRun(RULES);
-    const s = await liveSnapshot({ run, now: () => NOW, sections: ['battery', 'uptime'] });
+    const s = await liveSnapshot({ run, now: () => NOW, platform: 'darwin', sections: ['battery', 'uptime'] });
     expect(Object.keys(s).sort()).toEqual(['battery', 'takenAt', 'uptimeSeconds']);
     expect(run.calls.sort()).toEqual(['pmset -g batt', 'sysctl -n kern.boottime']);
   });
@@ -93,7 +93,7 @@ describe('liveSnapshot', () => {
   it('runs only fixed commands, each with the per-command timeout', async () => {
     const seen: Array<[string, number | undefined]> = [];
     const run = fakeRun(RULES);
-    await liveSnapshot({ run: (f, a, o) => (seen.push([f, o?.timeoutMs]), run(f, a, o)), now: () => NOW });
+    await liveSnapshot({ run: (f, a, o) => (seen.push([f, o?.timeoutMs]), run(f, a, o)), now: () => NOW, platform: 'darwin' });
     expect(new Set(seen.map(([f]) => f))).toEqual(new Set(['df', 'sysctl', 'memory_pressure', 'ps', 'pmset']));
     expect(seen.every(([, t]) => t === 5000)).toBe(true);
   });

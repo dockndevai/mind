@@ -74,7 +74,7 @@ export const CHECKS: readonly Check[] = [
     async run(ctx) {
       return (await ctx.probes.gatewayRunning())
         ? ok('The Gateway answers.')
-        : { status: 'fail', detail: 'The Gateway is down, so Banner can\'t get messages.', command: 'openclaw gateway start' };
+        : { status: 'fail', detail: 'The Gateway is down, so your messages reach no one.', command: 'openclaw gateway start' };
     },
   },
   {
@@ -222,8 +222,8 @@ export const CHECKS: readonly Check[] = [
       if (!b.present || b.percent === undefined) return ok('No battery to watch.');
       if (b.source !== 'battery') return ok(`Battery is at ${b.percent}% on mains power.`);
       const left = b.remaining === undefined ? '' : `, about ${b.remaining} left`;
-      if (b.percent < BATTERY_FAIL_PERCENT) return { status: 'fail', detail: `Battery is at ${b.percent}%${left}. Plug the Mac in now, or it will sleep and jobs will stop.` };
-      if (b.percent <= BATTERY_WARN_PERCENT) return { status: 'warn', detail: `Battery is down to ${b.percent}%${left}. Plug the Mac in soon.` };
+      if (b.percent < BATTERY_FAIL_PERCENT) return { status: 'fail', detail: `Battery is at ${b.percent}%${left}. Plug in the charger now, or this computer will sleep and jobs will stop.` };
+      if (b.percent <= BATTERY_WARN_PERCENT) return { status: 'warn', detail: `Battery is down to ${b.percent}%${left}. Plug in the charger soon.` };
       return ok(`Battery is at ${b.percent}%${left}.`);
     },
   },
