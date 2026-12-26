@@ -181,21 +181,24 @@ describe('plan review loop', () => {
 });
 
 describe('plan-first jobs', () => {
-  it('hold after a passing review, build when approved, and re-plan on anything else', async () => {
-    const a = await start({ planFirst: true });
-    const held = await a.h.run(a.job.id);
-    expect(held).toMatchObject({ phase: 'need_human', park: { from: 'plan_review', kind: 'plan_hold' } });
-    expect(await readFile(join(a.home, 'state', 'jobs', a.job.id, 'plan.md'), 'utf8')).toContain('## Goal');
-    for (const word of ['approve', 'LGTM', 'ok']) {
-      const x = await start({ planFirst: true });
-      await x.h.run(x.job.id);
-      expect((await x.h.answer(x.job.id, word)).phase).toBe('build');
-      expect((await x.h.run(x.job.id)).phase).toBe('done');
-    }
-    const b = await start({ planFirst: true });
-    await b.h.run(b.job.id);
-    expect(await b.h.answer(b.job.id, 'also handle empty input')).toMatchObject({ phase: 'plan', feedback: 'also handle empty input' });
-    expect((await b.h.run(b.job.id)).phase).toBe('need_human');
+  it('hold after a passing review, with the plan written', async () => {
+    const { h, home, job } = await start({ planFirst: true });
+    expect(await h.run(job.id)).toMatchObject({ phase: 'need_human', park: { from: 'plan_review', kind: 'plan_hold' } });
+    expect(await jobFile(home, job.id, 'plan.md')).toContain('## Goal');
+  });
+
+  it.each(['approve', 'LGTM', 'ok'])('build when the answer is "%s"', async (word) => {
+    const { h, job } = await start({ planFirst: true });
+    await h.run(job.id);
+    expect((await h.answer(job.id, word)).phase).toBe('build');
+    expect((await h.run(job.id)).phase).toBe('done');
+  });
+
+  it('re-plan on any other answer, and hold again', async () => {
+    const { h, job } = await start({ planFirst: true });
+    await h.run(job.id);
+    expect(await h.answer(job.id, 'also handle empty input')).toMatchObject({ phase: 'plan', feedback: 'also handle empty input' });
+    expect((await h.run(job.id)).phase).toBe('need_human');
   });
 });
 
