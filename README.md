@@ -2,11 +2,58 @@
 
 Multi-agent Intelligence & Networked Delegation. An agentic operating system built on an unmodified [OpenClaw](https://docs.openclaw.ai).
 
+![A chat message asks for dark mode on a shop site. MIND plans, checks the plan, builds, asks once before running npm install, runs the tests, reviews, reports the cost and pushes after a yes. The next job is told what stopped this one.](docs/assets/mind-promo.gif)
+
+<sub>An illustration of a typical job, sped up. [Watch it as a video](docs/assets/mind-promo.mp4).</sub>
+
 You talk to one persistent agent that you name. It plans work, assembles specialist agents for each project, verifies the results, and asks you before anything consequential.
+
+## What MIND does for you
+
+You send a message such as "add a dark mode to the shop site". MIND does the rest and comes back when it needs you.
+
+| You used to | MIND does it for you |
+|---|---|
+| Sit with an AI tool and steer each step | Takes the goal in chat (WhatsApp, Telegram), tells you the expected time and cost, and runs the job |
+| Check the AI's plan and code yourself | Has a planner, a plan reviewer, a builder and a separate reviewer. The reviewer never uses the builder's model |
+| Trust "it works" | Runs the plan's test commands itself before a job counts as done, and says so when it could not |
+| Watch for permission prompts | Runs safe commands, refuses dangerous ones, and asks you in chat about the rest. "yes" or "no" is enough |
+| Find out the cost later | Holds each job to a budget and each day to a cap, and stops to ask before it goes over |
+| Explain the same problem again | Remembers what stopped earlier jobs, why and what fixed it, and tells the next agents |
+| Look up what is going on in each project | Knows your repositories, jobs, decisions and issues, and answers questions across them |
+| Remember routine work | Runs it on a schedule, sorts new GitHub issues, and watches your computer's health |
+
+Job agents never push, merge or deploy. A push happens only when you say so.
+
+### MIND, Claude Code and Cursor
+
+MIND does not replace Claude Code. It runs on it: Claude Code does the coding, and MIND manages the work around it.
+
+| | Claude Code | Cursor | MIND |
+|---|---|---|---|
+| What it is | A coding agent | A code editor with AI agents | A manager for a team of Claude Code agents |
+| Main place you use it | Terminal, editor, desktop, web | The editor, also web | A chat with one agent that you name |
+| How a task runs | An agent works, with subagents when useful | An agent works in the editor or the cloud | Fixed steps: plan, plan review, build, tests, review |
+| While you are away | Cloud sessions and scheduled tasks | Cloud agents and automations | Jobs and schedules on your own machine |
+| Memory | Project instructions and saved notes | Project rules | One record of jobs, problems, costs and decisions across all your projects |
+| Runs when your computer is off | Yes, in the cloud | Yes, in the cloud | No. The machine that runs the job must be on |
+| Who maintains it | Anthropic | Cursor | You: it is open source |
+
+Use **Cursor** when you write the code and want help as you type. Use **Claude Code** when you want to work through a problem together. Use **MIND** when you want to hand work over and be asked only when it matters.
+
+MIND is not the best choice for a very small edit: every job is planned and reviewed, so it takes longer and costs more than asking Claude Code directly.
+
+Claude Code and Cursor change often. This was checked in December 2026 against the [Claude Code overview](https://code.claude.com/docs/en/overview) and [Cursor's cloud agents](https://cursor.com/cloud) and [automations](https://cursor.com/blog/automations).
 
 ## Status
 
-Milestone M0 is in progress: local install, first persona, Telegram. See the [roadmap](ARCHITECTURE.md#roadmap).
+MIND works today for one person on a Mac, and is in daily use there. It is still young, so expect rough edges.
+
+- **Works:** install and setup, WhatsApp, jobs with planning, real tests and review, approvals and budgets in chat, memory and learning from past problems, projects, schedules, issue triage, and health checks.
+- **Built, tested less:** Telegram (not yet tried with a real bot), Linux, and running jobs on another machine. Linux and remote jobs have been tested only with a stand-in for Claude Code.
+- **Not there yet:** several users on one install.
+
+See the [roadmap](ARCHITECTURE.md#roadmap).
 
 ## Install
 
