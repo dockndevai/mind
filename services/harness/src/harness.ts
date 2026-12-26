@@ -1,5 +1,5 @@
 import { fillSeats, openAgents, parseAgentsNeeded, renderHireInstructions, buildManifest, renderTeamProtocol, withLock, AgentsNeededError } from '@openclaw-mind/agents';
-import { claudeToolRules, loadPolicy, openPolicy, READ_ONLY_ROLES } from '@openclaw-mind/policy';
+import { claudeToolRules, decide, loadPolicy, openPolicy, READ_ONLY_ROLES } from '@openclaw-mind/policy';
 import { hiringHistory, openMemory, priorExperience, renderHiringHistory, renderLessons, renderPriorExperience } from '@openclaw-mind/memory';
 import {
   MAX_BRIEF_CHARS,
@@ -43,7 +43,9 @@ import { prepareJavap } from './javap.js';
 import { mavenSecrets, prepareMaven } from './maven.js';
 import { prepareNpm } from './npm.js';
 import { neighbours, planOverlap, renderOtherWork } from './parallel.js';
+import { relevantLessons, relevantProblems, renderPast } from './problems.js';
 import { openProjects } from './projects.js';
+import { readLessons } from './reflect.js';
 import { readInitModel } from './runners/claude.js';
 import { isStopped, readStop } from './stop.js';
 import { runnerFor, type AgentRun, type Denial, type RunHandle, type RunnerRegistry, type RunResult, type SandboxPlan } from './runner.js';
@@ -347,7 +349,31 @@ export function openHarness(deps: HarnessDeps) {
     return out;
   }
 
-  async function buildPrompt(job: Job, spec: AgentSpec, attempts: number, notes: string[]): Promise<string> {
+  /** What earlier jobs here ran into, for the two roles that can plan and work around it. A missing graph or lessons file only leaves its part out. */
+  async function pastFor(job: Job, spec: AgentSpec): Promise<{ text: string | undefined; told: NonNullable<AgentRecord['told']> } | undefined> {
+    if (spec.role !== 'planner' && spec.role !== 'builder') return undefined;
+    const all = (await jobs.list()).jobs;
+    const similar = await deps.similarJobs?.({ repo: job.repo, project: job.project, type: job.type, text: job.title }, SIMILAR_ASKED).catch(() => undefined);
+    const policyNow = await loadPolicy(home, job.project);
+    const asks = (command: string): boolean => {
+      const d = decide(policyNow, { actor: spec.id, role: 'builder', cwd: spec.worktree, worktree: spec.worktree, branch: spec.branch, command });
+      return !(d.effect === 'allow' && d.level <= 1);
+    };
+    const problems = relevantProblems(all, job, similar, asks);
+    const learned = job.orchestrator === undefined ? [] : relevantLessons(await readLessons(home, job.orchestrator).then((r) => r.lessons, () => []), all, job);
+    return { text: renderPast(problems, learned), told: { problems: problems.length, lessons: learned.length } };
+  }
+
+  /** The subjects of what the builder committed since a failed test or review sent the work back. */
+  async function fixCommits(job: Job): Promise<string | undefined> {
+    const sent = job.history.findLast((h) => h.event === 'verify_failed' || /^(verification_failed|review_blocked|review_question|secret_detected) answered/.test(h.note ?? ''));
+    const builder = job.agents.find((a) => a.role === 'builder');
+    if (sent === undefined || builder === undefined) return undefined;
+    const log = await git(builder.worktree, ['log', '--format=%s', '-5', `--since=${sent.at}`, `${job.baseRef}..HEAD`]).catch(() => '');
+    return log.trim() === '' ? undefined : `commits: ${log.trim().split('\n').join('; ')}`;
+  }
+
+  async function buildPrompt(job: Job, spec: AgentSpec, attempts: number, notes: string[], past?: string): Promise<string> {
     const jobDir = p.jobDir(job.id);
     const bus = community.bus(job.id);
     const manifest = await bus.team().catch(() => undefined);
@@ -386,6 +412,7 @@ export function openHarness(deps: HarnessDeps) {
       safety: SAFETY_RULES,
       lessons: renderLessons(await memory.lessons.top(5)),
       experience: renderPriorExperience(priorExperience(entries, spec.kind === 'helper' ? spec.id : spec.role, spec.skills, 5)),
+      ...(past === undefined ? {} : { past }),
       ...(spec.role === 'planner' ? { hiring: renderHiringHistory(hiringHistory(entries)) } : {}),
     };
     return assemblePrompt(layers);
@@ -417,9 +444,12 @@ export function openHarness(deps: HarnessDeps) {
     const attempts = (job.agents.find((a) => a.id === spec.id)?.attempts ?? 0) + 1;
     const promptFile = join(jobDir, 'agents', `${spec.id}.prompt.md`);
     await mkdir(join(jobDir, 'agents'), { recursive: true });
+    let told: AgentRecord['told'];
     if (resuming === undefined || (await readText(promptFile)) === undefined) {
       if ((await readText(promptFile)) !== undefined) await rename(promptFile, join(jobDir, 'agents', `${spec.id}.prompt.${attempts - 1}.md`));
-      await writeFile(promptFile, await buildPrompt(job, spec, attempts, notes));
+      const past = await pastFor(job, spec);
+      told = past?.told;
+      await writeFile(promptFile, await buildPrompt(job, spec, attempts, notes, past?.text));
     }
     const policyFor = await loadPolicy(home, job.project);
     const session = resuming === undefined ? { id: randomUUID(), resume: false } : { id: resuming.sessionId, resume: true };
@@ -484,6 +514,7 @@ export function openHarness(deps: HarnessDeps) {
       status: 'running',
       sessionId: session.id,
       attempts,
+      ...(told === undefined ? {} : { told }),
       ...(handle.pid === undefined ? {} : { pid: handle.pid }),
       branch: spec.branch,
       worktree: spec.worktree,
@@ -749,13 +780,14 @@ export function openHarness(deps: HarnessDeps) {
     const result = await check(jobDir, phase);
     const clash = phase === 'plan_review' && result.verdict === 'pass' ? await planClash(job) : undefined;
     const push = phase === 'review' && result.verdict === 'pass' && job.checkout !== undefined ? await pushTarget(job.repo, job.checkout.branch) : undefined;
+    const fix = phase === 'build' ? await fixCommits(await jobs.read(id)) : undefined;
     const event: NewEvent = clash !== undefined
       ? { type: 'plan_overlap', other: clash.job.id, otherTitle: clash.job.title, files: clash.files }
       : !result.ok
       ? { type: 'outputs_missing', missing: result.missing, ...(result.noVerdict === true ? { noVerdict: true } : {}), ...(result.blame === undefined ? {} : { blame: result.blame }) }
       : result.verdict !== undefined
         ? { type: 'verdict', verdict: result.verdict, ...(result.critique === undefined ? {} : { critique: result.critique }), ...(push === undefined ? {} : { push }) }
-        : { type: 'outputs_ok' };
+        : { type: 'outputs_ok', ...(fix === undefined ? {} : { fix }) };
     const after = await commit(id, event);
     if (after !== undefined && phase === 'plan_review' && after.phase === 'plan') {
       const moved = await archive(jobDir, 'plan-review.md');

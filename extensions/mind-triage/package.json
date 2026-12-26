@@ -1,6 +1,6 @@
 {
   "name": "@openclaw-mind/mind-triage",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "MIND triage extension for OpenClaw: triage new GitHub issues, read the queue, and turn the user's reply into labels, replies and fix jobs, as agent tools",
   "type": "module",
   "license": "Apache-2.0",

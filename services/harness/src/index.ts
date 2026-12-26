@@ -15,6 +15,7 @@ export * from './harness.js';
 export * from './instructions.js';
 export * from './learning-lessons.js';
 export * from './ledger.js';
+export * from './problems.js';
 export * from './machine.js';
 export * from './javap.js';
 export * from './maven.js';

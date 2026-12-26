@@ -1,6 +1,6 @@
 {
   "name": "@openclaw-mind/mind-observability",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "MIND observability extension for OpenClaw: cost and tokens per job, agent and day, and who is doing what right now, as agent tools",
   "type": "module",
   "license": "Apache-2.0",

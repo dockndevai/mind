@@ -1,5 +1,6 @@
 import { ENTITY_TYPE_NAMES, JOB_TYPES, RELATION_NAMES } from '@openclaw-mind/contracts';
 import { find, loadGraph, neighbors, nodeView, readMeta, resolveSince, similarJobs, type Graph } from '@openclaw-mind/graph';
+import { knownProblems, learningReport, learningText, openJobs, problemLine } from '@openclaw-mind/harness';
 import { z } from 'zod';
 
 /** Parses a tool's input at the boundary. The message names every bad field so the model can fix its call. */
@@ -44,6 +45,8 @@ export const similarInput = z
   })
   .strict()
   .refine((v) => v.repo !== undefined || v.project !== undefined || v.type !== undefined || v.skills !== undefined || v.text !== undefined, 'say something about the job: repo, project, type, skills or text');
+
+export const problemsInput = z.object({ project: z.string().trim().min(1).max(100).optional(), limit: z.number().int().min(1).max(30).optional() }).strict();
 
 const NO_GRAPH = 'MIND has not built its graph yet. The watcher builds it every few minutes once it runs; the user can run `mind graph build` to make it now.';
 
@@ -106,5 +109,20 @@ export async function graphSimilarJobs(home: string, input: unknown) {
     jobs: found.map((s) => ({ score: s.score, outcome: s.outcome, why: s.reasons, job: nodeView(s.job) })),
     graphBuiltAt: loaded.builtAt,
     message: found.length === 0 ? 'No past job shares anything with that.' : `${found.length} past job${found.length === 1 ? '' : 's'}, closest first: ${Object.entries(ended).map(([k, v]) => `${v} ${k}`).join(', ')}.`,
+  };
+}
+
+/** What stopped past jobs, why and what helped, and how jobs did before and after agents were told. Read-only. */
+export async function problemsReport(home: string, input: unknown) {
+  const q = parseInput(problemsInput, input);
+  const all = (await openJobs(home).list()).jobs;
+  const jobs = q.project === undefined ? all : all.filter((j) => j.project === q.project);
+  const found = knownProblems(jobs);
+  const learning = learningReport(jobs);
+  return {
+    problems: found.slice(0, q.limit ?? 10).map((p) => ({ kind: p.kind, solved: p.solved, text: problemLine(p) })),
+    total: found.length,
+    learning: { ...learning, text: learningText(learning) },
+    message: found.length === 0 ? `No problems in ${jobs.length} job${jobs.length === 1 ? '' : 's'}.` : `${found.length} problem${found.length === 1 ? '' : 's'} in ${jobs.length} job${jobs.length === 1 ? '' : 's'}, the most common first. Tell the user in your own short words, not as a list of records.`,
   };
 }

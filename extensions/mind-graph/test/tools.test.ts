@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { getToolPluginMetadata } from 'openclaw/plugin-sdk/tool-plugin';
 import entry from '../src/index.js';
-import { graphFind, graphNeighbors, graphSimilarJobs } from '../src/tools.js';
+import { graphFind, graphNeighbors, graphSimilarJobs, problemsReport } from '../src/tools.js';
 import { fixtureHome, SHOP } from '../../../services/graph/test/fixture.js';
 
 const built = async (): Promise<string> => {
@@ -14,9 +14,9 @@ const built = async (): Promise<string> => {
 };
 
 describe('the graph tools', () => {
-  it('registers three read-only tools with names no other extension uses', () => {
+  it('registers four read-only tools with names no other extension uses', () => {
     const names = getToolPluginMetadata(entry)?.tools.map((t) => t.name);
-    expect(names).toEqual(['mind_graph_find', 'mind_graph_neighbors', 'mind_graph_similar_jobs']);
+    expect(names).toEqual(['mind_graph_find', 'mind_graph_neighbors', 'mind_graph_similar_jobs', 'mind_problems']);
   });
 
   it('say so when there is no graph yet, rather than answering from nothing', async () => {
@@ -47,6 +47,15 @@ describe('the graph tools', () => {
     const r = await graphSimilarJobs(await built(), { repo: SHOP, type: 'feature', text: 'checkout coupon codes' });
     expect(r.jobs[0]).toMatchObject({ outcome: 'completed', job: { id: 'job:j1' }, why: expect.arrayContaining(['same repository']) });
     expect(r.message).toMatch(/completed/);
+  });
+
+  it('problems: what stopped jobs, by project, with the comparison', async () => {
+    const home = await fixtureHome();
+    const all = await problemsReport(home, {});
+    expect(all).toMatchObject({ total: 1, problems: [{ kind: 'tests', solved: true, text: expect.stringContaining('pnpm test') }], learning: { enough: false } });
+    expect(all.learning.text.join(' ')).toContain('Too few jobs');
+    expect((await problemsReport(home, { project: 'blog' })).total).toBe(0);
+    await expect(problemsReport(home, { limit: 99 })).rejects.toThrow(/limit/);
   });
 
   it('refuse bad input by naming the field, and never change anything', async () => {

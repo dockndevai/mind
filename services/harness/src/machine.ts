@@ -1,3 +1,4 @@
+import { objection, telling } from './problems.js';
 import {
   APPROVAL_WORDS,
   JOB_TYPE_SPECS,
@@ -62,6 +63,15 @@ function moved(job: Job, event: JobEvent, to: Phase, patch: Partial<Job> = {}, n
   return { ...job, ...patch, phase: to, updatedAt: event.at, history: [...job.history, entry] };
 }
 
+const DETAIL_CHARS = 600;
+
+/** Adds to the newest history entry why it happened, or what was done about it, for `jobProblems` to read. */
+function because(job: Job, detail: string | undefined): Job {
+  const last = job.history.at(-1);
+  const text = detail?.trim().slice(0, DETAIL_CHARS) ?? '';
+  return last === undefined || text === '' ? job : { ...job, history: [...job.history.slice(0, -1), { ...last, detail: text }] };
+}
+
 /** An event that changes the agents but not the phase. */
 const touched = (job: Job, event: JobEvent, agents: AgentRecord[], patch: Partial<Job> = {}): Job => ({ ...job, ...patch, agents, updatedAt: event.at });
 
@@ -109,7 +119,7 @@ const VERDICTS: Partial<Record<AgentPhase, Record<Verdict, Outcome>>> = {
       const counted = { planRounds: rounds, planRejections: job.planRejections + 1 };
       return rounds >= MAX_PLAN_ROUNDS
         ? park(job, event, 'rounds_exhausted', `the plan failed review ${rounds} times`, {}, [...job.agents], counted)
-        : moved(job, event, 'plan', { ...counted, feedback: event.critique }, `round ${rounds} failed`);
+        : because(moved(job, event, 'plan', { ...counted, feedback: event.critique }, `round ${rounds} failed`), objection(event.critique ?? ''));
     },
     'need-human': (job, event) => park(job, event, 'verdict_need_human', event.critique ?? 'the plan reviewer wants a person to decide', {}, [...job.agents], { planRounds: job.planRounds + 1 }),
   },
@@ -205,6 +215,8 @@ const HANDLERS: { [T in JobEventType]: Handler<T> } = {
       ...(old?.outputTokens === undefined ? {} : { outputTokens: old.outputTokens }),
       ...(old?.runMs === undefined ? {} : { runMs: old.runMs }),
       ...(old?.turns === undefined ? {} : { turns: old.turns }),
+      // A resumed agent keeps its prompt, so it still knows what that prompt told it.
+      ...(old?.told === undefined || event.agent.told !== undefined ? {} : { told: old.told }),
     });
     const agents = at < 0 ? [...job.agents, event.agent] : job.agents.map((a, i) => (i === at ? { ...event.agent, ...spent(a) } : a));
     return touched(job, event, agents, job.resume?.agentId === event.agent.id ? { resume: undefined } : {});
@@ -283,7 +295,7 @@ const HANDLERS: { [T in JobEventType]: Handler<T> } = {
     if (bad) return bad;
     if (verdictPhase(job.phase)) return refuse(job, event, 'this phase ends with a verdict, not with outputs_ok');
     const to = phaseAfter(job, job.phase);
-    return moved(job, event, to, { feedback: undefined });
+    return because(moved(job, event, to, { feedback: undefined }), event.fix);
   },
 
   outputs_missing(job, event) {
@@ -331,7 +343,8 @@ const HANDLERS: { [T in JobEventType]: Handler<T> } = {
     const { from, kind } = job.park;
     if (kind === 'awaiting_approval') return refuse(job, event, 'answer its approval requests with "mind approve <id>" or "mind deny <id>", or cancel the job');
     if (kind === 'stopped') return refuse(job, event, 'MIND was stopped on purpose. Run "mind resume" to bring it back, or cancel the job');
-    const resumed = (at: AgentPhase, feedback: string | undefined, patch: Partial<Job> = {}): Job => moved(job, event, 'queued', { park: undefined, resumeAt: at, feedback, ...patch }, `${kind} answered`);
+    const resumed = (at: AgentPhase, feedback: string | undefined, patch: Partial<Job> = {}): Job =>
+      because(moved(job, event, 'queued', { park: undefined, resumeAt: at, feedback, ...patch }, `${kind} answered`), approves(event.answer) ? undefined : event.answer);
     if (kind === 'budget_exceeded') {
       if (!approves(event.answer)) return refuse(job, event, 'reply approve to raise the budget and carry on, or cancel the job');
       const resume = job.park.session === undefined ? {} : { resume: { ...job.park.session, note: BUDGET_APPROVED_NOTE } };
@@ -417,9 +430,9 @@ const HANDLERS: { [T in JobEventType]: Handler<T> } = {
     if (job.phase !== 'review') return refuse(job, event, 'only a job about to be reviewed is verified');
     const rounds = job.verifyRounds ?? 0;
     const what = `"${event.command}" ${event.exitCode === null ? 'did not finish' : `exited with code ${event.exitCode}`}`;
-    if (rounds >= event.maxRounds) return park(job, event, 'verification_failed', `${what}, after ${rounds} round${rounds === 1 ? '' : 's'} with the builder`, { missing: [event.command] });
+    if (rounds >= event.maxRounds) return because(park(job, event, 'verification_failed', `${what}, after ${rounds} round${rounds === 1 ? '' : 's'} with the builder`, { missing: [event.command] }), telling(event.tail));
     const note = `The harness ran the plan's test command ${what}. Fix the cause, commit, and stop. Its output:\n${event.tail}`;
-    return moved(job, event, 'build', { verifyRounds: rounds + 1, ...toBuilder(job, note) }, `verify round ${rounds + 1}: ${what}`);
+    return because(moved(job, event, 'build', { verifyRounds: rounds + 1, ...toBuilder(job, note) }, `verify round ${rounds + 1}: ${what}`), telling(event.tail));
   },
 
   verify_blocked(job, event) {

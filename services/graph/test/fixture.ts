@@ -42,7 +42,10 @@ export async function fixtureHome(): Promise<string> {
 
   const jobs = openJobs(home);
   await jobs.create(job('j1', { title: 'Add checkout coupon codes', orchestrator: 'ada', issue: 'https://github.com/acme/shop/issues/7', tags: ['api'], createdAt: '2026-11-10T08:00:00.000Z', agents: [agent({ id: 'planner', phase: 'plan', skills: ['typescript'], costUsd: 1 }), agent({ id: 'builder', skills: ['typescript', 'testing'], skillsUsed: ['tdd'], costUsd: 2.5 })] }));
-  await jobs.create(job('j2', { title: 'Add checkout discount codes', createdAt: '2026-11-20T08:00:00.000Z', updatedAt: '2026-11-20T10:00:00.000Z', agents: [agent({ id: 'builder', skills: ['typescript'], costUsd: 3 })] }));
+  await jobs.create(job('j2', { title: 'Add checkout discount codes', createdAt: '2026-11-20T08:00:00.000Z', updatedAt: '2026-11-20T10:00:00.000Z', history: [
+    { at: '2026-11-20T09:00:00.000Z', from: 'review', to: 'build', event: 'verify_failed', note: 'verify round 1: "pnpm test" exited with code 1', detail: 'Error: rounding is off by one' },
+    { at: '2026-11-20T09:20:00.000Z', from: 'build', to: 'review', event: 'outputs_ok', detail: 'commits: Round half up' },
+  ], agents: [agent({ id: 'builder', skills: ['typescript'], costUsd: 3 })] }));
   await jobs.create(job('j3', { title: 'Review blog theme', type: 'review', project: 'blog', repo: BLOG, phase: 'cancelled', createdAt: '2026-10-01T08:00:00.000Z', agents: [agent({ id: 'executor', skills: ['design'] })] }));
   await jobs.create(job('j4', { title: 'Migrate payments to the new gateway', phase: 'need_human', createdAt: '2026-12-01T08:00:00.000Z', park: { from: 'build', kind: 'awaiting_approval', reason: 'the builder wants to run a command', missing: [], approvals: [{ id: 'ap_1a2b3c4d', command: 'npm publish', grants: [], status: 'pending' }] } }));
   await jobs.create(job('j5', { title: 'Cleanup shop fixtures', type: 'cleanup', createdAt: '2026-11-25T08:00:00.000Z', updatedAt: '2026-11-25T08:30:00.000Z' }));

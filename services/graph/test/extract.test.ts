@@ -107,6 +107,13 @@ describe('each source reads its own files', () => {
     expect(has(edges, 'approval:ap_1a2b3c4d', 'approval_for', 'job:j4')).toBe(true);
   });
 
+  it('problems: one node per problem, with why and what fixed it on the edge from the job that hit it', async () => {
+    const { nodes, edges } = await only('problems');
+    const found = nodes.filter((n) => n.type === 'Problem');
+    expect(found).toMatchObject([{ label: 'Tests failed: pnpm test', props: { kind: 'tests', jobs: 1, solved: true, projects: ['shop'] } }]);
+    expect(edges.filter((e) => e.relation === 'hit')).toMatchObject([{ from: 'job:j2', to: found[0]?.id, props: { cause: 'Error: rounding is off by one', fix: 'commits: Round half up' } }]);
+  });
+
   it('machine and workers: this Mac, its repositories (not worktrees), and each remote worker', async () => {
     const { nodes, edges } = await only('machine');
     expect(nodes.find((n) => n.id === 'machine:local')?.label).toBe('This Mac');

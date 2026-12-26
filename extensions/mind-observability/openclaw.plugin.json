@@ -2,7 +2,7 @@
   "id": "mind-observability",
   "name": "MIND observability",
   "description": "Lets the persona answer what MIND costs and what everyone is doing right now.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "configSchema": {
     "type": "object",
     "required": [

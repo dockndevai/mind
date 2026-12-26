@@ -10,6 +10,7 @@ import { runDecide, runDecisions } from './commands/decide.js';
 import { runDoctor } from './commands/doctor.js';
 import { runEvalBanner, realEvalDeps } from './commands/eval.js';
 import { runGraph } from './commands/graph.js';
+import { runProblems } from './commands/problems.js';
 import { runHire } from './commands/hire.js';
 import { runJob } from './commands/job.js';
 import { runMachine } from './commands/machine.js';
@@ -61,6 +62,7 @@ const USAGE = `Usage:
   mind office [--port 4600] [--demo] [--source openclaw|mind] [--no-openclaw] [--profile <name>] [--home <dir>]
   mind learn "<lesson>" [--home <dir>]
   mind lessons [--home <dir>]   what you taught it, and what each orchestrator learned from its own record
+  mind problems [--project <name>] [--home <dir>]   what stopped jobs, why and what helped, and whether telling agents about it made a difference
   mind reflect [--orchestrator <id>] [--home <dir>]   turn the routing record and ended jobs into lessons now (the watcher does it daily)
   mind decide "<title>" --decision "<text>" --why "<rationale>" [--project <p>] [--home <dir>]
   mind decisions [--project <p>] [--home <dir>]
@@ -235,6 +237,8 @@ async function main(argv: string[]): Promise<number> {
       return runUninstall({ home, profile: values.profile, purge: values.purge }, deps);
     case 'learn':
       return runLearn({ home, text: positionals.join(' ') }, deps.print);
+    case 'problems':
+      return runProblems({ home, project: values.project }, deps.print);
     case 'lessons':
       return runLessons({ home }, deps.print);
     case 'reflect':

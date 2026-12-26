@@ -1,7 +1,7 @@
 import { defineToolPlugin } from 'openclaw/plugin-sdk/tool-plugin';
 import { Type } from 'typebox';
 import { ENTITY_TYPE_NAMES, JOB_TYPES, RELATION_NAMES } from '@openclaw-mind/contracts';
-import { graphFind, graphNeighbors, graphSimilarJobs } from './tools.js';
+import { graphFind, graphNeighbors, graphSimilarJobs, problemsReport } from './tools.js';
 
 const oneOf = <T extends string>(values: readonly T[]) => Type.Unsafe<T>({ type: 'string', enum: [...values] });
 
@@ -62,6 +62,18 @@ export default defineToolPlugin({
       }),
       workspaceAccess: false,
       execute: (params, config) => graphSimilarJobs(config.mindHome, params),
+    }),
+    tool({
+      name: 'mind_problems',
+      label: 'What stopped past jobs',
+      description:
+        "List what stopped past jobs or sent their work back (failed tests, commands that waited for the user's yes, failed reviews, budgets), with why, what fixed it and how often. Also compares jobs before and after MIND began telling planners and builders about past problems. Call it for \"why do my jobs keep getting stuck\", \"what went wrong on project X\" and \"are the jobs getting better\", and before you brief a job on a project that had trouble. Read-only.",
+      parameters: Type.Object({
+        project: Type.Optional(Type.String({ minLength: 1, maxLength: 100, description: 'Only this project.' })),
+        limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 30 })),
+      }),
+      workspaceAccess: false,
+      execute: (params, config) => problemsReport(config.mindHome, params),
     }),
   ],
 });

@@ -1,6 +1,6 @@
 {
   "name": "@openclaw-mind/mind-budget",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "MIND budget extension for OpenClaw: what has been spent today and this week, against the daily cap, each job's estimate and the configured limits, as a read-only agent tool",
   "type": "module",
   "license": "Apache-2.0",

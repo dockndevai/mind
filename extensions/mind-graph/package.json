@@ -1,6 +1,6 @@
 {
   "name": "@openclaw-mind/mind-graph",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "MIND graph extension for OpenClaw: ask what MIND knows across its jobs, repositories, projects, agents, skills, lessons and decisions, and which past jobs were like this one, as read-only agent tools",
   "type": "module",
   "license": "Apache-2.0",

@@ -13,7 +13,7 @@ export const SAFETY_RULES = [
 ].join('\n');
 
 /** The layers of an agent's instructions, in the order the agent reads them (ARCHITECTURE: What an agent is started with). */
-export const LAYERS = ['role', 'persona', 'job', 'brief', 'others', 'helpers', 'team', 'safety', 'lessons', 'experience', 'hiring'] as const;
+export const LAYERS = ['role', 'persona', 'job', 'brief', 'others', 'helpers', 'team', 'safety', 'lessons', 'experience', 'past', 'hiring'] as const;
 export type LayerName = (typeof LAYERS)[number];
 
 const TITLES: Record<LayerName, string> = {
@@ -27,14 +27,16 @@ const TITLES: Record<LayerName, string> = {
   safety: 'Safety rules',
   lessons: 'Lessons from the user',
   experience: 'Prior experience',
+  past: 'What stopped earlier jobs here',
   hiring: 'Hiring history',
 };
 
 /**
  * Layers that exist only when there is something to say, so an agent without one has no empty heading: `brief` when the
- * job has one, `others` when other jobs share the repository (planner, plan reviewer and builder), `hiring` for the planner.
+ * job has one, `others` when other jobs share the repository (planner, plan reviewer and builder), `past` for the planner and the builder when earlier jobs had
+ * problems or taught lessons, `hiring` for the planner.
  */
-const OPTIONAL = ['brief', 'others', 'hiring'] as const;
+const OPTIONAL = ['brief', 'others', 'past', 'hiring'] as const;
 type Optional = (typeof OPTIONAL)[number];
 
 /** Layers as text. Leave an optional one undefined and its heading is omitted. */

@@ -5,7 +5,7 @@ import type { SecretFinding, UserEvent } from '@openclaw-mind/contracts';
 import { openPolicy } from '@openclaw-mind/policy';
 import { describe, expect, it, vi } from 'vitest';
 import { formatForUser } from '../../notify/src/format.js';
-import { createStubRunner, openHarness, type AgentRun, type AgentRunner } from '../src/index.js';
+import { createStubRunner, jobProblems, openHarness, type AgentRun, type AgentRunner } from '../src/index.js';
 import { runShell, type CommandRunner } from '../src/verify.js';
 import { fixture, git, jobFile, rolesDir, writeStub } from './helpers.js';
 
@@ -207,6 +207,19 @@ describe('verified done: the harness runs the plan\'s test commands itself', () 
     expect(second?.continuation).toContain('exited with code 1');
     expect(second?.continuation).toContain('ENOENT');
     expect(await evidence(job.id, 'verify.json')).toMatchObject({ passed: true, ran: 1 });
+  });
+
+  it('keeps why the test failed and what the builder committed, and tells the next job there', async () => {
+    const { h, home, start } = await setup();
+    const first = await start((id) => ({ testCommands: [needsSecondAttempt(id)] }));
+    expect((await h.run(first.id)).phase).toBe('done');
+    const [problem] = jobProblems(await h.jobs.read(first.id));
+    expect(problem).toMatchObject({ kind: 'tests', solved: true, times: 1, cause: expect.stringContaining('no such file'), fix: expect.stringMatching(/^commits: \S/) });
+    const second = await start();
+    await h.run(second.id);
+    const prompt = await jobFile(home, second.id, 'agents/planner.prompt.md');
+    expect(prompt).toContain(`Why: ${problem?.cause}`);
+    expect(prompt).toContain(`What fixed it: ${problem?.fix}`);
   });
 
   it('parks after the configured rounds, naming the command, and goes on unverified when the user says accept', async () => {

@@ -174,6 +174,8 @@ export const agentRecordSchema = z.object({
   startedAt: isoTime.optional(),
   endedAt: isoTime.optional(),
   exitCode: z.number().int().nullable().optional(),
+  /** How many past problems and lessons its prompt held. Unset when nobody looked, as for a job from before MIND did. */
+  told: z.object({ problems: z.number().int().nonnegative(), lessons: z.number().int().nonnegative() }).optional(),
   outputLines: z.number().int().nonnegative().optional(),
   costUsd: z.number().nonnegative().optional(),
   /** Input tokens summed over every attempt: fresh input, cache writes and cache reads. */
@@ -259,7 +261,7 @@ export type Checkout = z.infer<typeof checkoutSchema>;
 /** Where a job's agents work. A job created before work modes existed has no `checkout` and is a worktree job. */
 export const workModeOf = (job: Pick<Job, 'checkout'>): WorkMode => (job.checkout === undefined ? 'worktree' : 'direct');
 
-export const historyEntrySchema = z.object({ at: isoTime, from: z.enum(PHASES), to: z.enum(PHASES), event: nonEmpty, note: z.string().optional() });
+export const historyEntrySchema = z.object({ at: isoTime, from: z.enum(PHASES), to: z.enum(PHASES), event: nonEmpty, note: z.string().optional(), /** Why it happened, or what was done about it: the telling lines of a failed test, the critique, the builder's commits, the user's answer. */ detail: z.string().optional() });
 export type HistoryEntry = z.infer<typeof historyEntrySchema>;
 
 /** The figures of a `JobEstimate` a job keeps for itself, so its spend can be compared with them later. */
@@ -370,7 +372,8 @@ export type JobEvent = { at: string } & (
   | { type: 'agent_lost'; agentId: string; note?: string }
   /** The agents' processes are gone and the job picks up again where they stopped. `resumable`: the first of them has a session to continue. */
   | { type: 'agent_recovered'; agentIds: string[]; reason: string; resumable: boolean }
-  | { type: 'outputs_ok' }
+  /** `fix`: what the builder committed after a problem sent the job back to it. */
+  | { type: 'outputs_ok'; fix?: string }
   /** `blame` names the agents whose output is missing. It defaults to the phase's own agent. */
   | { type: 'outputs_missing'; missing: string[]; noVerdict?: boolean; blame?: string[] }
   /** `push`: for a direct-mode job whose review passed, the commits its upstream lacks. The job then waits for the user to say push or done. */

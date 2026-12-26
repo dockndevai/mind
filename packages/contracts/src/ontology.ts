@@ -38,6 +38,7 @@ export const ENTITY_TYPES = {
   Decision: { prefix: 'decision', idFormat: 'decision:<id>', key: name, display: ['title'], source: 'state/decisions.jsonl', description: 'What was decided and why.' },
   Route: { prefix: 'route', idFormat: 'route:<ISO time>', key: /^\d{4}-\d{2}-\d{2}T.+$/, display: ['kind', 'lane', 'model', 'outcome'], source: 'state/routing.jsonl', description: 'One lane and model choice and how it went. The id is the one reflection evidence already uses.' },
   Approval: { prefix: 'approval', idFormat: 'approval:<ap_id>', key: /^ap_[0-9a-f]{8}$/, display: ['status', 'level'], source: 'state/approvals/*.json', description: 'A request the user was asked to answer.' },
+  Problem: { prefix: 'problem', idFormat: 'problem:<kind>-<10 hex of what it is about>', key: /^[a-z]+-[0-9a-f]{10}$/, display: ['kind', 'jobs', 'solved'], source: 'job.json history', description: 'Something that stopped jobs or sent their work back: a failed test, a refused command, a failed review. The same one in two jobs is one node.' },
   Machine: { prefix: 'machine', idFormat: 'machine:local | machine:<worker id>', key: slug, display: ['platform'], source: 'state/machine/repos.json, state/workers/<id>/worker.json', description: 'This Mac, or a remote worker.' },
 } as const satisfies Record<string, EntityTypeSpec>;
 
@@ -103,6 +104,7 @@ export const RELATIONS = [
   { name: 'owned_by', from: ['Schedule'], to: ['Agent'], description: 'The orchestrator that gets the schedule\'s notices.' },
   { name: 'approval_for', from: ['Approval'], to: ['Job'], description: 'The request was made by this job.' },
   { name: 'parked_on', from: ['Job'], to: ['Approval', 'Agent'], description: 'The job waited on this approval, or on the agent that asked a question.', props: 'kind: the park kind' },
+  { name: 'hit', from: ['Job'], to: ['Problem'], description: 'The job ran into this problem.', props: 'cause, fix, solved, times, waitedMinutes' },
   { name: 'on_machine', from: ['Repo'], to: ['Machine'], description: 'The checkout lives on this machine.' },
   { name: 'ran_on', from: ['Job'], to: ['Machine'], description: 'A remote worker ran the job.' },
 ] as const satisfies readonly RelationSpec[];
