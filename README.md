@@ -13,18 +13,27 @@ Milestone M0 is in progress: local install, first persona, Telegram. See the [ro
 macOS or Linux. On Linux the job sandbox needs `bubblewrap` and `socat` (`sudo apt-get install bubblewrap socat`), and Ubuntu 24.04 also needs an AppArmor profile for `bwrap`; `mind doctor` checks both and says how to fix them.
 
 ```bash
-git clone git@github.com:dockndevai/mind.git
-cd mind
+git clone https://github.com/dockndevai/mind.git ~/code/mind
+cd ~/code/mind
 ./install.sh
 ```
 
-The script checks prerequisites, installs OpenClaw when it is missing or too old, and starts `mind setup`, which asks a few questions and configures everything else. It is safe to run again. MIND's agents run on Claude Code, so install it and sign in with `claude auth login` first.
+The script checks prerequisites, installs OpenClaw when it is missing or too old, and adds the `mind` command, and starts `mind setup`, which asks a few questions and configures everything else. It is safe to run again. MIND's agents run on Claude Code, so install it and sign in with `claude auth login` first.
 
 To update later, run `git pull` and `./install.sh --config <your answers file>` while no job is running. See [Updating MIND on this Mac](ONBOARDING.md#updating-mind-on-this-mac).
 
 ### Set up with a coding agent
 
-Open the clone in Claude Code and type `/onboard`, or ask Cursor to "onboard this Mac". The agent checks the machine, explains what setup will change, asks one short questionnaire (agent name, channel, MCP servers, guardrails, spend caps) and runs setup when you say yes. See [ONBOARDING.md](ONBOARDING.md). To copy an existing setup, run `mind export ~/mind-bundle` on the old Mac and give the folder to the agent on the new one. The bundle has no tokens or phone numbers.
+Paste this into Claude Code, Cursor, Codex or any other coding agent with a shell:
+
+```text
+Install MIND on this Mac for me. Clone https://github.com/dockndevai/mind.git into ~/code/mind
+(use the clone if it is already there), read AGENTS.md and ONBOARDING.md in it, and follow
+ONBOARDING.md from step 0 to the finish check. Ask me before you change anything.
+If git is missing, have me run xcode-select --install first.
+```
+
+The agent checks the machine, installs what is missing, asks one short questionnaire (agent name, channel, MCP servers, guardrails, spend caps), sets everything up when you say yes, and tests it. You sign in, scan the WhatsApp QR code and type your own passwords and number. In a clone that is already open, `/onboard` does the same in Claude Code. See [ONBOARDING.md](ONBOARDING.md). To copy an existing setup, run `mind export ~/mind-bundle` on the old Mac and give the folder to the agent on the new one. The bundle has no tokens or phone numbers.
 
 ## Orchestrators
 

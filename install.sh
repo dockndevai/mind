@@ -83,4 +83,19 @@ install_voice() {
 }
 [[ "$(uname -s)" == Darwin ]] && install_voice
 
+# `mind` runs the CLI of this clone. A `mind` that belongs to something else is left alone.
+install_command() {
+  local dir file marker='# MIND command, written by install.sh'
+  dir="$(npm prefix -g)/bin"
+  file="$dir/mind"
+  if [[ -e "$file" || -L "$file" ]] && ! grep -qF "$marker" "$file" 2>/dev/null; then
+    printf 'mind: %s belongs to another program, so it was left alone. Run MIND with: node %q\n' "$file" "$PWD/apps/mind-cli/dist/main.js" >&2
+    return 0
+  fi
+  if ! { mkdir -p "$dir" && printf '#!/bin/sh\n%s\nexec node %q "$@"\n' "$marker" "$PWD/apps/mind-cli/dist/main.js" >"$file" && chmod +x "$file"; } 2>/dev/null; then
+    printf 'mind: could not write %s. Run MIND with: node %q\n' "$file" "$PWD/apps/mind-cli/dist/main.js" >&2
+  fi
+}
+install_command
+
 exec node apps/mind-cli/dist/main.js setup "$@"
