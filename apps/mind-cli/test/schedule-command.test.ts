@@ -93,6 +93,18 @@ describe('mind schedule exec (the agent action)', () => {
     expect((await t.schedules.list())[0]?.lastOutcome).toBe('ok: nothing to report');
   });
 
+  it('goes by the last line, so working notes before the verdict are not sent and news that mentions it is', async () => {
+    const run = async (text: string): Promise<number> => {
+      const t = await setup({ ok: true, text });
+      await addAgent(t);
+      await t.run({ action: 'exec', args: [(await t.schedules.list())[0]!.id], slot: '2026-12-02T09:00:00.000Z' });
+      return t.sent.length;
+    };
+    expect(await run('No meetings today. Closing that tab, then Gmail.\n\nNOTHING_TO_REPORT\n')).toBe(0);
+    expect(await run('NOTHING_TO_REPORT\n\nWait: the battery is at 4%.')).toBe(1);
+    expect(await run('The last run said NOTHING_TO_REPORT, but a job failed.')).toBe(1);
+  });
+
   it('tells the owner when the turn fails, and exits 1', async () => {
     const t = await setup({ ok: false, error: 'Unknown agent id "sam"' });
     await addAgent(t);

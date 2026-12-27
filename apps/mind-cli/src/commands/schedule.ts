@@ -108,8 +108,13 @@ async function ownerFor(o: ScheduleOptions): Promise<string> {
   return first;
 }
 
-/** The message a scheduled agent turn gets. A reply of exactly NOTHING_TO_REPORT is not passed on. */
+/** How a scheduled agent turn says it has no news. */
 export const NOTHING = 'NOTHING_TO_REPORT';
+
+/** Whether a reply has no news. Its last line decides: what the agent wrote while it worked can come before its verdict. */
+export const saysNothing = (reply: string): boolean => reply.trim() === '' || reply.trimEnd().split('\n').at(-1)?.trim() === NOTHING;
+
+/** The message a scheduled agent turn gets. */
 export const scheduledMessage = (title: string, prompt: string): string =>
   [
     `[MIND scheduled run: ${title}] This is an automatic scheduled turn. The user did not write it.`,
@@ -135,9 +140,9 @@ async function execAgent(o: ScheduleOptions, ports: SchedulePorts, print: Print)
   const turn = await ports.turn({ agentId, sessionKey: `agent:${agentId}:schedule-${s.id}`, message: scheduledMessage(s.title, prompt) });
   const failed = !turn.ok;
   const said = turn.ok ? turn.text : '';
-  const quiet = turn.ok && (said === '' || said.trim() === NOTHING);
+  const quiet = turn.ok && saysNothing(said);
   if (quiet) {
-    await schedules.finish(id, `ok: ${said === '' ? 'no reply' : 'nothing to report'}`);
+    await schedules.finish(id, `ok: ${said.trim() === '' ? 'no reply' : 'nothing to report'}`);
     print(`${id}: nothing to report.`);
     return 0;
   }
