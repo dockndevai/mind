@@ -15,8 +15,8 @@ const SEAT_LINE = /^-\s+([^:\s]+):\s*(.*)$/;
 const KEYS = ['skills', 'tools', 'tier', 'model', 'scope', 'feeds'] as const;
 const csv = (v: string): string[] => v.split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
 
-/** Lines of the section, with their 1-based line numbers. Fenced code is skipped, so a plan can quote an example. */
-function sectionLines(markdown: string): { n: number; text: string }[] | undefined {
+/** Lines of one `##` section, with their 1-based line numbers. Fenced code is skipped, so a plan can quote an example. */
+function sectionLines(markdown: string, heading: RegExp): { n: number; text: string }[] | undefined {
   const out: { n: number; text: string }[] = [];
   let inFence = false;
   let inSection = false;
@@ -29,7 +29,7 @@ function sectionLines(markdown: string): { n: number; text: string }[] | undefin
     }
     if (inFence) return;
     if (/^#{1,2}\s/.test(text)) {
-      inSection = SECTION.test(text);
+      inSection = heading.test(text);
       found ||= inSection;
       return;
     }
@@ -43,7 +43,7 @@ function sectionLines(markdown: string): { n: number; text: string }[] | undefin
  * `- none` means no helpers. Throws `AgentsNeededError` listing every problem, including more than four seats.
  */
 export function parseAgentsNeeded(planMarkdown: string): SeatSpec[] {
-  const lines = sectionLines(planMarkdown);
+  const lines = sectionLines(planMarkdown, SECTION);
   if (lines === undefined) throw new AgentsNeededError(['the plan has no "## Agents needed" section']);
   const problems: string[] = [];
   const seats: SeatSpec[] = [];
@@ -79,6 +79,39 @@ export function parseAgentsNeeded(planMarkdown: string): SeatSpec[] {
   if (seats.length > MAX_SEATS) problems.push(`the plan asks for ${seats.length} helpers and the limit is ${MAX_SEATS}`);
   if (problems.length > 0) throw new AgentsNeededError(problems);
   return seats;
+}
+
+/** What one agent of a job should know, in the plan's words: a library skill's name, or a technology such as `jetpack compose`. */
+export interface SkillNeed {
+  agent: string;
+  need: string;
+}
+
+const SKILLS_SECTION = /^##\s+skills\s*$/i;
+/** A need can become a search on a public website, so it is a few plain words and nothing else. */
+const NEED = /^[a-z0-9][a-z0-9 .+#_-]{1,49}$/;
+const MAX_NEEDS = 12;
+
+/**
+ * Reads a plan's optional `## Skills` section: `- <agent>: <need>, <need>`, one agent per line. Skills are a help and
+ * never a condition, so a line that cannot be read is reported in `problems` and the rest still counts.
+ */
+export function parseSkillsNeeded(planMarkdown: string): { needs: SkillNeed[]; problems: string[] } {
+  const needs: SkillNeed[] = [];
+  const problems: string[] = [];
+  for (const { n, text } of sectionLines(planMarkdown, SKILLS_SECTION) ?? []) {
+    if (!text.startsWith('-') || /^-\s+none\b/i.test(text)) continue;
+    const m = SEAT_LINE.exec(text.replaceAll('`', ''));
+    if (m === null) {
+      problems.push(`line ${n}: expected "- <agent>: <skill>, <skill>"`);
+      continue;
+    }
+    for (const need of csv(m[2] ?? '')) {
+      if (!NEED.test(need) || need.split(' ').length > 5) problems.push(`line ${n}: "${need.slice(0, 60)}" is not a skill's name or a few plain words`);
+      else if (!needs.some((x) => x.agent === m[1] && x.need === need)) needs.push({ agent: m[1] ?? '', need });
+    }
+  }
+  return { needs: needs.slice(0, MAX_NEEDS), problems };
 }
 
 /** A seat's outcome: who fills it and why. The reason is shown to the user and the planner. */

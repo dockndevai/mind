@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openAgents } from '@openclaw-mind/agents';
 import { describe, expect, it } from 'vitest';
-import { hirePreview, moveIn, personaId, proposeSkill, residents, reviewSkill, skills } from '../src/tools.js';
+import { addSkill, findSkills, hirePreview, moveIn, personaId, proposeSkill, residents, reviewSkill, skills } from '../src/tools.js';
 
 /** A MIND home with a mind.config.json the way setup writes it, for the persona id. */
 async function homeWithPersona(id = 'ada'): Promise<string> {
@@ -71,8 +71,31 @@ describe('the agent cannot approve its own changes (ADR-0013)', () => {
   it('registers no tool that accepts a skill, approves one or moves a resident out', async () => {
     const source = await readFile(new URL('../src/index.ts', import.meta.url), 'utf8');
     const names = [...source.matchAll(/name: '(mind_[a-z_]+)'/g)].map((m) => m[1]);
-    expect(names).toEqual(['mind_residents', 'mind_move_in', 'mind_skill_propose', 'mind_skill_review', 'mind_skills', 'mind_hire_preview']);
+    expect(names).toEqual(['mind_residents', 'mind_move_in', 'mind_skill_propose', 'mind_skill_review', 'mind_skills', 'mind_skill_find', 'mind_skill_add', 'mind_hire_preview']);
     expect(source).not.toMatch(/approveByUser|\.accept\(|moveOut|\.review\(/);
+  });
+});
+
+describe('skills from the public directory (ADR-0023)', () => {
+  const origin = { source: 'someone/skills', skill: 'compose', commit: 'a'.repeat(40), hash: 'b'.repeat(64), warnings: [], leftOut: [] };
+  const directory = {
+    search: () => Promise.resolve([{ source: 'someone/skills', skill: 'compose', installs: 900 }, { source: 'android/skills', skill: 'compose-ui', installs: 5 }]),
+    fetch: () => Promise.resolve({ name: 'compose', description: 'Use for Compose.', text: 'Do it well.', files: [], origin }),
+  };
+
+  it('lists trusted publishers first, whatever the install counts say', async () => {
+    const r = await findSkills(await homeWithPersona(), { words: 'compose' }, directory);
+    expect(r.skills.map((s) => [s.skill, s.trusted])).toEqual([['android/skills@compose-ui', true], ['someone/skills@compose', false]]);
+  });
+
+  it('asks the user about an unknown publisher and spends nothing before the answer', async () => {
+    const home = await homeWithPersona();
+    const runner = { id: 'claude' as const, start: () => Promise.reject(new Error('no run may start')) };
+    const r = await addSkill(home, { skill: 'someone/skills@compose' }, { directory, runner });
+    expect(r).toMatchObject({ outcome: 'needs_user', approvalId: expect.stringMatching(/^ap_/) });
+    expect(r.message).toMatch(/someone\/skills is not a publisher you trust.*yes or no/);
+    expect(await openAgents(home).library.list()).toEqual([]);
+    await expect(addSkill(home, { skill: '../x' }, { directory, runner })).rejects.toThrow(/owner\/repo@skill/);
   });
 });
 

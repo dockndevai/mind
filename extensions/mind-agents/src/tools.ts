@@ -1,7 +1,9 @@
+import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { openAgents, renderSeatDecisions } from '@openclaw-mind/agents';
-import { createClaudeRunner, reviewSkillAuto, type AgentRunner } from '@openclaw-mind/harness';
+import { promisify } from 'node:util';
+import { openAgents, renderSeatDecisions, skillDescription } from '@openclaw-mind/agents';
+import { addSkillWithUser, createClaudeRunner, isTrusted, parseSkillRef, readHarnessConfig, refText, reviewSkillAuto, type AgentRunner, type FetchedSkill, type SkillDirectory, type SkillHit } from '@openclaw-mind/harness';
 import { CONFIG_FILE_NAME, jobId, skillName, TIERS } from '@openclaw-mind/contracts';
 import { z } from 'zod';
 
@@ -21,6 +23,8 @@ export const moveInInput = z
 export const proposeInput = z.object({ name: skillName, text: text(20_000), evidenceJob: jobId }).strict();
 /** The proposal and nothing else. The model, tier and verdict come from the review run, never from the caller. */
 export const reviewInput = z.object({ proposal: text(64) }).strict();
+export const findInput = z.object({ words: text(80) }).strict();
+export const addInput = z.object({ skill: text(200) }).strict();
 export const hirePreviewInput = z.object({ planText: text(50_000) }).strict();
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
@@ -88,12 +92,12 @@ export async function skills(home: string, input: unknown) {
   const agents = openAgents(home);
   const [library, proposals, flagged] = await Promise.all([agents.library.list(), agents.skills.list('proposed'), agents.flagFailingSkills()]);
   return {
-    library: library.map((s) => ({ name: s.name, version: s.version, acceptedAt: s.acceptedAt.slice(0, 10) })),
+    library: library.map((s) => ({ name: s.name, version: s.version, acceptedAt: s.acceptedAt.slice(0, 10), about: skillDescription(s).slice(0, 200), ...(s.origin === undefined ? {} : { from: s.origin.source }) })),
     proposals: proposals.map((p) => ({
       id: p.id,
       name: p.name,
       proposedBy: p.proposedBy,
-      evidenceJob: p.evidenceJob,
+      ...(p.origin === undefined ? { evidenceJob: p.evidenceJob } : { from: p.origin.source }),
       review: p.review === undefined ? 'awaiting review' : `${p.review.verdict} by ${p.review.by}`,
       needsNewTools: p.needsNewTools,
       userApproved: p.userApproval !== undefined,
@@ -101,6 +105,47 @@ export async function skills(home: string, input: unknown) {
     flagged: flagged.map((f) => ({ name: f.name, failed: f.failed, total: f.total, equippedBy: f.equippedBy })),
     message: `${plural(library.length, 'skill')} in the library, ${plural(proposals.length, 'proposal')} pending, ${flagged.length} flagged for failing.`,
   };
+}
+
+/** The public directory, asked through the `mind` CLI that setup keeps in MIND home. The arguments are a fixed array, and `--` keeps the words from being read as options. */
+export function cliSkillDirectory(home: string, cli = join(home, 'runtime', 'main.js')): SkillDirectory {
+  const ask = async (args: string[]): Promise<unknown> => {
+    const { stdout } = await promisify(execFile)(process.execPath, [cli, 'skill', ...args], { timeout: 180_000, maxBuffer: 8 * 1024 * 1024 }).catch((e: Error & { stderr?: string }) => {
+      throw new Error(e.stderr?.trim().split('\n').at(-1) || e.message);
+    });
+    return JSON.parse(stdout);
+  };
+  return {
+    search: async (words) => (await ask(['find', '--json', '--home', home, '--', words])) as SkillHit[],
+    fetch: async (ref) => (await ask(['fetch', '--home', home, '--', refText(ref)])) as FetchedSkill,
+  };
+}
+
+/** Searches the public skills directory. The user's trusted publishers come first. */
+export async function findSkills(home: string, input: unknown, directory: SkillDirectory = cliSkillDirectory(home)) {
+  const { words } = parseInput(findInput, input);
+  const [hits, cfg] = await Promise.all([directory.search(words), readHarnessConfig(home)]);
+  const found = hits.map((h) => ({ skill: refText(h), installs: h.installs, trusted: isTrusted(h.source, cfg.skills.trusted) })).sort((a, b) => Number(b.trusted) - Number(a.trusted) || b.installs - a.installs);
+  return { skills: found.slice(0, 10), message: found.length === 0 ? 'Nothing found. Try one or two other words.' : `${plural(found.length, 'skill')} found. Add one with mind_skill_add. Install counts can be faked, so prefer a trusted one.` };
+}
+
+/** Adds a skill from the public directory after the high tier's review, and after the user's yes where one is needed (ADR-0023). */
+export async function addSkill(home: string, input: unknown, deps: { directory?: SkillDirectory; runner?: AgentRunner; now?: () => Date } = {}) {
+  const ref = parseSkillRef(parseInput(addInput, input).skill);
+  if (ref === undefined) throw new Error('Invalid input: skill: write it as owner/repo@skill, as mind_skill_find gives it');
+  const r = await addSkillWithUser({ home, directory: deps.directory ?? cliSkillDirectory(home), runner: deps.runner ?? createClaudeRunner(), by: await personaId(home), ...(deps.now === undefined ? {} : { now: deps.now }) }, ref);
+  switch (r.outcome) {
+    case 'added':
+      return { outcome: r.outcome, skill: r.skill.name, message: `Added ${r.skill.name} v${r.skill.version}. The review passed${r.costUsd === undefined ? '' : ` and cost $${r.costUsd.toFixed(2)}`}. Agents of later jobs can use it.` };
+    case 'current':
+      return { outcome: r.outcome, skill: r.skill.name, message: `The library already has the latest ${r.skill.name}.` };
+    case 'rejected':
+      return { outcome: r.outcome, message: `Not added: the reviewer refused it. ${r.why}` };
+    case 'declined':
+      return { outcome: r.outcome, message: 'The user said no, so it was not added.' };
+    case 'needs_user':
+      return { outcome: r.outcome, approvalId: r.approvalId, message: `Not added yet: ${r.why}. Tell the user that and ask for a yes or no. On their answer call mind_approval_answer with ${r.approvalId}, and after a yes call mind_skill_add again.` };
+  }
 }
 
 export async function hirePreview(home: string, input: unknown) {

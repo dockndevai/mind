@@ -130,6 +130,7 @@ Show this table. Say which items are on already and which are the person's choic
 | MCP tools that type, click, run commands or delete files are hidden | `mcp-policy.json` | On |
 | Secret scan before anything leaves a job | harness | On |
 | Spend per job and per day | `~/mind-home/harness.json` (`mind budget set`) | $20 per job, 400 turns, 4 hours; $30 a day |
+| Skills for job agents | `harness.json` `skills` | Three public skills by default, more when a plan needs one. Every new skill is reviewed first, and an unknown publisher needs your yes |
 | Job shells run in a sandbox | `harness.json` `sandbox` | On |
 | Kill switch | `mind stop all`, then `mind resume` | Available |
 | Protected branches for a project | `projects/<name>/policy.json` `sharedBranches` | Choose |

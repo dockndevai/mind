@@ -71,8 +71,9 @@ Each agent should see what it needs and nothing stale. That prevents context rot
 | H3.2 | Each role gets only the tools its job needs (`claudeToolRules`). Planners and reviewers cannot write. | Must | Done | Policy role ceilings and their tests |
 | H3.3 | MCP servers imported from Claude Code pass a safety policy: dangerous tools are excluded, servers that act as the user are skipped, other agents cannot see them. | Must | Done | `data/mcp-policy.json`; MCP tests |
 | H3.4 | Reusable procedures live in a reviewed skill library. A skill is accepted only after an independent high-tier review. | Must | Done | `skill-review.ts`; ADR-0013 |
+| H3.7 | An agent is hired with the skills its work needs: its role's defaults, what it has equipped, and what the plan asks for, added from the public directory after the same review. | Should | Done | `job-skills.ts`, `skill-import.ts`; ADR-0023 |
 | H3.5 | Accepted library skills are loaded into OpenClaw's own skill system, so residents use them without extra steps. | Should | Gap | ARCHITECTURE "Swapping skills" says this wiring is still to come |
-| H3.6 | A skill that keeps appearing in failed jobs is flagged and, after the user agrees, retired. | Should | Partial | Flagging exists; retirement is manual |
+| H3.6 | A skill that keeps appearing in failed jobs is flagged and, after the user agrees, retired. | Should | Partial | Flagging exists; the user retires one with `mind skill remove` |
 
 ## 4. Execution environment and sandboxing
 

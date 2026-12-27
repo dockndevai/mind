@@ -1,7 +1,8 @@
-import { AGENT_FILES, skillProposalSchema, type LibrarySkill, type SkillProposal, type Tier } from '@openclaw-mind/contracts';
+import { AGENT_FILES, skillFilePath, skillProposalSchema, type LibrarySkill, type SkillOrigin, type SkillProposal, type Tier } from '@openclaw-mind/contracts';
 import { readJsonFile } from '@openclaw-mind/memory';
 import { randomBytes } from 'node:crypto';
-import { join } from 'node:path';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { z } from 'zod';
 import type { Library } from './library.js';
 import { layout, parse, updateJson } from './store.js';
@@ -20,8 +21,13 @@ export interface ProposeInput {
   name: string;
   text: string;
   proposedBy: string;
-  /** The job that produced the procedure. Required. */
-  evidenceJob: string;
+  /** The job that produced the procedure. Required unless the skill has an `origin`. */
+  evidenceJob?: string;
+  description?: string;
+  /** Where a skill from the public directory came from. */
+  origin?: SkillOrigin;
+  /** Reference files that go with it. */
+  files?: readonly { path: string; text: string }[];
   needsNewTools?: readonly string[];
 }
 
@@ -32,8 +38,12 @@ export function acceptBlocker(p: SkillProposal): string | undefined {
   if (p.review.tier !== 'high') return `proposal ${p.id} was reviewed on ${p.review.tier === undefined ? 'no recorded tier' : `the ${p.review.tier} tier`}. A skill is accepted only after a review on the high tier (ADR-0013)`;
   if (p.review.verified !== true) return `proposal ${p.id} has a review whose model (${p.review.model ?? 'unknown'}) was typed in, not reported by a run. Run \`mind skill review ${p.id} --auto\` (ADR-0013)`;
   if (p.needsNewTools.length > 0 && p.userApproval === undefined) return `proposal ${p.id} needs new tools (${p.needsNewTools.join(', ')}) and the user has not approved it`;
+  if (needsUser(p) && p.userApproval === undefined) return `proposal ${p.id} comes from ${p.origin?.source}, ${p.origin?.trusted === true ? 'the security audit warns about it' : 'which is not a trusted publisher'}, and the user has not approved it`;
   return undefined;
 }
+
+/** A skill from the public directory that only the user can let in: an unknown publisher, or an audit warning (ADR-0023). */
+export const needsUser = (p: Pick<SkillProposal, 'origin'>): boolean => p.origin !== undefined && (!p.origin.trusted || p.origin.warnings.length > 0);
 
 /** Proposals and their review. A proposal is a record of one decision path; accepting it copies the skill into the library. */
 export function openSkills(home: string, library: Library, now: () => Date = () => new Date()) {
@@ -49,25 +59,39 @@ export function openSkills(home: string, library: Library, now: () => Date = () 
       return { next: cur.map((x) => (x.id === id ? proposal : x)), result };
     });
 
+  const filesDir = (id: string): string => join(layout(home).state, AGENT_FILES.skillProposalFiles, id);
+
   return {
     file,
+    /** Where a proposal's reference files are. */
+    filesDir,
     list: async (status?: SkillProposal['status']): Promise<SkillProposal[]> => (await read()).filter((p) => status === undefined || p.status === status),
     get: async (id: string): Promise<SkillProposal | undefined> => (await read()).find((p) => p.id === id),
 
     async propose(input: ProposeInput): Promise<SkillProposal> {
+      const id = randomBytes(6).toString('hex');
+      const files = input.files ?? [];
       const proposal = parse(
         skillProposalSchema,
         {
-          id: randomBytes(6).toString('hex'),
+          id,
           name: input.name.trim().toLowerCase(),
           text: input.text.trim(),
           proposedBy: input.proposedBy,
-          evidenceJob: input.evidenceJob,
+          ...(input.description === undefined ? {} : { description: input.description }),
+          ...(input.evidenceJob === undefined ? {} : { evidenceJob: input.evidenceJob }),
+          ...(input.origin === undefined ? {} : { origin: input.origin }),
+          ...(files.length === 0 ? {} : { files: files.map((f) => f.path) }),
           needsNewTools: [...(input.needsNewTools ?? [])],
           status: 'proposed',
         },
         'cannot propose skill',
       );
+      for (const f of files) {
+        const at = join(filesDir(id), parse(skillFilePath, f.path, 'cannot propose skill'));
+        await mkdir(dirname(at), { recursive: true });
+        await writeFile(at, f.text);
+      }
       return updateJson(file, fileSchema, [], (cur) => ({ next: [...cur, proposal], result: proposal }));
     },
 
@@ -91,13 +115,27 @@ export function openSkills(home: string, library: Library, now: () => Date = () 
       });
     },
 
+    /** Notes which request for the user's yes is open for this proposal. */
+    askedUser(id: string, approvalId: string): Promise<SkillProposal> {
+      return mutate(id, (p) => ({ proposal: { ...p, approvalId }, result: { ...p, approvalId } }));
+    },
+
+    /** The user said no. It closes the proposal. */
+    declineByUser(id: string): Promise<SkillProposal> {
+      return mutate(id, (p) => {
+        if (p.status !== 'proposed') throw new Error(`proposal ${id} is already ${p.status}`);
+        const proposal = { ...p, status: 'rejected' as const };
+        return { proposal, result: proposal };
+      });
+    },
+
     /** Writes the skill into the library once it is reviewed (and, if it needs new tools, approved by the user). */
     accept(id: string): Promise<LibrarySkill> {
       return mutate(id, async (p) => {
         const blocker = acceptBlocker(p);
         if (blocker !== undefined) throw new Error(blocker);
         const at = now().toISOString();
-        const skill = await library.add(p, at);
+        const skill = await library.add(p, at, filesDir(p.id));
         return { proposal: { ...p, status: 'accepted' as const }, result: skill };
       });
     },

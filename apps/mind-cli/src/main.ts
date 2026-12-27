@@ -37,6 +37,7 @@ import { runMoveIn, runSeed, runMoveOut, runResidents } from './commands/residen
 import { runSetup } from './commands/setup.js';
 import { runExport } from './commands/export.js';
 import { runSkill, runSkills } from './commands/skills.js';
+import { createSkillDirectory } from './skill-directory.js';
 import { runUninstall } from './commands/uninstall.js';
 import type { Deps } from './deps.js';
 import { existsSync } from 'node:fs';
@@ -74,7 +75,7 @@ const USAGE = `Usage:
   mind move-in <name> --role <r> --skills a,b [--tier high|mid|low] [--home <dir>]
   mind move-out <id> [--home <dir>]
   mind skills [--home <dir>]
-  mind skill propose|review|approve|accept|equip ...   (mind skill for details)
+  mind skill find|add|remove|propose|review|approve|accept|equip ...   (mind skill for details)
   mind hire --plan <plan.md> [--job <id>] [--home <dir>]   dry run
   mind eval banner [--agent banner] [--case <id>]... [--category <c>] [--baseline <file>] [--tolerance <points>] [--dry-run] [--max-minutes <n>] [--max-cost <usd>] [--profile <name>] [--home <dir>]   score the orchestrator against evals/banner/cases.json with real agent turns
   mind budget [--json] | set <key> <value> [--home <dir>]   spend against the daily cap and each job's estimate; change a limit
@@ -262,7 +263,7 @@ async function main(argv: string[]): Promise<number> {
     case 'skill': {
       const [action, ...args] = positionals;
       return runSkill(
-        { home, action, args, text: values.text, file: values.file, by: values.by, evidence: values.evidence, needsTools: values['needs-tools'], verdict: values.verdict, notes: values.notes, model: values.model, auto: values.auto },
+        { home, action, args, text: values.text, file: values.file, by: values.by, evidence: values.evidence, needsTools: values['needs-tools'], verdict: values.verdict, notes: values.notes, model: values.model, auto: values.auto, yes: values.yes, json: values.json },
         deps.print,
       );
     }
@@ -279,6 +280,7 @@ async function main(argv: string[]): Promise<number> {
           runners: defaultRunners(),
           rolesDir,
           similarJobs: graphSimilarJobs(h),
+          skillDirectory: createSkillDirectory(),
           // `mind job run` keeps the Mac from idle sleep while it runs agents.
           keepAwake: (pid) => void holdAwake(pid),
           ...(dispatcher === undefined

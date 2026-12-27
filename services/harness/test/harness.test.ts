@@ -70,7 +70,7 @@ describe('a feature job through the stub runner', () => {
     const prompts = [
       ...(await readdir(join(home, 'state', 'jobs', job.id, 'agents'))).map((f) => join(home, 'state', 'jobs', job.id, 'agents', f)),
       ...(await readdir(join(exec.home, 'state', 'jobs', exec.job.id, 'agents'))).map((f) => join(exec.home, 'state', 'jobs', exec.job.id, 'agents', f)),
-    ];
+    ].filter((f) => f.endsWith('.prompt.md'));
     const names = prompts.map((p) => p.split('/').pop());
     expect(names).toEqual(expect.arrayContaining(['planner.prompt.md', 'plan-reviewer.prompt.md', 'builder.prompt.md', 'test-author.prompt.md', 'reviewer.prompt.md', 'executor.prompt.md']));
     for (const file of prompts) {

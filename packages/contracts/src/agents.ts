@@ -125,14 +125,48 @@ export type TeamManifest = z.infer<typeof teamManifestSchema>;
 export const PROPOSAL_STATUSES = ['proposed', 'accepted', 'rejected'] as const;
 export const REVIEW_VERDICTS = ['approve', 'reject'] as const;
 
+/** `owner/repo` on GitHub, where the skills MIND adds from the public directory live (ADR-0023). */
+const githubRepo = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+$/, 'must look like owner/repo');
+
+/** Where a skill from the public skills directory came from, pinned to what was fetched and reviewed (ADR-0023). */
+export const skillOriginSchema = z.object({
+  source: githubRepo,
+  /** The skill's name in that repository. */
+  skill: nonEmpty,
+  commit: z.string().regex(/^[0-9a-f]{40}$/, 'expected a full commit hash'),
+  /** SHA-256 over the text and files as MIND stored them. */
+  hash: z.string().regex(/^[0-9a-f]{64}$/, 'expected a SHA-256 hash'),
+  /** The publisher was on `skills.trusted` in `harness.json` when it was fetched. */
+  trusted: z.boolean(),
+  /** What the public security audit warned about. Any warning needs the user's approval, whoever published it. */
+  warnings: z.array(nonEmpty),
+  /** Files that were not brought in, because an agent only gets text. */
+  leftOut: z.array(nonEmpty),
+});
+export type SkillOrigin = z.infer<typeof skillOriginSchema>;
+
+/** A file next to `SKILL.md`, by its path inside the skill. Relative, with no way out of the skill's folder. */
+export const skillFilePath = z
+  .string()
+  .max(200)
+  .refine((p) => p.split('/').every((s) => /^[A-Za-z0-9_][A-Za-z0-9._ -]*$/.test(s)), 'must be a plain relative path')
+  .refine((p) => p.toLowerCase() !== 'skill.md', 'SKILL.md is the skill itself');
+
 /** A skill someone wants in the library. An element of `state/skill-proposals.json`. */
 export const skillProposalSchema = z.object({
   id: hex12,
   name: skillName,
   text: nonEmpty,
   proposedBy: nonEmpty,
-  /** The job that produced the procedure. */
-  evidenceJob: jobId,
+  /** One line saying when to use it. A skill without one is described by its first line of prose. */
+  description: nonEmpty.optional(),
+  /** The job that produced the procedure. A skill from the public directory has an `origin` instead. */
+  evidenceJob: jobId.optional(),
+  origin: skillOriginSchema.optional(),
+  /** Reference files that belong to the skill, kept in `state/skill-proposals/<id>/`. */
+  files: z.array(skillFilePath).optional(),
+  /** The request for the user's yes that is open for this proposal. */
+  approvalId: nonEmpty.optional(),
   /** Tools or permissions the skill needs beyond what its users already have. */
   needsNewTools: z.array(nonEmpty),
   status: z.enum(PROPOSAL_STATUSES),
@@ -143,7 +177,7 @@ export const skillProposalSchema = z.object({
    */
   review: z.object({ by: nonEmpty, verdict: z.enum(REVIEW_VERDICTS), notes: z.string(), at: isoTime, tier: tier.optional(), model: nonEmpty.optional(), verified: z.boolean().optional() }).optional(),
   userApproval: z.object({ at: isoTime }).optional(),
-});
+}).refine((p) => p.evidenceJob !== undefined || p.origin !== undefined, 'a skill needs the job that produced it, or where it came from');
 export type SkillProposal = z.infer<typeof skillProposalSchema>;
 
 /** An accepted skill. The text lives in `skills/<name>/SKILL.md`; the index holds the rest. */
@@ -151,6 +185,9 @@ export const librarySkillSchema = z.object({
   name: skillName,
   version: z.number().int().positive(),
   text: nonEmpty,
+  description: nonEmpty.optional(),
+  origin: skillOriginSchema.optional(),
+  files: z.array(skillFilePath).optional(),
   acceptedAt: isoTime,
   fromProposal: hex12,
 });
@@ -164,5 +201,7 @@ export const AGENT_FILES = {
   roster: 'roster.json',
   rosterArchive: 'roster-archive.jsonl',
   skillProposals: 'skill-proposals.json',
+  /** The files of proposals that have more than a `SKILL.md`, one directory per proposal. */
+  skillProposalFiles: 'skill-proposals',
   hireArchive: 'hire-archive.jsonl',
 } as const;

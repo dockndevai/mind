@@ -15,6 +15,7 @@ import {
   type Phase,
   type Resident,
   type RunnerId,
+  type LibrarySkill,
   type TemporaryHire,
   type WorkMode,
 } from '@openclaw-mind/contracts';
@@ -42,6 +43,8 @@ import { answerWord, lastPhaseFinish, phasesOf } from './machine.js';
 import { prepareJavap } from './javap.js';
 import { mavenSecrets, prepareMaven } from './maven.js';
 import { prepareNpm } from './npm.js';
+import { chooseJobSkills, renderSkills, skillsFor } from './job-skills.js';
+import type { SkillDirectory } from './skill-directory.js';
 import { neighbours, planOverlap, renderOtherWork } from './parallel.js';
 import { relevantLessons, relevantProblems, renderPast } from './problems.js';
 import { openProjects } from './projects.js';
@@ -80,6 +83,8 @@ export interface HarnessDeps {
   gitleaks?: GitleaksPort;
   /** Runs a test command of the plan for the verify gate. Defaults to `/bin/sh -c`. */
   verifyRunner?: CommandRunner;
+  /** The public skills directory a build may add skills from (ADR-0023). Without it, agents only get what the library has. */
+  skillDirectory?: SkillDirectory;
   /** Finds past jobs like a new one, so its estimate rests on comparable history. Without it the estimate uses the project's or the type's. */
   similarJobs?: SimilarJobs;
 }
@@ -373,7 +378,7 @@ export function openHarness(deps: HarnessDeps) {
     return log.trim() === '' ? undefined : `commits: ${log.trim().split('\n').join('; ')}`;
   }
 
-  async function buildPrompt(job: Job, spec: AgentSpec, attempts: number, notes: string[], past?: string): Promise<string> {
+  async function buildPrompt(job: Job, spec: AgentSpec, attempts: number, notes: string[], skills: readonly LibrarySkill[], past?: string): Promise<string> {
     const jobDir = p.jobDir(job.id);
     const bus = community.bus(job.id);
     const manifest = await bus.team().catch(() => undefined);
@@ -391,6 +396,7 @@ export function openHarness(deps: HarnessDeps) {
     const briefFile = join(jobDir, 'brief.md');
     const briefText = ((await readText(briefFile)) ?? '').trim();
     const others = ['planner', 'plan-reviewer', 'builder'].includes(spec.role) ? renderOtherWork(await neighbours(home, job, (await jobs.list()).jobs)) : undefined;
+    const skillsText = renderSkills(skills, community.library.fileOf, spec.role === 'planner' ? await community.library.list().catch(() => []) : undefined);
     const layers = {
       role,
       persona: spec.resident === undefined ? '' : ((await readText(spec.resident.persona)) ?? ''),
@@ -407,6 +413,7 @@ export function openHarness(deps: HarnessDeps) {
       }),
       ...(briefText === '' ? {} : { brief: renderBrief(briefText, briefFile) }),
       ...(others === undefined ? {} : { others }),
+      ...(skillsText === undefined ? {} : { skills: skillsText }),
       helpers: renderHelperOutputs(await helperOutputs(jobDir, spec.id)),
       team: manifest === undefined ? 'You work alone in this phase. There is no team to message and no inbox to read.' : renderTeamProtocol(manifest, spec.id),
       safety: SAFETY_RULES,
@@ -444,12 +451,14 @@ export function openHarness(deps: HarnessDeps) {
     const attempts = (job.agents.find((a) => a.id === spec.id)?.attempts ?? 0) + 1;
     const promptFile = join(jobDir, 'agents', `${spec.id}.prompt.md`);
     await mkdir(join(jobDir, 'agents'), { recursive: true });
+    // A library that cannot be read costs the agent its skills, never the job.
+    const skills = await skillsFor(home, job, { id: spec.id, role: spec.role, equipped: spec.skillsUsed }).catch(() => []);
     let told: AgentRecord['told'];
     if (resuming === undefined || (await readText(promptFile)) === undefined) {
       if ((await readText(promptFile)) !== undefined) await rename(promptFile, join(jobDir, 'agents', `${spec.id}.prompt.${attempts - 1}.md`));
       const past = await pastFor(job, spec);
       told = past?.told;
-      await writeFile(promptFile, await buildPrompt(job, spec, attempts, notes, past?.text));
+      await writeFile(promptFile, await buildPrompt(job, spec, attempts, notes, skills, past?.text));
     }
     const policyFor = await loadPolicy(home, job.project);
     const session = resuming === undefined ? { id: randomUUID(), resume: false } : { id: resuming.sessionId, resume: true };
@@ -508,7 +517,7 @@ export function openHarness(deps: HarnessDeps) {
       ...(spec.modelNote === undefined ? {} : { modelNote: spec.modelNote }),
       scope: spec.scope,
       skills: spec.skills,
-      skillsUsed: spec.skillsUsed,
+      skillsUsed: skills.map((s) => s.name),
       ...(spec.feeds === undefined ? {} : { feeds: spec.feeds }),
       resident: spec.resident !== undefined,
       status: 'running',
@@ -718,6 +727,12 @@ export function openHarness(deps: HarnessDeps) {
       }
     }
     await ensureTeam(job, helpers);
+    if (!(await isStopped(home))) {
+      const planText = (await readText(join(p.jobDir(job.id), 'plan.md'))) ?? '';
+      const seats = helpers.map((h) => ({ id: h.id, skills: h.skills, ...(h.id.startsWith('hire-') ? { seat: h.id.slice('hire-'.length) } : {}) }));
+      const chosen = await chooseJobSkills({ home, runner: runnerFor(runners, job.runner), now, ...(deps.skillDirectory === undefined || job.runner === 'stub' ? {} : { directory: deps.skillDirectory }) }, job, planText, seats).catch((e: unknown) => [`skills: none were chosen: ${e instanceof Error ? e.message : String(e)}`]);
+      for (const line of chosen) await jobs.note(job.id, line);
+    }
     const todo = (s: AgentSpec): Promise<boolean> =>
       s.kind === 'helper' ? (staleHelper(job, s.id) ? Promise.resolve(true) : readText(s.deliverables[0] ?? '').then((t) => (t ?? '').trim() === '')) : Promise.resolve(true);
     const pending = (await Promise.all(helpers.map(async (h) => ((await todo(h)) ? h : undefined)))).filter((h): h is AgentSpec => h !== undefined);

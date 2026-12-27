@@ -13,7 +13,7 @@ export const SAFETY_RULES = [
 ].join('\n');
 
 /** The layers of an agent's instructions, in the order the agent reads them (ARCHITECTURE: What an agent is started with). */
-export const LAYERS = ['role', 'persona', 'job', 'brief', 'others', 'helpers', 'team', 'safety', 'lessons', 'experience', 'past', 'hiring'] as const;
+export const LAYERS = ['role', 'persona', 'job', 'brief', 'others', 'skills', 'helpers', 'team', 'safety', 'lessons', 'experience', 'past', 'hiring'] as const;
 export type LayerName = (typeof LAYERS)[number];
 
 const TITLES: Record<LayerName, string> = {
@@ -22,6 +22,7 @@ const TITLES: Record<LayerName, string> = {
   job: 'Job context',
   brief: "The orchestrator's brief, written from the user's conversation",
   others: 'Other work in this repository',
+  skills: 'Skills',
   helpers: "Earlier helpers' output",
   team: 'Team protocol',
   safety: 'Safety rules',
@@ -33,10 +34,10 @@ const TITLES: Record<LayerName, string> = {
 
 /**
  * Layers that exist only when there is something to say, so an agent without one has no empty heading: `brief` when the
- * job has one, `others` when other jobs share the repository (planner, plan reviewer and builder), `past` for the planner and the builder when earlier jobs had
+ * job has one, `others` when other jobs share the repository (planner, plan reviewer and builder), `skills` when the agent has any, `past` for the planner and the builder when earlier jobs had
  * problems or taught lessons, `hiring` for the planner.
  */
-const OPTIONAL = ['brief', 'others', 'past', 'hiring'] as const;
+const OPTIONAL = ['brief', 'others', 'skills', 'past', 'hiring'] as const;
 type Optional = (typeof OPTIONAL)[number];
 
 /** Layers as text. Leave an optional one undefined and its heading is omitted. */

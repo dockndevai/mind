@@ -8,6 +8,8 @@ Gives the persona the agent community as agent tools. All logic is in `services/
 | `mind_move_in(name, role, skills, tier?)` | Adds a resident. The tier defaults to mid. |
 | `mind_skill_propose(name, text, evidenceJob)` | Files a skill proposal under the persona's id. |
 | `mind_skill_review(proposal)` | Runs the high-tier model from `tiers.json` over a proposal and records its verdict with the model the run reported. The caller cannot name a model, tier or verdict. |
+| `mind_skill_find(words)` | Searches the public skills directory, trusted publishers first. |
+| `mind_skill_add(skill)` | Adds `owner/repo@skill` after the high tier's review. A publisher the user does not trust yet, or an audit warning, first files a question for the user (ADR-0023). |
 | `mind_skills()` | The library, pending proposals and skills flagged for failing jobs. |
 | `mind_hire_preview(planText)` | Dry run: who would fill each seat of a plan's `Agents needed` section. Writes nothing. |
 

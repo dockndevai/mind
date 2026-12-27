@@ -161,6 +161,27 @@ export const secretsConfigSchema = z.object({
 });
 export type SecretsConfig = z.infer<typeof secretsConfigSchema>;
 
+/** A skill in the public directory: `owner/repo@skill`. */
+export const SKILL_REF = /^([A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9._-]+)@([^@\s/][^@/]*)$/;
+
+/**
+ * Skills for job agents (ADR-0023). `defaults` are the skills an agent of a role always has: a library skill's name, or
+ * `owner/repo@skill` to add it from the public directory the first time a build needs it. `helper` is every hired helper.
+ * With `autoAdd`, a job may also add skills its plan asks for. Only skills by a `trusted` publisher (an owner, or one
+ * `owner/repo`), with no audit warning, are added without the user, and always after the high tier's review.
+ */
+export const skillsConfigSchema = z.object({
+  autoAdd: z.boolean().default(true),
+  maxNewPerJob: z.number().int().min(0).max(5).default(2),
+  trusted: z.array(z.string().regex(/^[A-Za-z0-9][A-Za-z0-9-]*(\/[A-Za-z0-9._-]+)?$/, 'must look like owner or owner/repo')).default(['anthropics', 'vercel-labs', 'android', 'microsoft', 'openai', 'expo', 'supabase', 'prisma', 'aws', 'obra/superpowers']),
+  defaults: z.record(z.string(), z.array(nonEmpty)).default({
+    builder: ['obra/superpowers@systematic-debugging', 'obra/superpowers@verification-before-completion'],
+    'test-author': ['obra/superpowers@verification-before-completion'],
+    helper: ['obra/superpowers@verification-before-completion'],
+  }),
+});
+export type SkillsConfig = z.infer<typeof skillsConfigSchema>;
+
 /** `<MIND home>/harness.json`. Every key is optional. */
 export const harnessConfigSchema = z.object({
   /** An agent still running after this long is stopped and the job parks. */
@@ -182,6 +203,7 @@ export const harnessConfigSchema = z.object({
   graph: graphConfigSchema.default(graphConfigSchema.parse({})),
   verify: verifyConfigSchema.default(verifyConfigSchema.parse({})),
   secrets: secretsConfigSchema.default(secretsConfigSchema.parse({})),
+  skills: skillsConfigSchema.default(skillsConfigSchema.parse({})),
 });
 export type HarnessConfig = z.infer<typeof harnessConfigSchema>;
 

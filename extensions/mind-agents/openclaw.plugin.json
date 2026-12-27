@@ -2,7 +2,7 @@
   "id": "mind-agents",
   "name": "MIND agents",
   "description": "Lets the persona see and grow the agent community: residents, skill proposals and hiring previews.",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "configSchema": {
     "type": "object",
     "required": [
@@ -26,6 +26,8 @@
       "mind_skill_propose",
       "mind_skill_review",
       "mind_skills",
+      "mind_skill_find",
+      "mind_skill_add",
       "mind_hire_preview"
     ]
   }

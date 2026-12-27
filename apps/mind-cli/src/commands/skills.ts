@@ -1,7 +1,8 @@
 import { REVIEW_VERDICTS, TIERS, type Tier } from '@openclaw-mind/contracts';
-import { createClaudeRunner, readTiers, reviewSkillAuto, type AgentRunner } from '@openclaw-mind/harness';
+import { createClaudeRunner, importSkill, isTrusted, parseSkillRef, readHarnessConfig, readTiers, refText, reviewSkillAuto, type AgentRunner, type SkillDirectory } from '@openclaw-mind/harness';
 import { openAgents } from '@openclaw-mind/agents';
 import { readFile } from 'node:fs/promises';
+import { createSkillDirectory } from '../skill-directory.js';
 
 type Print = (line: string) => void;
 
@@ -10,13 +11,13 @@ export async function runSkills(opts: { home: string }, print: Print): Promise<n
   const [library, proposals, flagged] = await Promise.all([agents.library.list(), agents.skills.list('proposed'), agents.flagFailingSkills()]);
   print('Library:');
   if (library.length === 0) print('  none');
-  for (const s of library) print(`  ${s.name}  v${s.version}  accepted ${s.acceptedAt.slice(0, 10)} from proposal ${s.fromProposal}`);
+  for (const s of library) print(`  ${s.name}  v${s.version}  accepted ${s.acceptedAt.slice(0, 10)} ${s.origin === undefined ? `from proposal ${s.fromProposal}` : `from ${s.origin.source} at ${s.origin.commit.slice(0, 10)}`}`);
   print('Pending proposals:');
   if (proposals.length === 0) print('  none');
   for (const p of proposals) {
     const state = p.review === undefined ? 'awaiting review' : `reviewed by ${p.review.by}: ${p.review.verdict}`;
     const tools = p.needsNewTools.length === 0 ? '' : `  needs tools ${p.needsNewTools.join(',')} (${p.userApproval === undefined ? 'user has not approved' : 'user approved'})`;
-    print(`  ${p.id}  ${p.name}  by ${p.proposedBy}  evidence ${p.evidenceJob}  ${state}${tools}`);
+    print(`  ${p.id}  ${p.name}  by ${p.proposedBy}  ${p.origin === undefined ? `evidence ${p.evidenceJob}` : `from ${p.origin.source}`}  ${state}${tools}`);
   }
   if (flagged.length > 0) {
     print('Flagged for removal (keep appearing in failed jobs):');
@@ -27,7 +28,7 @@ export async function runSkills(opts: { home: string }, print: Print): Promise<n
 
 export interface SkillOptions {
   home: string;
-  /** propose, review, approve, accept or equip. */
+  /** find, add, remove, propose, review, approve, accept or equip. */
   action: string | undefined;
   /** Arguments after the action. */
   args: string[];
@@ -42,8 +43,14 @@ export interface SkillOptions {
   model: string | undefined;
   /** Run the high tier's model over the proposal and record what it says. */
   auto?: boolean;
-  /** The runner for `--auto`. Tests pass a stub. */
+  /** `add`: yes to a publisher that is not trusted, or to an audit warning. */
+  yes?: boolean;
+  /** The runner for `--auto` and `add`. Tests pass a stub. */
   runner?: AgentRunner;
+  /** `find`: print the hits as JSON. */
+  json?: boolean;
+  /** The public skills directory. Tests pass their own. */
+  directory?: SkillDirectory;
 }
 
 /** The highest tier whose configured model is `model`, or undefined when no tier runs it. */
@@ -53,6 +60,12 @@ async function tierOf(home: string, model: string): Promise<Tier | undefined> {
 }
 
 const USAGE = `Usage:
+  mind skill find <words>            searches the public skills directory (skills.sh)
+  mind skill add <owner/repo@skill> [--yes]
+                                     fetches one, has the high tier's model review it and adds it to the library.
+                                     Run it again later to take a newer version. --yes is for a publisher that is not in
+                                     skills.trusted of harness.json, or a security audit warning
+  mind skill remove <name>           takes a skill out of the library
   mind skill propose <name> (--text "<procedure>" | --file <path>) --by <agent> --evidence <job> [--needs-tools a,b]
   mind skill review <proposal> --auto
                                      runs the high tier's model from tiers.json over the proposal and records its verdict
@@ -71,6 +84,52 @@ export async function runSkill(o: SkillOptions, print: Print): Promise<number> {
     return 2;
   };
   switch (o.action) {
+    case 'find': {
+      if (first === undefined) return usage();
+      const [hits, cfg] = await Promise.all([(o.directory ?? createSkillDirectory()).search(o.args.join(' ')), readHarnessConfig(o.home)]);
+      if (o.json === true) {
+        print(JSON.stringify(hits));
+        return 0;
+      }
+      if (hits.length === 0) print('Nothing found.');
+      for (const h of hits) print(`${refText(h)}  ${h.installs} installs${isTrusted(h.source, cfg.skills.trusted) ? '  trusted' : ''}`);
+      return 0;
+    }
+    // For the mind-agents extension, which cannot load the `skills` package itself. It fetches and changes nothing.
+    case 'fetch': {
+      const ref = parseSkillRef(first ?? '');
+      if (ref === undefined) return usage();
+      print(JSON.stringify(await (o.directory ?? createSkillDirectory()).fetch(ref)));
+      return 0;
+    }
+    case 'add': {
+      const ref = parseSkillRef(first ?? '');
+      if (ref === undefined) return usage();
+      print(`Fetching ${refText(ref)} and having it reviewed. This takes a few minutes.`);
+      const deps = { home: o.home, directory: o.directory ?? createSkillDirectory(), runner: o.runner ?? createClaudeRunner(), by: 'user' };
+      let r = await importSkill(deps, ref);
+      if (r.outcome === 'needs_user' && o.yes === true) {
+        await agents.skills.approveByUser(r.proposal.id);
+        r = await importSkill(deps, ref);
+      }
+      if (r.outcome === 'needs_user') {
+        print(`Not added: ${r.why}. Run it again with --yes to have it reviewed and added anyway.`);
+        return 1;
+      }
+      if (r.outcome === 'rejected' || r.outcome === 'declined') {
+        print(`Not added: the reviewer refused it.${r.outcome === 'rejected' ? `\n${r.why}` : ''}`);
+        return 1;
+      }
+      const cost = r.outcome === 'added' && r.costUsd !== undefined ? ` The review cost $${r.costUsd.toFixed(2)}.` : '';
+      print(`${r.outcome === 'current' ? 'The library already has the latest' : 'Added'} ${r.skill.name} v${r.skill.version}.${cost}`);
+      return 0;
+    }
+    case 'remove': {
+      if (first === undefined) return usage();
+      await agents.library.remove(first);
+      print(`Removed ${first} from the library.`);
+      return 0;
+    }
     case 'propose': {
       if (first === undefined || o.by === undefined || o.evidence === undefined || (o.text === undefined) === (o.file === undefined)) return usage();
       const text = o.text ?? (await readFile(o.file as string, 'utf8'));

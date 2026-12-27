@@ -19,6 +19,7 @@ You send a message such as "add a dark mode to the shop site". MIND does the res
 | Trust "it works" | Runs the plan's test commands itself before a job counts as done, and says so when it could not |
 | Watch for permission prompts | Runs safe commands, refuses dangerous ones, and asks you in chat about the rest. "yes" or "no" is enough |
 | Find out the cost later | Holds each job to a budget and each day to a cap, and stops to ask before it goes over |
+| Teach an agent your tools and frameworks | Gives each agent the skills its work needs, and finds new ones on [skills.sh](https://skills.sh). Each is reviewed first, and an unknown publisher needs your yes |
 | Explain the same problem again | Remembers what stopped earlier jobs, why and what fixed it, and tells the next agents |
 | Look up what is going on in each project | Knows your repositories, jobs, decisions and issues, and answers questions across them |
 | Remember routine work | Runs it on a schedule, sorts new GitHub issues, and watches your computer's health |
