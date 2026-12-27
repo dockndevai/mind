@@ -14,29 +14,48 @@ export const TAIL_CHARS = 4000;
 /** Characters of each stream held while a command runs. */
 const HOLD_CHARS = 256 * 1024;
 
-/** The commands under the plan's "Test commands" section, in order. A bullet, a numbered line or a code fence line is one command. Only a section with none of those is read as prose, where a backticked span is the command. */
+/** Whether text can be a shell command: a program name or path, perhaps after variables. An option, a sentence or a line with a `<placeholder>` is not. */
+const looksRunnable = (text: string): boolean => /^(?:[A-Za-z_]\w*=\S*\s+)*(?:[a-z0-9_]|\.{0,2}\/|~\/|\[\s)/.test(text) && !/[a-z]\.$/.test(text) && !/<[a-z][\w -]*>/i.test(text);
+
+/**
+ * The command a list item gives, or undefined when it only describes something. An item gives one when it starts with it
+ * in backticks, has it after "Run", ends with it after a label ("Unit tests: `npm test`"), or is nothing but the command. An item
+ * inside another item has less say: plans list expected results there, so it must be the command and nothing else.
+ */
+function commandOf(item: string, nested: boolean): string | undefined {
+  const [, lead = '', span, rest = ''] = /^([^`]*)`([^`]+)`(.*)$/.exec(item) ?? [];
+  if (span === undefined) return nested || !looksRunnable(item) ? undefined : item;
+  if (!looksRunnable(span)) return undefined;
+  const alone = /^\s*(?:\([^)]*\))?[.;,]?$/.test(rest);
+  if (nested) return lead === '' && alone ? span : undefined;
+  return lead === '' || /^run\s*$/i.test(lead) || (alone && /:\**\s*$/.test(lead)) ? span : undefined;
+}
+
+/**
+ * The commands under the plan's "Test commands" section, in order: its list items that give one (`commandOf`) and its
+ * code fence lines. Only a section with neither is read as prose, where a line's first backticked span is the command.
+ */
 export function parseTestCommands(plan: string): string[] {
-  const body = sectionBody(plan, 'Test commands') ?? '';
-  const listed: string[] = [];
-  const prose: string[] = [];
+  const listed = new Set<string>();
+  const prose = new Set<string>();
   let inFence = false;
-  for (const raw of body.split('\n')) {
+  for (const raw of (sectionBody(plan, 'Test commands') ?? '').split('\n')) {
     const line = raw.trim();
     if (line.startsWith('```')) {
       inFence = !inFence;
       continue;
     }
     if (line === '' || (inFence && line.startsWith('#'))) continue;
-    const bare = line.replace(/^(?:[-*+]|\d+[.)])\s+/, '');
-    const span = inFence ? undefined : /`([^`]+)`/.exec(bare)?.[1];
-    // A line that introduces the commands is not one.
-    if (!inFence && span === undefined && bare.endsWith(':')) continue;
-    const commands = inFence || bare !== line ? listed : prose;
-    const command = (span ?? bare.replace(/^\$\s+/, '')).trim();
-    if (command === '' || /^(?:none|n\/a|na|no (?:automated )?tests?|tbd|-+)\.?$/i.test(command)) continue;
-    if (!commands.includes(command)) commands.push(command);
+    if (inFence) {
+      listed.add(line.replace(/^\$\s+/, ''));
+      continue;
+    }
+    const item = /^(?:[-*+]|\d+[.)])\s+(.*)$/.exec(line)?.[1]?.replace(/^\$\s+/, '');
+    const command = item === undefined ? /`([^`]+)`/.exec(line)?.[1] ?? line : commandOf(item, /^\s/.test(raw));
+    if (command === undefined || !looksRunnable(command) || /^(?:none|n\/a|na|no (?:automated )?tests?|tbd)\.?$/i.test(command)) continue;
+    (item === undefined ? prose : listed).add(command.trim());
   }
-  return listed.length > 0 ? listed : prose;
+  return [...(listed.size > 0 ? listed : prose)];
 }
 
 /** One command's record, `evidence/verify-<n>.json`. `exitCode` is null for a command that was skipped, timed out or was killed. */

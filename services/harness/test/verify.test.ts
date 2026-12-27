@@ -26,6 +26,30 @@ describe('the plan\'s test commands', () => {
     expect(parseTestCommands(plan('Run these:\n\n```sh\n# unit\npnpm test\n$ pnpm lint\n```'))).toEqual(['pnpm test', 'pnpm lint']);
   });
 
+  it('are not the test cases, options and sentences a plan lists beside them', () => {
+    const cases = [
+      '- `sh scripts/test.sh`',
+      '',
+      'It needs `git`. The cases:',
+      '- It appends its args and `$PWD` to `$STUB_LOG`.',
+      '- `--version` prints `1.0.0`.',
+      '- **(a) Matcher**: every case, including:',
+      '  - `git -C dir commit` → `dir staged`',
+      '  - `git add . && git commit -m x` and `git commit -am x` → `prestage`',
+      '  - every negative prints nothing',
+      '- **(c) Dry-run**: `scan.sh --dry-run` with findings → exit 0',
+      '- Against another image: `mvn verify -Dimage=<version>`',
+      '1. Copy `target/app.jar` to a server.',
+      '2. Copy the browser flow and rename it.',
+    ].join('\n');
+    expect(parseTestCommands(plan(cases))).toEqual(['sh scripts/test.sh']);
+  });
+
+  it('may follow a label or "Run", carry variables, or sit alone under a heading item', () => {
+    expect(parseTestCommands(plan('- Unit tests only: `mvn -q test`\n- **Lint**: `pnpm lint` (fast)\n- Run `pnpm test` from the root\n- `CI=1 ./check.sh` proves it\n- Then:\n  - `pnpm e2e`'))).toEqual(['mvn -q test', 'pnpm lint', 'pnpm test', 'CI=1 ./check.sh', 'pnpm e2e']);
+    expect(parseTestCommands(plan('- `[ -f out.txt ]`\n- `test "$(wc -l < in.txt)" = 1`\n- `sort <in.txt >out.txt`'))).toHaveLength(3);
+  });
+
   it('are listed once, and say nothing when the section says none', () => {
     expect(parseTestCommands(plan('- pnpm test\n- pnpm test'))).toEqual(['pnpm test']);
     for (const none of ['- none', 'None.', '- n/a', '- No tests']) expect(parseTestCommands(plan(none)), none).toEqual([]);
