@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { runSetup } from '../src/commands/setup.js';
 import { runUninstall } from '../src/commands/uninstall.js';
 import { templatesDir } from '../src/paths.js';
-import { ADVISOR_MODEL, BOOTSTRAP_MAX_CHARS, HELPER_MODEL, MAX_HELPERS } from '../src/steps/orchestrator-delegation.js';
+import { ADVISOR_MODEL, BOOTSTRAP_MAX_CHARS, HELPER_MODEL, MAX_HELPERS, CHAT_CONTEXT_TOKENS } from '../src/steps/orchestrator-delegation.js';
 import { answersFor, makeHarness, type Harness } from './harness.js';
 
 async function setupWith(h: Harness, answers: Record<string, unknown>): Promise<number> {
@@ -34,6 +34,7 @@ describe('orchestrator delegation', () => {
     expect(h.fake.config.get('agents.entries.jarvis.subagents')).toEqual({ model: HELPER_MODEL });
     expect(h.fake.config.get('agents.defaults.subagents')).toEqual({ maxChildrenPerAgent: MAX_HELPERS, maxConcurrent: MAX_HELPERS });
     expect(h.fake.config.get('session.resetByChannel')).toEqual({ whatsapp: { mode: 'none' } });
+    expect(h.fake.config.get('models.providers.anthropic.models')).toEqual([{ id: 'claude-sonnet-5-5', name: 'claude-sonnet-5-5', contextTokens: CHAT_CONTEXT_TOKENS }]);
     expect(h.fake.config.get('agents.entries.jarvis.memory')).toEqual({
       search: { rememberAcrossConversations: true, sources: ['memory', 'sessions'], experimental: { sessionMemory: true }, query: { maxResults: 12 } },
     });
@@ -56,6 +57,7 @@ describe('orchestrator delegation', () => {
     expect(await runUninstall({ home: h.home, profile: undefined, purge: false }, h.deps)).toBe(0);
     expect(h.fake.config.get('session.resetByChannel')).toEqual({ discord: { mode: 'idle', idleMinutes: 30 } });
     expect(h.fake.config.get('agents.entries.jarvis.subagents')).toEqual({ maxConcurrent: 3 });
+    expect(h.fake.config.has('models.providers.anthropic.models')).toBe(false);
   });
 });
 

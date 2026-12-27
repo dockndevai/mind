@@ -16,6 +16,13 @@ export const BOOTSTRAP_MAX_CHARS = 32000;
 /** Helpers one conversation may have at work. OpenClaw starts 5 and refuses the next, so a message with many tasks stalled. */
 export const MAX_HELPERS = 10;
 
+/**
+ * How much of its conversation the orchestrator carries before Claude Code compacts it. The model's own window is a million
+ * tokens, so a chat that never resets grew to 670,000 with every project mixed in, read again on each reply. What matters
+ * about each project is in its work notes, so little is lost.
+ */
+export const CHAT_CONTEXT_TOKENS = 200_000;
+
 const RECORD = 'orchestrator-delegation';
 const claudeCode = { agentRuntime: { id: 'claude-cli' } };
 
@@ -33,6 +40,8 @@ const claudeCode = { agentRuntime: { id: 'claude-cli' } };
  * - The conversation on the orchestrator's chat channel never resets: it is one session that OpenClaw compacts as it
  *   grows, writing durable notes to memory before each compaction. OpenClaw sets resets for all agents or per
  *   channel, not per agent, so this is per channel.
+ * - Its model is held to `CHAT_CONTEXT_TOKENS`, which OpenClaw hands to Claude Code as its compaction window. OpenClaw
+ *   takes this per model, not per agent.
  * - The user's own chat address on that channel (`owner`, the first entry of its allowFrom) is a command owner, so a
  *   message from the user carries owner authority. Without one, OpenClaw refuses owner-gated actions such as reading
  *   the channel's conversations, because it cannot tell the user from anyone else allowed to write.
@@ -52,9 +61,16 @@ export function delegationSettings(o: Orchestrator, owner?: string): Setting[] {
       value: { search: { rememberAcrossConversations: true, sources: ['memory', 'sessions'], experimental: { sessionMemory: true }, query: { maxResults: MEMORY_RESULTS } } },
     },
     { path: `${entry}.bootstrapMaxChars`, value: BOOTSTRAP_MAX_CHARS },
+    ...contextCap(o.model),
     ...(o.channel === 'none' ? [] : [{ path: 'session.resetByChannel', value: { [o.channel]: { mode: 'none' } } }]),
     ...(o.channel === 'none' || owner === undefined ? [] : [{ path: 'commands.ownerAllowFrom', value: [`${o.channel}:${owner}`] }]),
   ];
+}
+
+/** The cap for an Anthropic model. OpenClaw needs a name beside the id. */
+function contextCap(model: string): Setting[] {
+  const id = /^anthropic\/(.+)$/.exec(model)?.[1];
+  return id === undefined ? [] : [{ path: 'models.providers.anthropic.models', value: [{ id, name: id, contextTokens: CHAT_CONTEXT_TOKENS }] }];
 }
 
 async function settingsFor(ctx: OrchestratorContext): Promise<Setting[]> {

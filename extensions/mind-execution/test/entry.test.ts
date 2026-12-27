@@ -16,6 +16,7 @@ function load(pluginConfig: { mindHome: string; mindCli: string }) {
   const plain: string[] = [];
   const api = {
     pluginConfig,
+    on: () => undefined,
     registerTool: (tool: unknown, options?: { name?: string }) => {
       if (typeof tool === 'function') factories.push({ factory: tool as Registered['factory'], name: options?.name ?? '' });
       else plain.push((tool as { name: string }).name);
@@ -41,16 +42,16 @@ describe('mind_job_new as OpenClaw loads it', () => {
     const home = join(root, 'home');
 
     const { factories, plain } = load({ mindHome: home, mindCli });
-    expect(factories.map((f) => f.name)).toEqual(['mind_job_new']);
+    expect(factories.map((f) => f.name)).toEqual(['mind_work', 'mind_job_new']);
     expect(plain.sort()).toEqual(['mind_approval_answer', 'mind_job_answer', 'mind_job_brief', 'mind_job_cancel', 'mind_job_estimate', 'mind_job_recover', 'mind_job_status', 'mind_resume_all', 'mind_stop_all']);
 
-    const tool = factories[0]!.factory({ agentId: 'bruce' });
+    const tool = factories[1]!.factory({ agentId: 'bruce' });
     expect(tool.name).toBe('mind_job_new');
     const result = await tool.execute('call-1', { repo, title: 'Triage the new issues' });
     const job = JSON.parse(await readFile(join(home, 'state', 'jobs', result.details.id, 'job.json'), 'utf8')) as { orchestrator?: string; title: string };
     expect(job).toMatchObject({ orchestrator: 'bruce', title: 'Triage the new issues' });
 
-    const other = factories[0]!.factory({}).execute('call-2', { repo, title: 'No agent id' });
+    const other = factories[1]!.factory({}).execute('call-2', { repo, title: 'No agent id' });
     const second = JSON.parse(await readFile(join(home, 'state', 'jobs', (await other).details.id, 'job.json'), 'utf8')) as { orchestrator?: string };
     expect(second.orchestrator).toBeUndefined();
   });

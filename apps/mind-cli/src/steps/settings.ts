@@ -15,10 +15,14 @@ const canonical = (v: unknown): string =>
   JSON.stringify(v, (_k, x: unknown) => (isObject(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b))) : x));
 const same = (a: unknown, b: unknown): boolean => canonical(a) === canonical(b);
 
+/** The item of `list` that `item` names by its `id`. OpenClaw reads a model back with its catalogue details filled in, so an item with an id is matched by it. */
+const byId = (list: readonly unknown[], item: unknown): number =>
+  isObject(item) && typeof item['id'] === 'string' ? list.findIndex((x) => isObject(x) && x['id'] === item['id']) : -1;
+
 /** Whether `have` already holds `want`: objects key by key, lists by holding every wanted item, anything else by equality. */
 export function holds(have: unknown, want: unknown): boolean {
   if (isObject(want)) return isObject(have) && Object.entries(want).every(([k, v]) => holds(have[k], v));
-  if (Array.isArray(want)) return Array.isArray(have) && want.every((w) => have.some((h) => same(h, w)));
+  if (Array.isArray(want)) return Array.isArray(have) && want.every((w) => have.some((h) => same(h, w)) || (byId(have, w) >= 0 && holds(have[byId(have, w)], w)));
   return have === want;
 }
 
@@ -31,7 +35,11 @@ export function merged(have: unknown, want: unknown): unknown {
   }
   if (Array.isArray(want)) {
     const base = Array.isArray(have) ? [...(have as unknown[])] : [];
-    for (const w of want) if (!base.some((h) => same(h, w))) base.push(w);
+    for (const w of want) {
+      const at = byId(base, w);
+      if (at >= 0) base[at] = merged(base[at], w);
+      else if (!base.some((h) => same(h, w))) base.push(w);
+    }
     return base;
   }
   return want;

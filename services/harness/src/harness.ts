@@ -35,6 +35,7 @@ import { openGates } from './gates.js';
 import type { GitleaksPort } from './secrets.js';
 import type { CommandRunner } from './verify.js';
 import { transitionEvents, type EventSink } from './events.js';
+import { readWorkNotes, recordJob, renderEarlierWork, workName } from './work-notes.js';
 import { paths, readHarnessConfig, readProjectConfig, readTiers } from './files.js';
 import { changedFiles, currentBranch, head, pullFastForward, pushBranch, pushTarget, upstreamOf } from './checkout.js';
 import { changedLines, commitLeftovers, commitsAhead, git } from './git.js';
@@ -144,6 +145,9 @@ const checkoutUser = (repo: string, all: readonly Job[]): Job | undefined => all
 const checkoutTaken = (j: Job, all: readonly Job[]): boolean => j.checkout !== undefined && all.some((o) => o.id !== j.id && o.repo === j.repo && holdsCheckout(o));
 
 /** The harness of one MIND home: it creates jobs, starts agents, checks what they produce and moves jobs on. */
+/** Downloads and wrappers maven.ts, npm.ts and javap.ts keep in a job directory for its agents. They go when it ends; its records stay. */
+const JOB_CACHES = ['maven', 'npm', 'java'] as const;
+
 export function openHarness(deps: HarnessDeps) {
   const { home, runners } = deps;
   const now = deps.now ?? ((): Date => new Date());
@@ -204,6 +208,9 @@ export function openHarness(deps: HarnessDeps) {
     }
   }
 
+  /** Notes that cannot be written never stop a job. */
+  const noteWork = (job: Job): Promise<void> => recordJob(home, job).catch((e: unknown) => jobs.note(job.id, `could not write the work notes: ${e instanceof Error ? e.message : String(e)}`));
+
   async function finish(job: Job): Promise<void> {
     await tell(job, { type: 'Teardown', payload: { reason: `the job is ${job.phase}` } }, (a) => a.status === 'standing' || a.status === 'running');
     const { entries } = await memory.ledger.read();
@@ -215,6 +222,8 @@ export function openHarness(deps: HarnessDeps) {
       const n = await commitsAhead(job.repo, job.baseRef, `refs/heads/${job.checkout.branch}`);
       await jobs.note(job.id, `${commitsText(n)} on ${job.checkout.branch} in ${job.repo} stay where they are${job.checkout.push?.ok === true ? ', pushed' : ''}; nothing was reset or discarded`);
     }
+    for (const cache of JOB_CACHES) await rm(join(p.jobDir(job.id), cache), { recursive: true, force: true });
+    await noteWork(job);
     await alerts.clear(job.id);
     await promote(job.project);
   }
@@ -294,6 +303,7 @@ export function openHarness(deps: HarnessDeps) {
       });
     });
     if (written !== '') await writeFile(join(p.jobDir(id), 'brief.md'), `${written}\n`);
+    await noteWork(await jobs.read(id));
     await promote(project);
     return jobs.read(id);
   }
@@ -409,6 +419,9 @@ export function openHarness(deps: HarnessDeps) {
     const briefFile = join(jobDir, 'brief.md');
     const briefText = ((await readText(briefFile)) ?? '').trim();
     const others = ['planner', 'plan-reviewer', 'builder'].includes(spec.role) ? renderOtherWork(await neighbours(home, job, (await jobs.list()).jobs)) : undefined;
+    const work = job.orchestrator === undefined || spec.kind !== 'phase' ? undefined : workName(job.project);
+    // Notes that cannot be read cost the agent its background, never the job.
+    const earlier = work === undefined ? undefined : renderEarlierWork(await readWorkNotes(home, job.orchestrator ?? '', work).catch(() => undefined), `job ${job.id}`);
     const skillsText = renderSkills(skills, community.library.fileOf, spec.role === 'planner' ? await community.library.list().catch(() => []) : undefined);
     const layers = {
       role,
@@ -425,6 +438,7 @@ export function openHarness(deps: HarnessDeps) {
         notes: spec.role === 'reviewer' ? [...notes, ...(await gates.reviewerNotes(job))] : notes,
       }),
       ...(briefText === '' ? {} : { brief: renderBrief(briefText, briefFile) }),
+      ...(earlier === undefined ? {} : { earlier }),
       ...(others === undefined ? {} : { others }),
       ...(skillsText === undefined ? {} : { skills: skillsText }),
       helpers: renderHelperOutputs(await helperOutputs(jobDir, spec.id)),

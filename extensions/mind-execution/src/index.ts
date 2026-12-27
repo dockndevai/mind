@@ -1,9 +1,10 @@
 import { graphSimilarJobs } from '@openclaw-mind/graph';
 import { JOB_TYPES, MAX_BRIEF_CHARS } from '@openclaw-mind/contracts';
-import { defaultRunners, openHarness, withWorkers } from '@openclaw-mind/harness';
+import { defaultRunners, MAX_STANDS_CHARS, openHarness, withWorkers } from '@openclaw-mind/harness';
 import { defineToolPlugin } from 'openclaw/plugin-sdk/tool-plugin';
 import { jsonResult } from 'openclaw/plugin-sdk/tool-results';
 import { Type } from 'typebox';
+import { beforeSpawn, helperEnded, work } from './helpers.js';
 import { detachedRunner } from './runner.js';
 import { approvalAnswer, jobAnswer, jobBrief, jobCancel, jobEstimate, jobNew, jobRecover, jobStatus, resumeAllTool, stopAllTool, type Execution } from './tools.js';
 
@@ -33,6 +34,13 @@ const newJobParameters = Type.Object({
 const NEW_JOB_DESCRIPTION =
   "Start a MIND job: agents plan, build, test and review a change in a local git repository, in the background. Use it when the user asks you to build or fix something in a repo. The repo must be the absolute path of an existing local git repository, or give project for a project that runs on a remote worker. Returns the job id at once, with an estimate of the time, cost and tokens from similar finished jobs (or a labelled default when there is no history): tell the user it straight away. The job is recorded as yours, so MIND tells you when it needs the user, stalls, is blocked, ends, and as it moves through its phases. With planFirst the job holds after planning for the user's approval. The title is one sentence, and the agents have nothing else to go on unless you give a brief: always write one from the conversation, covering the goal, the constraints, what the user said, any links, decisions already made, related jobs, and what done looks like. By default the agents work in the repository's own checkout, on the branch it has checked out, and commit there: the job waits for the user if the checkout has uncommitted changes or cannot pull, jobs on one checkout run one at a time, and when the work passes the user is asked whether to push. A project set to worktree mode gives each agent its own worktree instead, and there a job whose plan touches the same files as a job already building waits for the user.";
 
+const WORK_DESCRIPTION =
+  'Your notes on one project or topic, kept apart from everything else: where it stands, and what each finished job and helper on it did. With no work it lists the names. With work it reads those notes: call it before you answer about or resume that work. With stands it replaces "Where it stands": the state, decisions in force and what is open, in a few lines. MIND adds finished jobs and helpers itself, and gives the notes to every new job and helper on the same work.';
+const workParameters = Type.Object({
+  work: Type.Optional(Type.String({ minLength: 1, maxLength: 64, description: 'The project or topic, such as keycloak-spi or gmail. For a repository use its project name.' })),
+  stands: Type.Optional(Type.String({ minLength: 1, maxLength: MAX_STANDS_CHARS, description: 'The new "Where it stands". It replaces the old text, so keep what still holds.' })),
+});
+
 const jobIdParam = (description: string) => Type.String({ minLength: 1, maxLength: 128, description });
 
 /**
@@ -40,7 +48,7 @@ const jobIdParam = (description: string) => Type.String({ minLength: 1, maxLengt
  * The manifest `openclaw.plugin.json` is generated from this declaration by `openclaw plugins build`.
  * Jobs run in a detached `mind job run`, so they outlive the tool call (ADR-0006, ADR-0011).
  */
-export default defineToolPlugin({
+const entry = defineToolPlugin({
   id: 'mind-execution',
   name: 'MIND execution',
   description: 'Lets an orchestrator estimate, start, follow, brief, answer, recover and cancel MIND jobs, and answer the approval requests policy files for the user.',
@@ -49,6 +57,20 @@ export default defineToolPlugin({
     mindCli: Type.String({ minLength: 1, description: 'Absolute path of the mind CLI that runs jobs in the background: the self-contained copy setup installs in MIND home (<mindHome>/runtime/main.js).' }),
   }),
   tools: (tool) => [
+    tool({
+      name: 'mind_work',
+      label: 'Work notes',
+      description: WORK_DESCRIPTION,
+      parameters: workParameters,
+      workspaceAccess: false,
+      factory: ({ config, toolContext }) => ({
+        name: 'mind_work',
+        label: 'Work notes',
+        description: WORK_DESCRIPTION,
+        parameters: workParameters,
+        execute: async (_toolCallId, params) => jsonResult(await work(config.mindHome, params, toolContext.agentId)),
+      }),
+    }),
     tool({
       name: 'mind_job_new',
       label: 'Start a job',
@@ -158,3 +180,27 @@ export default defineToolPlugin({
     }),
   ],
 });
+
+// `defineToolPlugin` declares tools only, so the hooks are added to the entry it returns.
+const registerTools = entry.register;
+entry.register = (api) => {
+  registerTools(api);
+  const home = (api.pluginConfig as { mindHome?: string } | undefined)?.mindHome;
+  if (home === undefined) return;
+  /** Helpers at work, by session. A Gateway restart ends them, so nothing is lost with this map. */
+  const labels = new Map<string, string | undefined>();
+  api.on('before_tool_call', (event, ctx) => beforeSpawn(home, ctx.sessionKey, event.params), { matcher: ['sessions_spawn'] });
+  api.on('subagent_spawned', (event) => void labels.set(event.childSessionKey, event.label));
+  const ended = async (key: string, outcome: string): Promise<void> => {
+    if (!labels.has(key)) return;
+    const label = labels.get(key);
+    labels.delete(key);
+    await helperEnded(home, { childSessionKey: key, label, outcome, at: new Date() }, async () => (await api.runtime.subagent.getSessionMessages({ sessionKey: key, limit: 10 })).messages);
+  };
+  // `subagent_ended` comes after the helper's session is archived, when its report can no longer be read. It still covers a
+  // helper that was killed without a progress event.
+  api.on('subagent_progress', (event) => (event.phase === 'ended' ? ended(event.childSessionKey, event.outcome) : undefined));
+  api.on('subagent_ended', (event) => ended(event.targetSessionKey, event.outcome ?? 'unknown'));
+};
+
+export default entry;

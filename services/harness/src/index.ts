@@ -42,6 +42,7 @@ export * from './store.js';
 export * from './tiers.js';
 export * from './watcher.js';
 export * from './workers/index.js';
+export * from './work-notes.js';
 export * from './worktrees.js';
 
 import { createClaudeRunner } from './runners/claude.js';

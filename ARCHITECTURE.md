@@ -243,13 +243,21 @@ Context has a lifecycle, and each stage holds less than the one before:
 
 | Stage | Where | Ends by |
 |---|---|---|
-| Live | The orchestrator's session; each helper's and job agent's own run | Daily reset at 4 am on the orchestrator's channel; helper archived an hour after it reports; job agent exits |
+| Live | The orchestrator's session; each helper's and job agent's own run | The orchestrator's chat is compacted at 200,000 tokens and never reset; a helper is archived as soon as it has reported; a job agent exits, and the job's download caches go with it |
 | Handed off | Briefs, `brief.md`, helper and job reports | Kept with the job; the orchestrator keeps only the summary |
+| Per project or topic | Work notes, `memory/work/<name>.md` | The ten newest pieces of work are kept; the orchestrator rewrites "Where it stands" |
 | Day to day | `memory/` daily notes, written as things happen; the session-memory hook saves the last turns at a reset | Searched with `memory_search`; recalled by active memory |
 | Durable | `MEMORY.md`, lessons, decisions, ledger, routing record, the memory wiki | Promoted by OpenClaw's nightly dreaming pass; pruned when no longer true |
 | Archived | Job directories, branches, transcripts | Kept for reading, never loaded. Worktrees of worktree-mode jobs ended 14 days ago are pruned |
 
-OpenClaw does not reset a Claude Code session by default, and Claude Code compacts it on its own terms, so the orchestrator writes decisions down as they happen rather than relying on a flush before compaction.
+OpenClaw does not reset a Claude Code session by default, and Claude Code does the compacting, so the orchestrator writes decisions down as they happen rather than relying on a flush before compaction. `CHAT_CONTEXT_TOKENS` sets when: OpenClaw passes the model's `contextTokens` to Claude Code as its compaction window.
+
+**Work notes** keep one project's context apart from another's and carry it from one agent to the next (`work-notes.ts`, and `helpers.ts` in `mind-execution`). There is one file per project or topic, in the orchestrator's own memory, so `memory_search` finds it too.
+
+- **Written by MIND.** A job is added with its repository when it starts, and the entry gains its goal, commits, what was left out and where its record is when it ends. A helper's last message is added when it ends. Text has its secrets removed and is capped, and each piece has one entry however often it is recorded.
+- **Written by the orchestrator.** `mind_work` replaces "Where it stands": state, decisions in force, what is open.
+- **Given back.** Every phase agent of a new job on the project has the notes as a layer of its instructions. A `before_tool_call` hook on `sessions_spawn` adds them to a helper's task. They are labelled as a record, not instructions, because a helper may have read them off a web page.
+- **Named.** A helper started from a chat must carry the label `<work>: <task>`. Without one the call is refused with the names in use, so the same work keeps one name.
 
 ### Memory plugins
 
@@ -446,7 +454,7 @@ This check proves shape, not quality. Quality is the job of the plan reviewer an
 
 An agent's word that the tests pass is not evidence. After the build, and after the test phase when the job has one, the harness itself runs the commands under the plan's `Test commands` section, before the reviewer starts (`verify.ts`, `gates.ts`; `harness.json` `verify`).
 
-- **What runs.** Each bullet, numbered line or fenced line of the section is one literal command (a backticked span, when the section has none of those), run through `/bin/sh -c` in the checkout of the agent whose branch holds the work (the project's own checkout in direct mode). The environment has every credential-looking variable removed, each command has `verify.timeoutMinutes` (15) before its process group is killed, and output is kept as a scrubbed tail.
+- **What runs.** Each bullet, numbered line or fenced line of the section is one literal command (a backticked span, when the section has none of those). A bullet that describes a test case, an option or an expected result is not a command (`parseTestCommands`). Each is run through `/bin/sh -c` in the checkout of the agent whose branch holds the work (the project's own checkout in direct mode). The environment has every credential-looking variable removed, each command has `verify.timeoutMinutes` (15) before its process group is killed, and output is kept as a scrubbed tail.
 - **Policy decides first.** Each command goes to the policy service as role `builder`. Only an `allow` at level 1 or below runs. When a person may approve one of the others (level 2, not denied), the job parks as `awaiting_approval` before any command runs and asks about them together, once. Without them the rest could fail for no fault of the builder's, or pass on a file an earlier check left behind. A yes lets the harness run that exact line for this job, outside the agents' sandbox, and gives no agent anything. What is declined, denied or level 3 is recorded as `skipped: policy` in the audit trail and the evidence and never run. A chain such as `a && b` is judged part by part, as for any agent.
 - **Evidence.** `evidence/verify-<n>.json` holds `{ command, exitCode, durationMs, stdoutTail, stderrTail, skipped? }`, and `evidence/verify.json` holds `{ passed, ran, failed, skipped, at, head }`. A run replaces the earlier one. The same commit is not tested twice. The reviewer's instructions carry the summary.
 - **Failure.** Any command that ran and did not exit 0 sends the job back to the builder, in its own session, with the command and the tail of its output. After `verify.maxRounds` (2) such rounds the job parks as `verification_failed`, naming the command. The user replies `accept` to go on to review unverified, or says what to do differently and the builder tries again with a fresh set of rounds.
@@ -472,7 +480,7 @@ The reviewer must not run on the same model as the builder. Where a second model
 
 ### What an agent is started with
 
-The harness assembles each agent's instructions from layers, in this order: role template, persona, job context, the orchestrator's brief (when the job has one), other work in this repository (planner, plan reviewer and builder, when other jobs share the repository), its skills (their text, up to 32,000 characters, and the paths of their other files; the planner also sees the library), earlier helpers' output, team protocol, safety rules, the five newest lessons, prior experience from the ledger, and for the planner the record of past hires. A layer with nothing to say has no heading, and the headings number the layers an agent has. The assembled text is saved in the job directory, so what any agent was told can be read later.
+The harness assembles each agent's instructions from layers, in this order: role template, persona, job context, the orchestrator's brief (when the job has one), earlier work on this project (when the orchestrator has notes on it), other work in this repository (planner, plan reviewer and builder, when other jobs share the repository), its skills (their text, up to 32,000 characters, and the paths of their other files; the planner also sees the library), earlier helpers' output, team protocol, safety rules, the five newest lessons, prior experience from the ledger, and for the planner the record of past hires. A layer with nothing to say has no heading, and the headings number the layers an agent has. The assembled text is saved in the job directory, so what any agent was told can be read later.
 
 Each agent sees only the tools its job needs. A base set is always loaded. Others are added by job tag (browser automation for `ui` and `e2e`, code search, observability). Tool descriptions are most of an agent's input, so this is also the main cost control.
 
