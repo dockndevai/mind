@@ -83,13 +83,24 @@ describe('mind_job_new', () => {
     expect((await harness.jobs.read(anonymous.id)).orchestrator).toBeUndefined();
   });
 
-  it('queues a second job in the same project without starting it', async () => {
-    const { ex, repo, started } = await fixture();
+  it('queues a job that finds no free slot, without starting it', async () => {
+    const { ex, repo, started, home } = await fixture();
+    await mkdir(home, { recursive: true });
+    await writeFile(join(home, 'harness.json'), JSON.stringify({ maxRunningJobs: 1 }));
     await jobNew(ex, { repo, title: 'First' });
     const second = await jobNew(ex, { repo, title: 'Second' });
     expect(second.phase).toBe('queued');
-    expect(second.message).toContain('queued behind another repo job');
+    expect(second.message).toContain('waiting for a free slot');
     expect(started).toHaveLength(1);
+  });
+
+  it('starts a second job in the same repository beside the first, on its own branch', async () => {
+    const { ex, repo, started } = await fixture();
+    const first = await jobNew(ex, { repo, title: 'First' });
+    const second = await jobNew(ex, { repo, title: 'Second' });
+    expect(started).toHaveLength(2);
+    expect(first.message).not.toContain('its own copy');
+    expect(second.message).toContain('its own copy on its own branch');
   });
 
   it('refuses anything but an absolute path to an existing git repository, and creates nothing', async () => {
@@ -173,6 +184,17 @@ describe('mind_job_answer', () => {
     expect(r).toMatchObject({ phase: 'plan', needsYou: false });
     expect(r.message).toBe(`Answer recorded. Job ${a.id} is running again in the plan phase.`);
     expect(started.map((s) => s.id)).toEqual([a.id]);
+  });
+
+  it('passes on the smaller amount the user approved, and says the limit now in force', async () => {
+    const { ex, repo, harness, home } = await fixture();
+    const a = await jobNew(ex, { repo, title: 'Priced', planFirst: true });
+    await writeFile(join(home, 'state', 'jobs', a.id, 'stub.json'), JSON.stringify({ planEstimate: '- Cost: $18-30\n- Time: 4-7 h' }));
+    const rolesDir = fileURLToPath(new URL('../../../templates/roles/', import.meta.url));
+    await openHarness({ home, rolesDir, runners: { stub: createStubRunner(), claude: createStubRunner() } }).run(a.id);
+    const r = await jobAnswer(ex, { id: a.id, text: 'yes', budgetUsd: 20 });
+    expect((await harness.jobs.read(a.id)).approvedUsd).toBe(20);
+    expect(r.message).toContain('may now spend up to $20.00');
   });
 
   it('refuses a job that is not waiting, and an empty answer', async () => {

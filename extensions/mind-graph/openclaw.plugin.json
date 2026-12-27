@@ -2,7 +2,7 @@
   "id": "mind-graph",
   "name": "MIND graph",
   "description": "Lets the persona ask what MIND knows across its jobs, repositories, projects, agents, skills, lessons and decisions, and which past jobs were like a new one. Read-only.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "configSchema": {
     "type": "object",
     "required": [

@@ -190,7 +190,12 @@ export const harnessConfigSchema = z.object({
   maxBudgetUsdPerAgent: z.number().positive().default(5),
   /** The watcher removes the worktrees of jobs that ended more than this many days ago. Branches and job directories stay. */
   pruneWorktreesAfterDays: z.number().positive().default(14),
-  /** Where agents of a new local job work: `direct` in the project's own checkout, `worktree` each in its own git worktree. A project's `project.json` can override it. */
+  /** Jobs that run at once on this machine, over all projects. The rest wait in the queue. */
+  maxRunningJobs: z.number().int().positive().default(6),
+  /**
+   * Where agents of a new local job work: `direct` in the project's own checkout, `worktree` each in its own git worktree.
+   * A project's `project.json` can override it. Without that, a job for a checkout another job is using gets worktrees.
+   */
   workMode: z.enum(WORK_MODES).default('direct'),
   watcher: watcherConfigSchema.default(watcherConfigSchema.parse({})),
   budgets: budgetsConfigSchema.default(budgetsConfigSchema.parse({})),
@@ -216,8 +221,8 @@ export type HarnessConfig = z.infer<typeof harnessConfigSchema>;
 export const projectConfigSchema = z.object({
   name: jobId.optional(),
   repos: z.array(z.string().min(1)).default([]),
-  maxActiveJobs: z.number().int().positive().default(1),
-  /** Overrides `harness.json`'s `workMode` for this project's jobs. */
+  maxActiveJobs: z.number().int().positive().default(4),
+  /** Overrides `harness.json`'s `workMode` for this project's jobs. `direct` here also keeps them one after another on a checkout. */
   workMode: z.enum(WORK_MODES).optional(),
   policy: z.string().min(1).optional(),
   /**

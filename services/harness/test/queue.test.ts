@@ -1,11 +1,12 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { fixture, harnessFor, writeStub } from './helpers.js';
+import { fixture, harnessFor, slots, writeStub } from './helpers.js';
 
 describe('queueing', () => {
-  it('runs one job per project and queues the rest, oldest first', async () => {
+  it('queues what does not fit in a project, and starts it oldest first', async () => {
     const fx = await fixture();
+    await slots(fx.home, 1);
     const harness = harnessFor(fx.home);
     const a = await harness.create({ repo: fx.repo, title: 'First', runner: 'stub', workMode: 'worktree' });
     const b = await harness.create({ repo: fx.repo, title: 'Second', runner: 'stub', workMode: 'worktree' });
@@ -32,6 +33,19 @@ describe('queueing', () => {
     expect(jobs.map((j) => j.phase)).toEqual(['plan', 'plan', 'queued']);
   });
 
+  it('runs at most maxRunningJobs over all projects, and starts the next when one ends', async () => {
+    const fx = await fixture();
+    const h = harnessFor(fx.home);
+    await mkdir(fx.home, { recursive: true });
+    await writeFile(join(fx.home, 'harness.json'), JSON.stringify({ maxRunningJobs: 2 }));
+    const jobs = await Promise.all(['a', 'b', 'c'].map((project) => h.create({ repo: fx.repo, title: project, project, runner: 'stub', workMode: 'worktree' })));
+    expect(jobs.map((j) => j.phase).sort()).toEqual(['plan', 'plan', 'queued']);
+    const [working, waiting] = [jobs.find((j) => j.phase === 'plan'), jobs.find((j) => j.phase === 'queued')];
+    await h.cancel(working?.id ?? '');
+    await h.promote(waiting?.project ?? '');
+    expect((await h.jobs.read(waiting?.id ?? '')).phase).toBe('plan');
+  });
+
   it('lets projects run side by side', async () => {
     const fx = await fixture();
     const h = harnessFor(fx.home);
@@ -42,6 +56,7 @@ describe('queueing', () => {
 
   it('promotes when the running job parks for the user, and again when it is cancelled', async () => {
     const fx = await fixture();
+    await slots(fx.home, 1);
     const h = harnessFor(fx.home);
     const a = await h.create({ repo: fx.repo, title: 'A', runner: 'stub', workMode: 'worktree' });
     const b = await h.create({ repo: fx.repo, title: 'B', runner: 'stub', workMode: 'worktree' });
@@ -57,6 +72,7 @@ describe('queueing', () => {
 
   it('is safe to promote twice at once without exceeding the limit', async () => {
     const fx = await fixture();
+    await slots(fx.home, 1);
     const h = harnessFor(fx.home);
     const a = await h.create({ repo: fx.repo, title: 'A', runner: 'stub', workMode: 'worktree' });
     await h.create({ repo: fx.repo, title: 'B', runner: 'stub', workMode: 'worktree' });

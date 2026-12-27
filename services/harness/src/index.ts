@@ -7,6 +7,8 @@ export * from './checks.js';
 export * from './daily-summary.js';
 export * from './digest.js';
 export * from './estimate.js';
+export * from './plan-estimate.js';
+export { unpushedBranches } from './checkout.js';
 export * from './events.js';
 export * from './files.js';
 export * from './git.js';

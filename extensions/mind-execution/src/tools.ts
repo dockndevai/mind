@@ -1,7 +1,7 @@
 import { stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { JOB_TYPES, MAX_BRIEF_CHARS, estimateSentence, isActive, jobId, type Job } from '@openclaw-mind/contracts';
-import { estimateJob, estimateNew, isStopped, latestProgress, openProjects, readFailures, resumeAll, stopAll, type Harness, type ProgressLine } from '@openclaw-mind/harness';
+import { JOB_TYPES, MAX_BRIEF_CHARS, estimateSentence, isActive, isTerminal, jobId, type Job } from '@openclaw-mind/contracts';
+import { costLimitUsd, estimateJob, estimateNew, isStopped, latestProgress, openProjects, readFailures, readHarnessConfig, resumeAll, stopAll, unpushedBranches, type Harness, type ProgressLine } from '@openclaw-mind/harness';
 import { openPolicy } from '@openclaw-mind/policy';
 import { z } from 'zod';
 import type { JobRunner } from './runner.js';
@@ -36,7 +36,7 @@ export const estimateInput = z
   .strict()
   .refine((v) => v.repo !== undefined || v.project !== undefined, { message: 'give repo or project', path: ['repo'] });
 export const statusInput = z.object({ id: id.optional() }).strict();
-export const answerInput = z.object({ id, text: text(5000) }).strict();
+export const answerInput = z.object({ id, text: text(5000), budgetUsd: z.number().positive().max(10_000).optional() }).strict();
 export const cancelInput = z.object({ id }).strict();
 export const recoverInput = z.object({ id }).strict();
 export const stopInput = z.object({ reason: text(500).optional() }).strict();
@@ -62,7 +62,7 @@ function describe(job: Job): string {
     case 'need_human':
       return `needs you: ${job.park?.reason ?? 'it is waiting for an answer'}`;
     case 'queued':
-      return job.checkout === undefined ? `queued behind another ${job.project} job` : `queued behind another ${job.project} job, or another job in ${job.repo}`;
+      return `queued, waiting for a free slot${job.checkout === undefined ? '' : ` and for other work in ${job.repo} to end`}`;
     case 'done':
       return 'done';
     case 'cancelled':
@@ -120,14 +120,15 @@ export async function jobNew(ex: Execution, input: unknown, orchestrator?: strin
   const started = await runInBackground(ex, job);
   const estimate = await estimateFor(ex, { type: job.type, project: job.project, ...(job.repo === '' ? {} : { repo: job.repo }) });
   const what = `${job.type} job ${job.id} for project ${job.project}${job.worker === undefined ? '' : ` on worker ${job.worker}`}`;
+  const beside = !remote && job.checkout === undefined ? ' It works in its own copy on its own branch, so it does not wait for other jobs in this repository; its branch is merged after it ends, when the user says so.' : '';
   return {
     ...summary(job),
     estimate,
     message: `${
       started || job.worker !== undefined
         ? `Started ${what}. It runs in the background${job.planFirst ? ' and holds after the plan for your approval' : ''}. Ask for its status any time.`
-        : `Created ${what}. It is ${describe(job)} and starts when the project has a free slot.`
-    } Tell the user what to expect: ${estimateSentence(estimate)}`,
+        : `Created ${what}. It is ${describe(job)}. It starts by itself.`
+    }${beside} Tell the user what to expect: ${estimateSentence(estimate)}`,
   };
 }
 
@@ -152,6 +153,8 @@ export async function jobStatus(ex: Execution, input: unknown) {
     const newest = lines[0];
     // One failure is enough to act on, and commands that run the same tests repeat it.
     const failures = job.park?.kind === 'verification_failed' || (job.verifyRounds ?? 0) > 0 ? (await readFailures(join(ex.harness.jobs.dir(job.id), 'evidence')).catch(() => [])).slice(0, 1) : [];
+    // Where an ended job's commits are now: the user may have pushed them since its notice went out.
+    const unpushed = job.checkout === undefined || job.worker !== undefined || !isTerminal(job.phase) ? undefined : await unpushedBranches(job.repo);
     const asks = (await (await openPolicy(ex.home).approvals()).pending()).filter((a) => a.jobId === job.id);
     return {
       ...summary(job),
@@ -159,6 +162,7 @@ export async function jobStatus(ex: Execution, input: unknown) {
       agents: job.agents.map((a) => ({ role: a.id, status: a.status, model: a.model, ...progressOf(lines, a.id) })),
       timeline: job.history.slice(-5).map((h) => ({ at: h.at, from: h.from, to: h.to, ...(h.note === undefined ? {} : { note: h.note }) })),
       ...(failures.length === 0 ? {} : { failedTests: failures }),
+      ...(unpushed === undefined ? {} : { unpushed }),
       message: `Job ${job.id} (${job.title}) is ${describe(job)}.${newest === undefined ? '' : ` Latest from ${newest.agent}${newest.status === 'blocked' ? ' (blocked)' : ''}: ${newest.text}`}`,
     };
   }
@@ -174,13 +178,17 @@ export async function jobStatus(ex: Execution, input: unknown) {
 }
 
 export async function jobAnswer(ex: Execution, input: unknown) {
-  const { id: jobIdArg, text } = parseInput(answerInput, input);
+  const { id: jobIdArg, text, budgetUsd } = parseInput(answerInput, input);
   await ex.runner.ensureAvailable();
-  const job = await ex.harness.answer(jobIdArg, text);
+  const before = await ex.harness.jobs.read(jobIdArg);
+  const job = await ex.harness.answer(jobIdArg, text, budgetUsd === undefined ? {} : { budgetUsd });
   const resumed = await runInBackground(ex, job);
+  // The persona quotes the limit to the user, so it gets the one in force now, not one it remembers.
+  const raised = job.approvedUsd !== before.approvedUsd || job.budgetRaises !== before.budgetRaises;
+  const limit = raised ? ` The whole job may now spend up to $${costLimitUsd(job, (await readHarnessConfig(ex.home)).budgets).toFixed(2)}; say that amount if you name its limit.` : '';
   return {
     ...summary(job),
-    message: resumed ? `Answer recorded. Job ${job.id} is running again in the ${job.phase.replace('_', ' ')} phase.` : `Answer recorded. Job ${job.id} is ${describe(job)}.`,
+    message: `${resumed ? `Answer recorded. Job ${job.id} is running again in the ${job.phase.replace('_', ' ')} phase.` : `Answer recorded. Job ${job.id} is ${describe(job)}.`}${limit}`,
   };
 }
 

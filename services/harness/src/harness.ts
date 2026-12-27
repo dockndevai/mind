@@ -6,6 +6,7 @@ import {
   PHASE_SPECS,
   isActive,
   isTerminal,
+  jobCost,
   jobId as jobIdSchema,
   type AgentPhase,
   type AgentRecord,
@@ -26,7 +27,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { helperSpec, helperSpecFromRecord, phaseSpec, type AgentSpec } from './agent-specs.js';
 import { openAlerts } from './alerts.js';
 import { bootedAt } from './awake.js';
-import { budgetScale, jobBreach } from './budgets.js';
+import { jobBreach, planLimitUsd, runLimitUsd } from './budgets.js';
 import { localDayStart, spendSince } from './spend.js';
 import { check } from './checks.js';
 import { estimateJob, SIMILAR_ASKED, type SimilarJobs } from './estimate.js';
@@ -39,12 +40,13 @@ import { changedFiles, currentBranch, head, pullFastForward, pushBranch, pushTar
 import { changedLines, commitLeftovers, commitsAhead, git } from './git.js';
 import { assemblePrompt, briefUpdatesSince, readRoleTemplate, renderBrief, renderBriefNews, renderHelperOutputs, renderJobContext, SAFETY_RULES } from './instructions.js';
 import { ledgerEntries } from './ledger.js';
-import { answerWord, lastPhaseFinish, phasesOf } from './machine.js';
+import { answerWord, approves, lastPhaseFinish, phasesOf } from './machine.js';
 import { prepareJavap } from './javap.js';
 import { mavenSecrets, prepareMaven } from './maven.js';
 import { prepareNpm } from './npm.js';
 import { chooseJobSkills, renderSkills, skillsFor } from './job-skills.js';
 import type { SkillDirectory } from './skill-directory.js';
+import { parsePlanEstimate } from './plan-estimate.js';
 import { neighbours, planOverlap, renderOtherWork } from './parallel.js';
 import { relevantLessons, relevantProblems, renderPast } from './problems.js';
 import { openProjects } from './projects.js';
@@ -137,6 +139,8 @@ const commitsText = (n: number): string => `${n} commit${n === 1 ? '' : 's'}`;
  * one checkout run one after another. A job the queue has never admitted holds nothing.
  */
 const holdsCheckout = (j: Job): boolean => j.checkout !== undefined && j.worker === undefined && !isTerminal(j.phase) && j.history.some((h) => h.event === 'slot' && h.to !== 'queued');
+/** The unfinished job that works, or will work, in this repository's own checkout. */
+const checkoutUser = (repo: string, all: readonly Job[]): Job | undefined => all.find((o) => o.repo === repo && o.checkout !== undefined && o.worker === undefined && !isTerminal(o.phase));
 const checkoutTaken = (j: Job, all: readonly Job[]): boolean => j.checkout !== undefined && all.some((o) => o.id !== j.id && o.repo === j.repo && holdsCheckout(o));
 
 /** The harness of one MIND home: it creates jobs, starts agents, checks what they produce and moves jobs on. */
@@ -217,16 +221,17 @@ export function openHarness(deps: HarnessDeps) {
 
   /**
    * Gives free slots in a project to waiting jobs, oldest first. A new job is admitted or queued here too.
-   * Runs under a lock per project, so two commands cannot both take the last slot.
+   * Runs under one lock for the machine, whose jobs share `maxRunningJobs`, so two commands cannot both take the last slot.
    */
   async function promote(project: string): Promise<string[]> {
-    return withLock(p.lock(project), async () => {
+    return withLock(p.lock('slots'), async () => {
       // While the kill switch is thrown nothing is admitted: new jobs wait in the queue.
       const stopped = await isStopped(home);
-      const { maxActiveJobs } = await readProjectConfig(home, project);
+      const [{ maxActiveJobs }, { maxRunningJobs }] = await Promise.all([readProjectConfig(home, project), readHarnessConfig(home)]);
       let all = (await jobs.list()).jobs;
       const mine = all.filter((j) => j.project === project && j.worker === undefined);
-      let free = maxActiveJobs - mine.filter((j) => isActive(j.phase) && j.phase !== 'intake').length;
+      const running = (of: readonly Job[]): number => of.filter((j) => j.worker === undefined && isActive(j.phase) && j.phase !== 'intake').length;
+      let free = Math.min(maxActiveJobs - running(mine), maxRunningJobs - running(all));
       const waiting = mine.filter((j) => j.phase === 'intake' || j.phase === 'queued').sort((a, b) => a.createdAt.localeCompare(b.createdAt));
       const started: string[] = [];
       for (const j of waiting) {
@@ -243,42 +248,50 @@ export function openHarness(deps: HarnessDeps) {
 
   async function create(input: NewJob): Promise<Job> {
     const repo = await repoRoot(input.repo);
-    const baseRef = await resolveCommit(repo, input.baseRef ?? 'HEAD');
+    const asked = await resolveCommit(repo, input.baseRef ?? 'HEAD');
     const project = input.project ?? (await openProjects(home).forRepo(repo)) ?? basename(repo);
     const parsedProject = jobIdSchema.safeParse(project);
     if (!parsedProject.success) throw new Error(`"${project}" cannot be a project name: use letters, digits and . _ -. Pass --project.`);
-    const mode = input.workMode ?? (await readProjectConfig(home, project)).workMode ?? (await readHarnessConfig(home)).workMode;
-    const checkout = mode === 'direct' ? await directCheckout(repo, project, input.baseRef, baseRef) : undefined;
+    const chosen = input.workMode ?? (await readProjectConfig(home, project)).workMode;
+    const mode = chosen ?? (await readHarnessConfig(home)).workMode;
     if (input.title.trim() === '') throw new Error('A job needs a title.');
     const written = input.brief?.trim() ?? '';
     if (written.length > MAX_BRIEF_CHARS) throw briefTooLong(written.length);
     const at = now();
     const id = `${at.toISOString().slice(0, 10).replaceAll('-', '')}-${slugify(input.title)}-${randomBytes(2).toString('hex')}`;
-    const { jobs: others } = await jobs.list();
-    const type = input.type ?? 'feature';
-    const similar = await deps.similarJobs?.({ repo, project, type, text: input.title }, SIMILAR_ASKED).catch(() => undefined);
-    const estimate = estimateJob(others, { type, project, repo, similar });
-    await jobs.create({
-      id,
-      type,
-      project,
-      title: input.title.trim(),
-      ...(input.issue === undefined ? {} : { issue: input.issue }),
-      ...(input.orchestrator === undefined ? {} : { orchestrator: input.orchestrator }),
-      tags: input.tags ?? [],
-      phase: 'intake',
-      planRounds: 0,
-      planRejections: 0,
-      planFirst: input.planFirst ?? false,
-      runner: input.runner ?? 'claude',
-      repo,
-      baseRef,
-      ...(checkout === undefined ? {} : { checkout }),
-      estimate: { costUsd: estimate.costUsd.median, minutes: estimate.minutes.median, tokens: estimate.tokens.median, basis: estimate.basis },
-      createdAt: at.toISOString(),
-      updatedAt: at.toISOString(),
-      agents: [],
-      history: [],
+    // One lock, so of two jobs created together only one takes the checkout.
+    await withLock(p.lock('create'), async () => {
+      const { jobs: others } = await jobs.list();
+      // One checkout holds one job's work. Unless direct mode was asked for by name, a job that finds it in use works beside it
+      // in worktrees, from the commit the other job started from, so it takes none of that job's unfinished work.
+      const user = mode === 'direct' && chosen === undefined ? checkoutUser(repo, others) : undefined;
+      const checkout = mode === 'direct' && user === undefined ? await directCheckout(repo, project, input.baseRef, asked) : undefined;
+      const baseRef = input.baseRef === undefined && user !== undefined ? user.baseRef : asked;
+      const type = input.type ?? 'feature';
+      const similar = await deps.similarJobs?.({ repo, project, type, text: input.title }, SIMILAR_ASKED).catch(() => undefined);
+      const estimate = estimateJob(others, { type, project, repo, similar });
+      await jobs.create({
+        id,
+        type,
+        project,
+        title: input.title.trim(),
+        ...(input.issue === undefined ? {} : { issue: input.issue }),
+        ...(input.orchestrator === undefined ? {} : { orchestrator: input.orchestrator }),
+        tags: input.tags ?? [],
+        phase: 'intake',
+        planRounds: 0,
+        planRejections: 0,
+        planFirst: input.planFirst ?? false,
+        runner: input.runner ?? 'claude',
+        repo,
+        baseRef,
+        ...(checkout === undefined ? {} : { checkout }),
+        estimate: { costUsd: estimate.costUsd.median, minutes: estimate.minutes.median, tokens: estimate.tokens.median, basis: estimate.basis },
+        createdAt: at.toISOString(),
+        updatedAt: at.toISOString(),
+        agents: [],
+        history: [],
+      });
     });
     if (written !== '') await writeFile(join(p.jobDir(id), 'brief.md'), `${written}\n`);
     await promote(project);
@@ -494,7 +507,7 @@ export function openHarness(deps: HarnessDeps) {
       pidFile: join(jobDir, 'logs', `${spec.id}.pid`),
       model: spec.model,
       timeoutMs: ctx.cfg.phaseTimeoutMinutes * 60_000,
-      maxBudgetUsd: ctx.cfg.maxBudgetUsdPerAgent * budgetScale(job),
+      maxBudgetUsd: runLimitUsd(job, spec.kind, ctx.cfg),
       // The sandbox confines the shell. The Read tool needs its own rule for the same files.
       scope: { ...scope, deny: [...scope.deny, ...(sandbox?.denyRead ?? []).map((f) => `Read(/${f})`)] },
       env,
@@ -667,7 +680,7 @@ export function openHarness(deps: HarnessDeps) {
         };
         const denials = result.denials ?? [];
         const asked = denials.length === 0 || (await finishedAnyway(job, spec, startedAt, result)) ? [] : await askAboutDenials(job, spec, denials, ctx.cfg.sandbox.enabled);
-        const limit = ctx.cfg.maxBudgetUsdPerAgent * budgetScale(job);
+        const limit = runLimitUsd(job, spec.kind, ctx.cfg);
         const after = await commit(
           job.id,
           asked.length > 0
@@ -795,6 +808,7 @@ export function openHarness(deps: HarnessDeps) {
 
     const result = await check(jobDir, phase);
     const clash = phase === 'plan_review' && result.verdict === 'pass' ? await planClash(job) : undefined;
+    const planEstimate = phase === 'plan_review' ? parsePlanEstimate((await readText(join(jobDir, 'plan.md'))) ?? '') : undefined;
     const push = phase === 'review' && result.verdict === 'pass' && job.checkout !== undefined ? await pushTarget(job.repo, job.checkout.branch) : undefined;
     const fix = phase === 'build' ? await fixCommits(await jobs.read(id)) : undefined;
     const event: NewEvent = clash !== undefined
@@ -802,7 +816,7 @@ export function openHarness(deps: HarnessDeps) {
       : !result.ok
       ? { type: 'outputs_missing', missing: result.missing, ...(result.noVerdict === true ? { noVerdict: true } : {}), ...(result.blame === undefined ? {} : { blame: result.blame }) }
       : result.verdict !== undefined
-        ? { type: 'verdict', verdict: result.verdict, ...(result.critique === undefined ? {} : { critique: result.critique }), ...(push === undefined ? {} : { push }) }
+        ? { type: 'verdict', verdict: result.verdict, ...(result.critique === undefined ? {} : { critique: result.critique }), ...(push === undefined ? {} : { push }), ...(planEstimate === undefined ? {} : { planned: planEstimate }) }
         : { type: 'outputs_ok', ...(fix === undefined ? {} : { fix }) };
     const after = await commit(id, event);
     if (after !== undefined && phase === 'plan_review' && after.phase === 'plan') {
@@ -964,16 +978,28 @@ export function openHarness(deps: HarnessDeps) {
     return jobs.read(job.id);
   }
 
-  async function answer(id: string, text: string): Promise<Job> {
+  /** What a yes to a held plan lets the job spend: the plan's own limit, or the smaller amount the user named. */
+  async function approvedBudget(job: Job, text: string, asked: number | undefined): Promise<number | undefined> {
+    const limit = job.park?.kind === 'plan_hold' && approves(text) ? planLimitUsd(job, (await readHarnessConfig(home)).budgets) : undefined;
+    if (asked === undefined) return limit;
+    if (limit === undefined) throw new Error('a budget goes only with a yes to a held plan that gives its own estimate');
+    if (asked > limit) throw new Error(`the plan's estimate allows at most $${limit}. Approve that or less`);
+    const spent = jobCost(job).costUsd;
+    if (asked <= spent) throw new Error(`the job has already spent $${spent.toFixed(2)}, so the budget must be more than that`);
+    return asked;
+  }
+
+  async function answer(id: string, text: string, opts: { budgetUsd?: number } = {}): Promise<Job> {
     const before = await jobs.read(id);
     const park = before.park;
+    const budgetUsd = await approvedBudget(before, text, opts.budgetUsd);
     if (park?.kind === 'awaiting_approval') {
       await answerApprovals(before, text);
       return jobs.read(id);
     }
     if (park?.kind === 'push_approval' && answerWord(text) === 'push') return push(before);
     const allowing = park?.kind === 'secret_detected' && answerWord(text) === 'allow';
-    const { after } = await jobs.apply(id, { type: 'human_answer', answer: text }).catch((e: unknown) => {
+    const { after } = await jobs.apply(id, { type: 'human_answer', answer: text, ...(budgetUsd === undefined ? {} : { budgetUsd }) }).catch((e: unknown) => {
       throw e instanceof TransitionError ? new Error(e.message) : e;
     });
     if (allowing) await gates.auditAllowed(before, park.findings ?? []);

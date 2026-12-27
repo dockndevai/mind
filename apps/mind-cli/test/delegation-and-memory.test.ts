@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { runSetup } from '../src/commands/setup.js';
 import { runUninstall } from '../src/commands/uninstall.js';
 import { templatesDir } from '../src/paths.js';
-import { ADVISOR_MODEL, BOOTSTRAP_MAX_CHARS, HELPER_MODEL } from '../src/steps/orchestrator-delegation.js';
+import { ADVISOR_MODEL, BOOTSTRAP_MAX_CHARS, HELPER_MODEL, MAX_HELPERS } from '../src/steps/orchestrator-delegation.js';
 import { answersFor, makeHarness, type Harness } from './harness.js';
 
 async function setupWith(h: Harness, answers: Record<string, unknown>): Promise<number> {
@@ -32,6 +32,7 @@ describe('orchestrator delegation', () => {
     for (const m of ['anthropic/claude-sonnet-5-5', HELPER_MODEL, ADVISOR_MODEL]) expect(models[m]).toEqual({ agentRuntime: { id: 'claude-cli' } });
     expect(h.fake.config.get('agents.entries.jarvis.modelPolicy')).toEqual({ allow: ['anthropic/claude-sonnet-5-5', HELPER_MODEL, ADVISOR_MODEL] });
     expect(h.fake.config.get('agents.entries.jarvis.subagents')).toEqual({ model: HELPER_MODEL });
+    expect(h.fake.config.get('agents.defaults.subagents')).toEqual({ maxChildrenPerAgent: MAX_HELPERS, maxConcurrent: MAX_HELPERS });
     expect(h.fake.config.get('session.resetByChannel')).toEqual({ whatsapp: { mode: 'none' } });
     expect(h.fake.config.get('agents.entries.jarvis.memory')).toEqual({
       search: { rememberAcrossConversations: true, sources: ['memory', 'sessions'], experimental: { sessionMemory: true }, query: { maxResults: 12 } },

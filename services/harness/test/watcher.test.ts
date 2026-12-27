@@ -6,7 +6,7 @@ import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { detect, openWatcher, phaseSince } from '../src/watcher.js';
-import { agent, clock, fixture, git, harnessFor, job, writeStub } from './helpers.js';
+import { agent, clock, fixture, git, harnessFor, job, writeStub, slots } from './helpers.js';
 
 const config = { stallWarnMinutes: 30, stallEscalateMinutes: 90, deadPidGraceMinutes: 2, intervalSeconds: 60 };
 const MIN = 60_000;
@@ -101,18 +101,19 @@ describe('sweep', () => {
 
   it('starts the oldest queued job when a slot is free', async () => {
     const { h, w, repo, home } = await setup();
+    await slots(home, 1);
     await h.create({ repo, title: 'A', runner: 'stub', workMode: 'worktree' });
     const b = await h.create({ repo, title: 'B', runner: 'stub', workMode: 'worktree' });
     const c = await h.create({ repo, title: 'C', runner: 'stub', workMode: 'worktree' });
     expect((await w.sweep()).promoted).toEqual([]);
-    await mkdir(join(home, 'projects', 'repo'), { recursive: true });
-    await writeFile(join(home, 'projects', 'repo', 'project.json'), JSON.stringify({ maxActiveJobs: 2 }));
+    await slots(home, 2);
     expect((await w.sweep()).promoted).toEqual([b.id]);
     expect((await h.jobs.read(c.id)).phase).toBe('queued');
   });
 
   it('starts a runner for the jobs it promotes, and for a working job nobody runs, but not one already being run', async () => {
     const fx = await fixture();
+    await slots(fx.home, 1);
     const c = clock();
     const h = harnessFor(fx.home, c.now);
     const launched: string[] = [];
@@ -136,14 +137,14 @@ describe('sweep', () => {
 
   it('starts a runner for a queued job the sweep itself promotes', async () => {
     const fx = await fixture();
+    await slots(fx.home, 1);
     const h = harnessFor(fx.home);
     const launched: string[] = [];
     const w = openWatcher({ home: fx.home, harness: h, launch: (id) => void launched.push(id) });
     const a = await h.create({ repo: fx.repo, title: 'A', runner: 'stub', workMode: 'worktree' });
     const b = await h.create({ repo: fx.repo, title: 'B', runner: 'stub', workMode: 'worktree' });
     await writeFile(join(fx.home, 'state', 'jobs', a.id, 'run.lock'), `${process.pid}\n`);
-    await mkdir(join(fx.home, 'projects', 'repo'), { recursive: true });
-    await writeFile(join(fx.home, 'projects', 'repo', 'project.json'), JSON.stringify({ maxActiveJobs: 2 }));
+    await slots(fx.home, 2);
     const swept = await w.sweep();
     expect(swept.promoted).toEqual([b.id]);
     expect(swept.launched).toEqual([b.id]);

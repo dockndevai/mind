@@ -151,11 +151,34 @@ describe('direct mode: before the build', () => {
 });
 
 describe('direct mode: one job per checkout', () => {
-  it('queues a second job on the same checkout until the first ends, even while the first is parked', async () => {
+  it('gives a job that finds the checkout in use its own branch, from where the other started, and runs both', async () => {
+    const fx = await fixture();
+    const h = harnessFor(fx.home);
+    const [first, second] = await Promise.all(['First', 'Second'].map((title) => h.create({ repo: fx.repo, title, runner: 'stub' })));
+    expect([first?.phase, second?.phase]).toEqual(['plan', 'plan']);
+    expect([first, second].filter((j) => j?.checkout !== undefined)).toHaveLength(1);
+    git(fx.repo, 'commit', '-q', '--allow-empty', '-m', "the first job's work so far");
+    const third = await h.create({ repo: fx.repo, title: 'Third', runner: 'stub' });
+    expect(third.checkout).toBeUndefined();
+    expect(third.baseRef).toBe(first?.baseRef);
+    const done = await h.run(third.id);
+    expect(done.phase).toBe('done');
+    expect(done.agents.find((a) => a.id === 'builder')?.worktree).not.toBe(fx.repo);
+    expect(git(fx.repo, 'branch', '--show-current').trim()).toBe('main');
+  });
+
+  it('goes back to the checkout once nobody uses it', async () => {
+    const fx = await fixture();
+    const h = harnessFor(fx.home);
+    await h.run((await h.create({ repo: fx.repo, title: 'First', runner: 'stub' })).id);
+    expect((await h.create({ repo: fx.repo, title: 'Second', runner: 'stub' })).checkout).toEqual({ branch: 'main' });
+  });
+
+  it('queues a second job until the first ends, even while the first is parked, when the project asks for direct mode by name', async () => {
     const fx = await fixture();
     const h = harnessFor(fx.home);
     await mkdir(join(fx.home, 'projects', 'repo'), { recursive: true });
-    await writeFile(join(fx.home, 'projects', 'repo', 'project.json'), JSON.stringify({ maxActiveJobs: 3 }));
+    await writeFile(join(fx.home, 'projects', 'repo', 'project.json'), JSON.stringify({ maxActiveJobs: 3, workMode: 'direct' }));
     const first = await h.create({ repo: fx.repo, title: 'First', runner: 'stub', planFirst: true });
     const second = await h.create({ repo: fx.repo, title: 'Second', runner: 'stub' });
     expect([first.phase, second.phase]).toEqual(['plan', 'queued']);

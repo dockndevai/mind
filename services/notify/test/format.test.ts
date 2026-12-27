@@ -43,6 +43,7 @@ const FIXTURES: Record<Exclude<UserEventType, 'parked'>, UserEvent[]> & { parked
   plan_hold: [
     { type: 'plan_hold', ...base },
     { type: 'plan_hold', estimate: { type: 'feature', basis: 'project', basedOn: 4, minutes: { median: 38, p80: 62 }, costUsd: { median: 3.2 }, tokens: { median: 1_900_000 } }, ...base },
+    { type: 'plan_hold', offer: { planned: { costUsd: { low: 18, high: 30 }, minutes: { low: 270, high: 450 } }, limitUsd: 34, dailyLeftUsd: 19.4 }, ...base },
   ],
   parked: PARK_KIND_NAMES.map(parked),
   approval: [{ type: 'approval', id: 'ap_1a2b3c4d', job: J, role: 'builder', action: 'pnpm add left-pad', reason: 'pnpm is not on the list of commands that run without asking.', at }, { type: 'approval', id: 'ap_1a2b3c4d', job: J, role: 'test step', action: 'sh run.sh', also: ['./check.sh'], reason: 'It runs on this Mac.', at }],
@@ -196,6 +197,20 @@ describe('what each notice says', () => {
     const t = lines(text(FIXTURES.plan_hold[1] as UserEvent));
     expect(t[1]).toBe("Nothing's built yet. Jobs like it take ~38 min and $3.20 (from 4 past jobs here).");
     expect(t[2]).toContain('"yes"');
+  });
+
+  it("a plan hold with the plan's own estimate: its figures, what a yes allows, and today's cap when that comes first", () => {
+    const t = lines(text(FIXTURES.plan_hold[2] as UserEvent));
+    expect(t[1]).toBe("Nothing's built yet. The plan expects 4h 30m to 7h 30m and $18 to $30 from here. A yes lets the whole job spend up to $34, planning included. Today's cap has $19.40 left, so it may pause there first.");
+  });
+
+  it('a checkpoint of an approved job: the plan and the limit the user set', () => {
+    const planned = { minutes: 450, costUsd: 30, low: { minutes: 270, costUsd: 18 }, limitUsd: 34 };
+    expect(text({ ...(FIXTURES.checkpoint[0] as Extract<UserEvent, { type: 'checkpoint' }>), expected: planned })).toContain('(plan: 4h 30m to 7h 30m and $18 to $30; your limit is $34)');
+  });
+
+  it('a spent budget: what a yes raises it to', () => {
+    expect(text({ ...(parked('budget_exceeded') as Extract<UserEvent, { type: 'parked' }>), raiseToUsd: 10 })).toContain('Raise it to $10 in all and carry on?');
   });
 
   it('a parked job: why, what is missing, and every way on', () => {

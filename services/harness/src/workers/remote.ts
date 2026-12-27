@@ -83,10 +83,10 @@ export function withWorkers(harness: Harness, opts: RemoteOptions): Harness {
       if (result.job === undefined) throw new Error(`worker ${target.worker} created a job but did not say which`);
       return harness.jobs.read(result.job);
     },
-    async answer(id: string, text: string): Promise<Job> {
+    async answer(id: string, text: string, opts: { budgetUsd?: number } = {}): Promise<Job> {
       const job = await harness.jobs.read(id);
-      if (job.worker === undefined) return harness.answer(id, text);
-      await send(job.worker, { type: 'job.answer', params: { job: id, text } });
+      if (job.worker === undefined) return harness.answer(id, text, opts);
+      await send(job.worker, { type: 'job.answer', params: { job: id, text, ...opts } });
       return harness.jobs.read(id);
     },
     async cancel(id: string): Promise<Job> {

@@ -4,7 +4,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { estimateJob, latestProgress, median, openWatcher, percentile, workedMs } from '../src/index.js';
-import { agent, clock, fixture, harnessFor, job, writeStub } from './helpers.js';
+import { agent, clock, fixture, harnessFor, job, writeStub, slots } from './helpers.js';
 
 const MIN = 60_000;
 const iso = (ms: number): string => new Date(ms).toISOString();
@@ -270,7 +270,8 @@ describe('the digest', () => {
   });
 
   it('says whom a parked or queued job waits on', async () => {
-    const { w, c, h, repo } = await setup();
+    const { w, c, h, repo, home } = await setup();
+    await slots(home, 1);
     // Worktree mode, so the two jobs on one repository are not serialised behind each other's checkout.
     const parked = await h.create({ repo, title: 'Stuck', runner: 'stub', project: 'two', workMode: 'worktree' });
     await h.commit(parked.id, { type: 'outputs_missing', missing: ['plan.md: Goal'] });

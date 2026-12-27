@@ -1,4 +1,4 @@
-import type { AgentPhase, ParkKind } from './jobs.js';
+import type { AgentPhase, ParkKind, PlanEstimate } from './jobs.js';
 import type { JobEstimate } from './progress.js';
 
 /**
@@ -35,12 +35,16 @@ export interface CheckoutWork {
   pushedTo?: string;
 }
 
-/** What a job was expected to take when it was created: its working time and its cost. */
+/** What a job is expected to take: its working time and its cost, from its own plan once that is reviewed, before that from jobs like it. */
 export interface Expected {
   minutes: number;
   costUsd: number;
   /** There were no finished jobs to go by, so this is the default for the type. */
   guess?: true;
+  /** Set when the figures are the plan's: the low end of its range, whose high end is `minutes` and `costUsd`. */
+  low?: { minutes: number; costUsd: number };
+  /** What the user approved the whole job to spend. */
+  limitUsd?: number;
 }
 
 /** One job in a digest: where it is, what it has cost, and what it waits on. */
@@ -118,9 +122,13 @@ export type UserEvent =
   /** An agent asked a question only the user can answer. */
   | ({ type: 'question'; asker: string; question: string } & AboutJob)
   /** A plan-first job passed plan review and is held for the user's approval. */
-  | ({ type: 'plan_hold'; estimate?: JobEstimate } & AboutJob)
-  /** Any other reason a job parks for the user. */
-  | ({ type: 'parked'; kind: ParkKind; from: AgentPhase; reason: string; missing: string[] } & AboutJob)
+  /**
+   * `estimate` is what jobs like it took, for a plan that gives no estimate of its own. `offer` is the plan's own estimate
+   * and what a yes lets the whole job spend. `dailyLeftUsd` is set when today's cap has less room than that.
+   */
+  | ({ type: 'plan_hold'; estimate?: JobEstimate; offer?: { planned: PlanEstimate; limitUsd: number; dailyLeftUsd?: number } } & AboutJob)
+  /** Any other reason a job parks for the user. `raiseToUsd`: what a yes to a spent dollar budget lets the whole job spend. */
+  | ({ type: 'parked'; kind: ParkKind; from: AgentPhase; reason: string; missing: string[]; raiseToUsd?: number } & AboutJob)
   /**
    * Policy asked the user whether an agent may do something: `action` is the command or named action, `reason` why it asks.
    * `also` lists the other actions the same job waits for, so one message asks about all of them.

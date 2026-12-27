@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -53,6 +54,22 @@ describe('mind_repo_find', () => {
     const r = await repoFind(home, { name: 'Mind' });
     expect(r.matches[0]).toMatchObject({ path: '/Users/ada/code/mind', branch: 'main', dirty: false, lastCommitSubject: 'fix', project: 'mind' });
     expect(r.scannedAt).toBe('2026-12-05T10:00:00.000Z');
+  });
+
+  it('reads from git now what is not pushed, whatever the last scan said', async () => {
+    const home = await tmp();
+    const repo = join(home, 'mind');
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args], { cwd: home });
+    git('init', '-q', '--bare', '-b', 'main', 'remote.git');
+    git('init', '-q', '-b', 'main', 'mind');
+    git('-C', repo, 'commit', '-q', '--allow-empty', '-m', 'one');
+    git('-C', repo, 'remote', 'add', 'origin', join(home, 'remote.git'));
+    const file = reposFile();
+    await mkdir(dirname(machinePaths(home).repos), { recursive: true });
+    await writeFile(machinePaths(home).repos, JSON.stringify({ ...file, repos: [{ ...file.repos[0], path: repo }] }));
+    expect((await repoFind(home, { name: 'mind' })).matches[0]).toMatchObject({ unpushed: [{ branch: 'main', commits: 1 }] });
+    git('-C', repo, 'push', '-q', 'origin', 'main');
+    expect((await repoFind(home, { name: 'mind' })).matches[0]).toMatchObject({ unpushed: [] });
   });
 
   it('says so when nothing matches, and asks for a scan when there is none', async () => {

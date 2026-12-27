@@ -309,7 +309,9 @@ const HANDLERS: { [T in JobEventType]: Handler<T> } = {
     const bad = needsAgentPhase(job, event);
     if (bad) return bad;
     const outcome = VERDICTS[job.phase as AgentPhase]?.[event.verdict];
-    return outcome === undefined ? refuse(job, event, 'this phase takes no verdict') : outcome(job, event);
+    if (outcome === undefined) return refuse(job, event, 'this phase takes no verdict');
+    // Each review replaces what the plan before it said, even with nothing.
+    return outcome(job.phase === 'plan_review' ? { ...job, planned: event.planned } : job, event);
   },
 
   plan_overlap(job, event) {
@@ -381,7 +383,7 @@ const HANDLERS: { [T in JobEventType]: Handler<T> } = {
       return resumed(from, event.answer, job.park.lost === true && session !== undefined ? { resume: { ...session, note: RECOVERY_NOTE } } : {});
     }
     if (approves(event.answer) && rule.approveTo !== undefined) {
-      return rule.approveTo === 'done' ? moved(job, event, 'done', { park: undefined, feedback: undefined }, `${kind} approved`) : resumed(rule.approveTo, undefined);
+      return rule.approveTo === 'done' ? moved(job, event, 'done', { park: undefined, feedback: undefined }, `${kind} approved`) : resumed(rule.approveTo, undefined, kind === 'plan_hold' && event.budgetUsd !== undefined ? { approvedUsd: event.budgetUsd } : {});
     }
     const again = rule.otherwise ?? from;
     return resumed(again, event.answer, kind === 'rounds_exhausted' ? { planRounds: 0 } : {});

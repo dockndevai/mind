@@ -57,6 +57,21 @@ export async function pushTarget(repo: string, branch: string): Promise<PushTarg
 }
 
 /**
+ * The local branches with commits that are on no branch of any remote, as git last saw the remotes. A commit pushed under
+ * another branch's name counts as pushed. Undefined when the repository has no remote or git cannot read it.
+ */
+export async function unpushedBranches(repo: string): Promise<{ branch: string; commits: number }[] | undefined> {
+  if ((await quiet(repo, ['remote'])) === undefined) return undefined;
+  const branches = (await quiet(repo, ['for-each-ref', '--format=%(refname)', 'refs/heads']))?.split('\n') ?? [];
+  const out: { branch: string; commits: number }[] = [];
+  for (const ref of branches) {
+    const commits = Number((await quiet(repo, ['rev-list', '--count', ref, '--not', '--remotes'])) ?? 0);
+    if (commits > 0) out.push({ branch: ref.replace(/^refs\/heads\//, ''), commits });
+  }
+  return out;
+}
+
+/**
  * Pushes `branch` to its upstream. Never forced: a push the remote would have to rewrite history for fails, and the
  * failure is reported, not retried another way.
  */

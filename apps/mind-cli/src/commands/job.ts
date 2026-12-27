@@ -89,7 +89,7 @@ function printDetail(job: Job, home: string, print: Print): void {
   print(`  ${job.type} job, project ${job.project}, runner ${job.runner}${job.worker === undefined ? '' : `, on worker ${job.worker}`}${job.orchestrator === undefined ? '' : `, started by ${job.orchestrator}`}${job.planFirst ? ', plan-first' : ''}${job.tags.length > 0 ? `, tags ${job.tags.join(',')}` : ''}`);
   print(`  repo ${job.repo} @ ${job.baseRef.slice(0, 10)}${job.checkout === undefined ? ', agents in worktrees' : `, agents in the checkout on ${job.checkout.branch}`}, plan reviews ${job.planRounds}`);
   describePark(job, print);
-  if (job.phase === 'queued') print(`  Queued behind another ${job.project} job.${job.resumeAt === undefined ? '' : ` Resumes in ${job.resumeAt}.`}`);
+  if (job.phase === 'queued') print(`  Queued: waiting for a free slot.${job.resumeAt === undefined ? '' : ` Resumes in ${job.resumeAt}.`}`);
   for (const a of job.agents) {
     const cost = a.costUsd === undefined || a.costUsd === 0 ? '' : `  $${a.costUsd.toFixed(2)}`;
     const tokens = tokensText(a.inputTokens ?? 0, a.outputTokens ?? 0);
@@ -138,7 +138,7 @@ export async function runJob(opts: JobOptions, print: Print, makeHarness: (home:
         print(`It runs on worker ${job.worker}, which started it. Follow it with: mind job status ${job.id}`);
         return 0;
       }
-      print(job.phase === 'queued' ? `Queued behind another ${job.project} job. It starts when that one ${job.checkout === undefined ? 'ends or parks' : `ends: jobs that work in ${job.repo} run one at a time`}.` : `Starting in ${job.phase}. Run it with: mind job run ${job.id}`);
+      print(job.phase === 'queued' ? `Queued: waiting for a free slot. It starts by itself when another job ends or parks${job.checkout === undefined ? '' : `, and nothing else is working in ${job.repo}`}.` : `Starting in ${job.phase}. Run it with: mind job run ${job.id}`);
       return 0;
     }
     case 'advance': {

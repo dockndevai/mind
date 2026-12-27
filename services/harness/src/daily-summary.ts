@@ -25,7 +25,7 @@ export function planDailySummary(input: { jobs: readonly Job[]; last: DailySumma
   const dayStart = localDayStart(now).getTime();
   const todayUsd = spendSince(input.jobs, dayStart);
   const rows = input.jobs
-    .map((j): DailySummaryJob => ({ job: j.id, title: j.title, todayUsd: usd(spentSinceMs(j, dayStart)), totalUsd: usd(jobCost(j).costUsd), ...(j.estimate === undefined || j.estimate.basis === 'defaults' ? {} : { estimateUsd: usd(j.estimate.costUsd) }) }))
+    .map((j): DailySummaryJob => ({ job: j.id, title: j.title, todayUsd: usd(spentSinceMs(j, dayStart)), totalUsd: usd(jobCost(j).costUsd), ...(j.planned !== undefined ? { estimateUsd: usd(j.planned.costUsd.high) } : j.estimate === undefined || j.estimate.basis === 'defaults' ? {} : { estimateUsd: usd(j.estimate.costUsd) }) }))
     .filter((r) => r.todayUsd > 0)
     .sort((a, b) => b.todayUsd - a.todayUsd);
   const parked = input.jobs.filter((j) => !isTerminal(j.phase) && j.phase === 'need_human' && j.park?.kind === 'budget_exceeded');

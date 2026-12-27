@@ -116,7 +116,7 @@ export const scheduledMessage = (title: string, prompt: string): string =>
     '',
     prompt,
     '',
-    `Your reply is passed to the user's orchestrator, who tells the user, so write only what the user should read, in a few short sentences. If there is nothing new to report, reply with exactly ${NOTHING}.`,
+    `Your reply is passed to the user's orchestrator, who tells the user, so write only what the user should read, in at most 40 words unless the task asks for more. If there is nothing new to report, reply with exactly ${NOTHING}.`,
   ].join('\n');
 
 /**

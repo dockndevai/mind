@@ -1,5 +1,6 @@
 import { isTerminal, jobCost, type DigestEntry, type Expected, type Job, type NotifyConfig, type UserEvent } from '@openclaw-mind/contracts';
 import { z } from 'zod';
+import { budgetScale } from './budgets.js';
 import { latestProgress, type ProgressLine } from './progress.js';
 
 /** `state/watcher/digest.json`: when the last digest went out and what it was about. */
@@ -26,8 +27,15 @@ function waitingOn(job: Job): { text: string; needsUser: boolean } {
   return { text: running.length === 0 ? 'the harness' : running.join(' and '), needsUser: false };
 }
 
-/** What the job was expected to take when it was created, to set beside what it has taken. */
-export const expectedOf = (job: Job): { expected?: Expected } => (job.estimate === undefined ? {} : { expected: { minutes: job.estimate.minutes, costUsd: job.estimate.costUsd, ...(job.estimate.basis === 'defaults' ? { guess: true as const } : {}) } });
+/** What the job is expected to take, to set beside what it has taken: its own plan's figures once there are any, before that the estimate it was created with. */
+export function expectedOf(job: Job): { expected?: Expected } {
+  const limit = job.approvedUsd === undefined ? {} : { limitUsd: job.approvedUsd * budgetScale(job) };
+  if (job.planned !== undefined) {
+    const { costUsd, minutes } = job.planned;
+    return { expected: { minutes: minutes.high, costUsd: costUsd.high, low: { minutes: minutes.low, costUsd: costUsd.low }, ...limit } };
+  }
+  return job.estimate === undefined ? {} : { expected: { minutes: job.estimate.minutes, costUsd: job.estimate.costUsd, ...(job.estimate.basis === 'defaults' ? { guess: true as const } : {}) } };
+}
 
 /** One job as the digest lists it. `progress` is the job's agents' newest line. */
 export function digestEntry(job: Job, progress: ProgressLine | undefined, now: number): DigestEntry {

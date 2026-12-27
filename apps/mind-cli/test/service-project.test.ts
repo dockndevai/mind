@@ -115,7 +115,7 @@ describe('mind project and mind projects', () => {
     await runProject({ home, action: 'add', args: ['mind'], repo, maxActive: undefined, policy: undefined }, () => undefined);
     const out: string[] = [];
     await runProject({ home, action: 'add', args: ['mind'], repo, maxActive: undefined, policy: undefined }, (l) => out.push(l));
-    expect(out).toEqual(['Project mind already existed.', `${repo} was already registered. Nothing changed.`, 'It runs 1 job at a time.']);
+    expect(out).toEqual(['Project mind already existed.', `${repo} was already registered. Nothing changed.`, 'It runs 4 jobs at a time.']);
   });
 
   it('refuses a bad --max-active and shows usage for a missing name or repo', async () => {
@@ -129,7 +129,7 @@ describe('mind project and mind projects', () => {
 
   it('shows how busy a project is', async () => {
     const { home, repo } = await fixture();
-    await runProject({ home, action: 'add', args: ['mind'], repo, maxActive: undefined, policy: undefined }, () => undefined);
+    await runProject({ home, action: 'add', args: ['mind'], repo, maxActive: '1', policy: undefined }, () => undefined);
     const h = openHarness({ home, rolesDir, runners: { stub: createStubRunner(), claude: createStubRunner() } });
     await h.create({ repo, title: 'One', runner: 'stub' });
     await h.create({ repo, title: 'Two', runner: 'stub' });

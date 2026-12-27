@@ -16,8 +16,8 @@ export function noticeMessage(text: string, about?: NoticeAbout): string {
     '',
     text,
     '',
-    'Follow your instructions on job notices. Tell the user in your own voice, in a few short sentences fit for chat: what happened, and what you need from them, if anything.',
-    'If you can settle it yourself within those instructions, do that first with your tools and report briefly what you did. If it is only information, say so and ask nothing.',
+    'Follow your instructions on job notices. Tell the user in your own voice, like a teammate texting: at most 40 words, one or two lines. What changed, and what you need from them, if anything. If you need nothing, leave that out.',
+    'If you can settle it yourself within those instructions, do that first with your tools and say what you did.',
     'Your reply is sent to the user as it is, so write only the message.',
   ].join('\n');
 }

@@ -1,4 +1,5 @@
 import { findRepos, liveSnapshot, LIVE_SECTIONS, machinePaths, readRepos, renderLive, runMachineScan, type LiveOptions, type ScanOptions } from '@openclaw-mind/inventory';
+import { unpushedBranches } from '@openclaw-mind/harness';
 import { z } from 'zod';
 
 const noInput = z.object({}).strict();
@@ -30,7 +31,13 @@ export async function repoFind(home: string, input: unknown) {
   if (file === undefined) {
     throw new Error(`No repository list yet (${machinePaths(home).repos}). Call mind_machine_scan first.`);
   }
-  const matches = findRepos(file, name, limit ?? 5);
+  // The scan is up to a day old, so what is not pushed is asked of git now.
+  const matches = await Promise.all(
+    findRepos(file, name, limit ?? 5).map(async (m) => {
+      const unpushed = await unpushedBranches(m.path);
+      return { ...m, ...(unpushed === undefined ? {} : { unpushed }) };
+    }),
+  );
   return {
     scannedAt: file.scannedAt,
     matches,

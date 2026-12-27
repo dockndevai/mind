@@ -11,8 +11,8 @@ describe('the project registry', () => {
   it('registers a repository under a name, with the defaults filled in', async () => {
     const { home, repo } = await fixture();
     const r = await openProjects(home).add({ name: 'mind', repo });
-    expect(r).toMatchObject({ created: true, added: true, entry: { name: 'mind', repos: [repo], maxActiveJobs: 1 } });
-    expect(await projectFile(home, 'mind')).toEqual({ name: 'mind', repos: [repo], maxActiveJobs: 1 });
+    expect(r).toMatchObject({ created: true, added: true, entry: { name: 'mind', repos: [repo], maxActiveJobs: 4 } });
+    expect(await projectFile(home, 'mind')).toEqual({ name: 'mind', repos: [repo], maxActiveJobs: 4 });
   });
 
   it('is idempotent, keeps what the file already says, and adds a second repository', async () => {
@@ -44,7 +44,7 @@ describe('the project registry', () => {
     await mkdir(join(home, 'projects', 'legacy'), { recursive: true });
     await writeFile(join(home, 'projects', 'legacy', 'project.json'), JSON.stringify({ maxActiveJobs: 2 }));
     await openProjects(home).add({ name: 'alpha', repo });
-    expect((await openProjects(home).list()).map((e) => [e.name, e.maxActiveJobs, e.repos.length])).toEqual([['alpha', 1, 1], ['legacy', 2, 0]]);
+    expect((await openProjects(home).list()).map((e) => [e.name, e.maxActiveJobs, e.repos.length])).toEqual([['alpha', 4, 1], ['legacy', 2, 0]]);
   });
 
   it('puts a job started in a registered repository, or a folder inside it, in that project', async () => {

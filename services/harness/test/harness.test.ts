@@ -5,7 +5,7 @@ import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { exitCodeFor } from '../src/harness.js';
-import { fixture, git, harnessFor, jobFile, writeStub } from './helpers.js';
+import { fixture, git, harnessFor, jobFile, writeStub, slots } from './helpers.js';
 
 const TOKEN = 'ZEBRA-LESSON-7731';
 
@@ -359,7 +359,8 @@ describe('failures', () => {
 
 describe('cancel', () => {
   it('ends a queued job without agents and frees nothing it never held', async () => {
-    const { h, job, repo } = await start();
+    const { h, job, repo, home } = await start();
+    await slots(home, 1);
     const second = await h.create({ repo, title: 'Second', runner: 'stub' });
     expect(second.phase).toBe('queued');
     const cancelled = await h.cancel(second.id);

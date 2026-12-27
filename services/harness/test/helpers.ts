@@ -21,6 +21,12 @@ export async function fixture(): Promise<{ root: string; home: string; repo: str
   return { root, home: join(root, 'mind-home'), repo };
 }
 
+/** Limits a project to so many jobs at once, for tests of the queue. */
+export async function slots(home: string, maxActiveJobs: number, project = 'repo'): Promise<void> {
+  await mkdir(join(home, 'projects', project), { recursive: true });
+  await writeFile(join(home, 'projects', project, 'project.json'), JSON.stringify({ maxActiveJobs }));
+}
+
 /** A fake clock that only moves when told to. */
 export function clock(start = Date.UTC(2026, 11, 2, 9, 0)) {
   let t = start;

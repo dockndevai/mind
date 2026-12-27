@@ -126,11 +126,13 @@ describe('mind job', () => {
   });
 
   it('queues a second job in the project and says so', async () => {
-    const { job, out, idOf } = await setup();
+    const { job, out, idOf, home } = await setup();
+    await mkdir(home, { recursive: true });
+    await writeFile(join(home, 'harness.json'), JSON.stringify({ maxRunningJobs: 1 }));
     await job({ action: 'new', title: 'First' });
     out.length = 0;
     await job({ action: 'new', title: 'Second' });
-    expect(out.join('\n')).toContain('Queued behind another repo job');
+    expect(out.join('\n')).toContain('Queued: waiting for a free slot');
     const second = idOf();
     out.length = 0;
     expect(await job({ action: 'run', args: [second] })).toBe(0);

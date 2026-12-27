@@ -40,6 +40,8 @@ export const stubConfigSchema = z.object({
   helpers: z.array(z.object({ id: z.string(), skills: z.array(z.string()), feeds: z.literal('builder').optional(), scope: z.enum(['phase', 'job']).optional() })).default([]),
   /** What the stub planner lists under "Files likely touched", one path a line. Unset lists free text that names no file. */
   planFiles: z.array(z.string()).optional(),
+  /** What the stub planner writes under "Estimate". Left out when unset, as an older plan leaves it out. */
+  planEstimate: z.string().optional(),
   /** What the stub planner lists under "Test commands", one a line. The default runs in any checkout and passes. */
   testCommands: z.array(z.string()).default(['git status --short']),
   /** The plan reviewer's verdict for each round, then `pass`. */
@@ -97,10 +99,11 @@ async function produce(run: AgentRun, config: StubConfig): Promise<void> {
   switch (run.role) {
     case 'planner':
       return write(
-        document(`Plan: ${run.title}`, PHASE_SPECS.plan.sections, omit, {
+        document(`Plan: ${run.title}`, [...PHASE_SPECS.plan.sections, ...(config.planEstimate === undefined ? [] : ['Estimate'])], omit, {
           'Agents needed': agentsNeeded(config),
           Goal: run.title,
           'Test commands': config.testCommands.map((c) => `- ${c}`).join('\n'),
+          ...(config.planEstimate === undefined ? {} : { Estimate: config.planEstimate }),
           ...(config.planFiles === undefined ? {} : { 'Files likely touched': config.planFiles.map((f) => `- ${f}`).join('\n') }),
         }),
       );

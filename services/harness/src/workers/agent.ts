@@ -73,7 +73,7 @@ async function carryOut(cmd: WorkerCommand, ex: Executor): Promise<Omit<WorkerRe
       return { ok: true, job: job.id, message: started ? `Started job ${job.id} on this worker.` : `Created job ${job.id}. It is ${job.phase} and starts when the project has a free slot.` };
     }
     case 'job.answer': {
-      const job = await harness.answer(cmd.params.job, cmd.params.text);
+      const job = await harness.answer(cmd.params.job, cmd.params.text, cmd.params.budgetUsd === undefined ? {} : { budgetUsd: cmd.params.budgetUsd });
       const started = await start(job.id);
       return { ok: true, job: job.id, message: started ? `Answer recorded. Job ${job.id} is running again in ${job.phase}.` : `Answer recorded. Job ${job.id} is ${job.phase}.` };
     }

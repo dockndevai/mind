@@ -31,7 +31,7 @@ export default defineToolPlugin({
       parameters: Type.Object({
         repo: Type.String({ minLength: 1, maxLength: 1024, description: 'Absolute path of a local git repository.' }),
         name: Type.Optional(Type.String({ minLength: 1, maxLength: 128, description: 'Project name: letters, digits and . _ -. Inferred from the folder name when omitted.' })),
-        maxActiveJobs: Type.Optional(Type.Integer({ minimum: 1, maximum: 20, description: 'Jobs that run at once. Defaults to 1.' })),
+        maxActiveJobs: Type.Optional(Type.Integer({ minimum: 1, maximum: 20, description: 'Jobs that run at once. Defaults to 4.' })),
       }),
       workspaceAccess: false,
       execute: (params, config) => projectAdd(config.mindHome, params),

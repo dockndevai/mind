@@ -1,4 +1,4 @@
-import { isTerminal, type BudgetsConfig, type Job } from '@openclaw-mind/contracts';
+import { isTerminal, type BudgetsConfig, type Job, type PlanEstimate } from '@openclaw-mind/contracts';
 import { budgetScale, jobSpent, overEstimateLimit } from './budgets.js';
 import { readHarnessConfig } from './files.js';
 import { localDate, localDayStart, localWeekStart, spendSince } from './spend.js';
@@ -17,7 +17,9 @@ export interface BudgetJobRow {
   estimateUsd?: number;
   /** What the over-estimate check holds it to now (raises included), when the check applies. */
   estimateCeilingUsd?: number;
-  /** The whole-job cost ceiling now (raises included). */
+  /** What the job's own plan expects from the build on, when it says. */
+  planned?: PlanEstimate;
+  /** The whole-job cost ceiling now (raises included): what the user approved with the plan, or the configured one. */
   costCeilingUsd: number;
   turns: number;
   minutes: number;
@@ -53,7 +55,8 @@ export function budgetReport(jobs: readonly Job[], config: { budgets: BudgetsCon
         spentUsd: usd(spent.job_cost),
         ...(j.estimate === undefined || j.estimate.basis === 'defaults' ? {} : { estimateUsd: usd(j.estimate.costUsd) }),
         ...(ceiling === undefined ? {} : { estimateCeilingUsd: usd(ceiling) }),
-        costCeilingUsd: usd(b.jobCostUsd * budgetScale(j)),
+        ...(j.planned === undefined ? {} : { planned: j.planned }),
+        costCeilingUsd: usd((j.approvedUsd ?? b.jobCostUsd) * budgetScale(j)),
         turns: spent.job_turns,
         minutes: Math.round(spent.job_minutes),
         raises: j.budgetRaises ?? 0,
@@ -82,7 +85,7 @@ export function renderBudgetReport(r: Omit<BudgetReport, 'message'>): string {
     `Week since ${r.week.since}: ${money(r.week.spentUsd)}.`,
     r.jobs.length === 0 ? 'No job is in flight.' : 'Jobs in flight:',
     ...r.jobs.map((j) => {
-      const estimate = j.estimateUsd === undefined ? 'no estimate' : `estimate ${money(j.estimateUsd)}${j.estimateCeilingUsd === undefined ? '' : `, over-estimate cap ${money(j.estimateCeilingUsd)}`}`;
+      const estimate = j.planned !== undefined ? `plan ${money(j.planned.costUsd.low)} to ${money(j.planned.costUsd.high)} from the build on${j.estimateCeilingUsd === undefined ? '' : `, over-estimate cap ${money(j.estimateCeilingUsd)}`}` : j.estimateUsd === undefined ? 'no estimate' : `estimate ${money(j.estimateUsd)}${j.estimateCeilingUsd === undefined ? '' : `, over-estimate cap ${money(j.estimateCeilingUsd)}`}`;
       return `  ${j.job} (${j.phase}): ${money(j.spentUsd)} spent, ${estimate}, job ceiling ${money(j.costCeilingUsd)}${j.raises > 0 ? ` (raised ${j.raises}x)` : ''}.${j.parked === undefined ? '' : ` Parked: ${j.parked}. Only the user's "approve" continues it.`}`;
     }),
     `Limits: job ${money(l.jobCostUsd)}, ${l.jobTurns} turns, ${l.jobMinutes} min; daily ${money(l.dailyCostUsd)}; ${l.overEstimateFactor === 0 ? 'no over-estimate cap' : `${l.overEstimateFactor}x the estimate (at least ${money(l.overEstimateMinUsd)})`}; per agent run ${money(l.maxBudgetUsdPerAgent)}; daily summary ${l.dailySummaryHour === null ? 'off' : `at ${String(l.dailySummaryHour).padStart(2, '0')}:00`}.`,

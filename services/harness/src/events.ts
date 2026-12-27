@@ -1,12 +1,14 @@
-import { isActive, isTerminal, jobCost, type Alert, type Approval, type CheckoutWork, type Job, type UserEvent } from '@openclaw-mind/contracts';
+import { isActive, isTerminal, jobCost, type Alert, type Approval, type BudgetName, type CheckoutWork, type Job, type UserEvent } from '@openclaw-mind/contracts';
 import { HARNESS_ACTOR, openPolicy } from '@openclaw-mind/policy';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { costLimitUsd, planLimitUsd } from './budgets.js';
 import { commitsAhead } from './git.js';
 import { expectedOf } from './digest.js';
 import { estimateJob } from './estimate.js';
 import { paths, readHarnessConfig } from './files.js';
 import { inFlight, latestProgress } from './progress.js';
+import { localDayStart, spendSince } from './spend.js';
 import { openJobs } from './store.js';
 
 /** Where a harness or a watcher reports what the user should hear about. */
@@ -72,11 +74,28 @@ async function checkoutWork(job: Job): Promise<{ checkout?: CheckoutWork }> {
   return { checkout: { path: job.repo, branch: c.branch, commits, ...(pushedTo === undefined ? {} : { pushedTo }) } };
 }
 
-/** A plan-first job's hold carries what jobs like it have taken, so the user can decide with the cost in view. */
+/** The dollar budgets a yes raises to an amount worth naming. The daily cap is shared, and turns and minutes are not money. */
+const RAISES_DOLLARS: readonly BudgetName[] = ['agent_cost', 'job_cost', 'over_estimate'];
+
+/**
+ * A park with what the user needs to decide on money: a held plan carries its own estimate and what a yes allows, or, when
+ * the plan gave none, what jobs like it have taken. A spent dollar budget carries what a yes raises it to.
+ */
 async function heldEvent(home: string, job: Job): Promise<UserEvent | undefined> {
   const event = parkedEvent(job);
+  const budget = job.park?.budget?.name;
+  if (event?.type === 'parked' && budget !== undefined && RAISES_DOLLARS.includes(budget)) {
+    const { budgets } = await readHarnessConfig(home);
+    return { ...event, raiseToUsd: costLimitUsd({ ...job, budgetRaises: (job.budgetRaises ?? 0) + 1 }, budgets) };
+  }
   if (event?.type !== 'plan_hold') return event;
   const { jobs } = await openJobs(home).list();
+  const { budgets } = await readHarnessConfig(home);
+  const limitUsd = planLimitUsd(job, budgets);
+  if (job.planned !== undefined && limitUsd !== undefined) {
+    const left = Math.max(0, budgets.dailyCostUsd - spendSince(jobs, localDayStart(new Date(job.updatedAt)).getTime()));
+    return { ...event, offer: { planned: job.planned, limitUsd, ...(left < limitUsd - jobCost(job).costUsd ? { dailyLeftUsd: left } : {}) } };
+  }
   return { ...event, estimate: estimateJob(jobs.filter((j) => j.id !== job.id), { type: job.type, project: job.project, repo: job.repo }) };
 }
 

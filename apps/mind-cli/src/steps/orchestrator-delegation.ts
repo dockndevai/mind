@@ -13,6 +13,9 @@ export const ADVISOR_MODEL = 'anthropic/claude-opus-5-5';
  */
 export const BOOTSTRAP_MAX_CHARS = 32000;
 
+/** Helpers one conversation may have at work. OpenClaw starts 5 and refuses the next, so a message with many tasks stalled. */
+export const MAX_HELPERS = 10;
+
 const RECORD = 'orchestrator-delegation';
 const claudeCode = { agentRuntime: { id: 'claude-cli' } };
 
@@ -21,8 +24,9 @@ const claudeCode = { agentRuntime: { id: 'claude-cli' } };
  * - The helper and advisor models run through the same Claude Code login as the orchestrator's own model, and the
  *   orchestrator may pick them per spawn. Without its own `modelPolicy` an agent inherits the default one, which may
  *   name only some other model.
- * - Helpers default to the helper model. OpenClaw takes sub-agent limits (depth, children, run timeout, archiving) only
- *   for every agent at once, so they keep its defaults, and the orchestrator passes a run timeout on each spawn.
+ * - Helpers default to the helper model, and `MAX_HELPERS` of them run at once per conversation. OpenClaw takes sub-agent
+ *   limits only for every agent at once, so that one is set for all; depth, run timeout and archiving keep its defaults,
+ *   and the orchestrator passes a run timeout on each spawn.
  * - The orchestrator's workspace files reach its prompt whole, up to `BOOTSTRAP_MAX_CHARS` each.
  * - Memory search covers the orchestrator's notes and its own chat transcripts (current and past), returns up to
  *   `MEMORY_RESULTS` hits, and may recall its other private conversations.
@@ -42,6 +46,7 @@ export function delegationSettings(o: Orchestrator, owner?: string): Setting[] {
     { path: `${entry}.models`, value: { [o.model]: claudeCode, [HELPER_MODEL]: claudeCode, [ADVISOR_MODEL]: claudeCode } },
     { path: `${entry}.modelPolicy`, value: { allow: [o.model, HELPER_MODEL, ADVISOR_MODEL] } },
     { path: `${entry}.subagents`, value: { model: HELPER_MODEL } },
+    { path: 'agents.defaults.subagents', value: { maxChildrenPerAgent: MAX_HELPERS, maxConcurrent: MAX_HELPERS } },
     {
       path: `${entry}.memory`,
       value: { search: { rememberAcrossConversations: true, sources: ['memory', 'sessions'], experimental: { sessionMemory: true }, query: { maxResults: MEMORY_RESULTS } } },

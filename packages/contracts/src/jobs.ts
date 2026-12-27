@@ -273,6 +273,13 @@ export const jobEstimateSchema = z.object({
 });
 export type StoredEstimate = z.infer<typeof jobEstimateSchema>;
 
+/** What the job's own plan says the work after planning takes: its `## Estimate` section, read when the plan was reviewed. */
+export const planEstimateSchema = z.object({
+  costUsd: z.object({ low: z.number().nonnegative(), high: z.number().positive() }),
+  minutes: z.object({ low: z.number().nonnegative(), high: z.number().positive() }),
+});
+export type PlanEstimate = z.infer<typeof planEstimateSchema>;
+
 /** `job.json`. Only the harness writes it. */
 export const jobSchema = z.object({
   id: jobId,
@@ -326,6 +333,10 @@ export const jobSchema = z.object({
   allowedSecrets: z.array(nonEmpty).optional(),
   /** What a job like this was expected to take when it was created, from finished jobs. `basis: 'defaults'` means there was no history, and the over-estimate budget skips the job. */
   estimate: jobEstimateSchema.optional(),
+  /** What the newest reviewed plan expects. It replaces `estimate` wherever the user is told what to expect. */
+  planned: planEstimateSchema.optional(),
+  /** Dollars the user approved for the whole job when they approved its held plan. It replaces the job cost, turn and over-estimate ceilings. */
+  approvedUsd: z.number().positive().optional(),
   agents: z.array(agentRecordSchema),
   history: z.array(historyEntrySchema),
 });
@@ -379,12 +390,13 @@ export type JobEvent = { at: string } & (
   /** `blame` names the agents whose output is missing. It defaults to the phase's own agent. */
   | { type: 'outputs_missing'; missing: string[]; noVerdict?: boolean; blame?: string[] }
   /** `push`: for a direct-mode job whose review passed, the commits its upstream lacks. The job then waits for the user to say push or done. */
-  | { type: 'verdict'; verdict: Verdict; critique?: string; push?: PushTarget }
+  | { type: 'verdict'; verdict: Verdict; critique?: string; push?: PushTarget; planned?: PlanEstimate }
   /** The plan passed review, but `files` are also in the plan of `other`, a job on the same repository that is past planning. */
   | { type: 'plan_overlap'; other: string; otherTitle: string; files: string[] }
   | { type: 'question'; asker: string; question: string; messageId: string }
   | { type: 'timeout' }
-  | { type: 'human_answer'; answer: string }
+  /** `budgetUsd`: what the whole job may spend, when the answer approves a held plan. */
+  | { type: 'human_answer'; answer: string; budgetUsd?: number }
   /** Direct mode: the checkout is not ready for the build. The harness found it before any agent started. */
   | { type: 'checkout_blocked'; kind: 'dirty_checkout' | 'checkout_blocked'; reason: string }
   /** Direct mode: a pull before the build brought commits, so the job's base moves to the new HEAD. */

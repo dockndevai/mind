@@ -69,7 +69,7 @@ A missing command is a finding, not a failure. Report the result as a short tabl
 | WhatsApp, Telegram or Teams is already linked in OpenClaw (`openclaw channels status`, `openclaw agents bindings`) | **Setup moves that chat account to the new agent without asking.** The agent that answers it now stops getting its messages. The first `allowFrom` entry also gets owner rights and MIND's job notices. | Tell the person which agent has the chat now. Use that channel only if they agree to move it and say that the first `allowFrom` entry is their own. Otherwise use another channel, or `channel: none` |
 | `~/mind-home` already exists | MIND was set up here before | Setup is safe to run again. It changes only what is missing. |
 | Repositories, or this clone, under Documents, Desktop or Downloads | Job agents need Full Disk Access for `node` there | Move them to `~/code`, or the person grants access in System Settings |
-| Less than 20 GB free, or less than 16 GB RAM | Several agents at once fill both | Lower `maxActiveJobs` per project |
+| Less than 20 GB free, or less than 16 GB RAM | Several agents at once fill both | Lower `maxRunningJobs` (6) in `harness.json` |
 | A repository's tests start containers, and Docker is missing or not running | The job's own agents cannot reach Docker. MIND runs the plan's test commands itself, and those need it. | The person installs Docker Desktop and keeps it open while such a job runs |
 | Laptop on battery or with sleep on | Long jobs pause when the Mac sleeps | The person decides whether to keep it plugged in |
 

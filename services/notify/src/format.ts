@@ -34,7 +34,7 @@ function parkedLines(e: Parked): { lead: string; ask: string } {
     case 'awaiting_approval':
       return { lead: `${t} is waiting on your OK.`, ask: `Reply ${reply('yes')} or ${reply('no')}.` };
     case 'budget_exceeded':
-      return { lead: `${t} hit its budget.`, ask: `Raise it and carry on? Reply ${reply('yes')}, or ${reply('cancel')}.` };
+      return { lead: `${t} hit its budget.`, ask: `Raise it${e.raiseToUsd === undefined ? '' : ` to ${money(e.raiseToUsd)} in all`} and carry on? Reply ${reply('yes')}, or ${reply('cancel')}.` };
     case 'plan_hold':
     case 'agent_question':
       return { lead: `${t} needs an answer.`, ask: `Reply with your answer, or ${reply('cancel')}.` };
@@ -76,8 +76,18 @@ function kept(c: CheckoutWork): string {
   return c.pushedTo !== undefined ? `${commits} on ${c.branch} in ${c.path}, pushed to ${c.pushedTo}.` : `${commits} on ${c.branch} in ${c.path}, not pushed.`;
 }
 
+/** A range as words, or one figure when both ends read the same. */
+const span = (low: number, high: number, show: (n: number) => string): string => (show(low) === show(high) ? show(high) : `${show(low)} to ${show(high)}`);
+
+/** What a yes to a held plan buys: the plan's own time and cost, the most the whole job may then spend, and whether today's cap comes first. */
+function offerLine(o: NonNullable<Extract<UserEvent, { type: 'plan_hold' }>['offer']>): string {
+  const { minutes, costUsd } = o.planned;
+  const cap = o.dailyLeftUsd === undefined ? '' : ` Today's cap has ${money(o.dailyLeftUsd)} left, so it may pause there first.`;
+  return `The plan expects ${span(minutes.low, minutes.high, duration)} and ${span(costUsd.low, costUsd.high, money)} from here. A yes lets the whole job spend up to ${money(o.limitUsd)}, planning included.${cap}`;
+}
+
 /** What a job was expected to take, to read beside what it has taken: ` (expected: about 5 min of work and $0.39)`. */
-const against = (e: Expected | undefined): string => (e === undefined ? '' : ` (${e.guess ? 'rough guess' : 'expected'}: about ${duration(e.minutes)} of work${e.costUsd > 0 ? ` and ${money(e.costUsd)}` : ''})`);
+const against = (e: Expected | undefined): string => (e === undefined ? '' : e.low !== undefined ? ` (plan: ${span(e.low.minutes, e.minutes, duration)} and ${span(e.low.costUsd, e.costUsd, money)}${e.limitUsd === undefined ? '' : `; your limit is ${money(e.limitUsd)}`})` : ` (${e.guess ? 'rough guess' : 'expected'}: about ${duration(e.minutes)} of work${e.costUsd > 0 ? ` and ${money(e.costUsd)}` : ''})`);
 
 /** One job of a digest on one line: where it is, how long and how much, and what it waits on or did last. */
 function digestLine(e: DigestEntry): string {
@@ -142,7 +152,7 @@ export function formatForUser(event: UserEvent): string {
       return [mark('ask', `The ${words(event.asker)} on ${shortTitle(event.title)} has a question:`), sentence(event.question), `Just reply with your answer.`].join('\n');
     }
     case 'plan_hold': {
-      return [mark('ask', `The plan for ${shortTitle(event.title)} passed review.`), `Nothing's built yet.${event.estimate === undefined ? '' : ` ${estimateLine(event.estimate)}`}`, `Build it? Reply ${reply('yes')}, or tell me what to change.`].join('\n');
+      return [mark('ask', `The plan for ${shortTitle(event.title)} passed review.`), `Nothing's built yet.${event.offer !== undefined ? ` ${offerLine(event.offer)}` : event.estimate === undefined ? '' : ` ${estimateLine(event.estimate)}`}`, `Build it? Reply ${reply('yes')}, or tell me what to change.`].join('\n');
     }
     case 'parked':
       return parked(event);

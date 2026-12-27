@@ -37,10 +37,10 @@ describe('mind_projects and mind_project_add', () => {
   it('infers the name from the repository folder and registers it once', async () => {
     const { repo, home } = await fixture();
     const first = await projectAdd(home, { repo });
-    expect(first).toMatchObject({ created: true, added: true, inferredName: true, project: { name: 'my-repo', repos: [repo], limit: 1 } });
+    expect(first).toMatchObject({ created: true, added: true, inferredName: true, project: { name: 'my-repo', repos: [repo], limit: 4 } });
     const again = await projectAdd(home, { repo });
     expect(again).toMatchObject({ created: false, added: false });
-    expect((await projects(home, {})).projects).toEqual([{ name: 'my-repo', repos: [repo], limit: 1, running: 0, queued: 0, waitingForUser: 0 }]);
+    expect((await projects(home, {})).projects).toEqual([{ name: 'my-repo', repos: [repo], limit: 4, running: 0, queued: 0, waitingForUser: 0 }]);
   });
 
   it('takes an explicit name and job limit, and a subdirectory resolves to the repository root', async () => {

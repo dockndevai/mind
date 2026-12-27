@@ -221,7 +221,7 @@ describe('projects bound to a worker', () => {
     expect(out).toEqual(['Created project app.', 'Its jobs run on worker vm1, in /srv/app on that machine. Register the repository there too: mind project add app --repo <path>.']);
     out.length = 0;
     await runProjects({ home }, (l) => out.push(l));
-    expect(out).toEqual(['app  0/1 running, 0 queued, 0 waiting for you', '    runs on worker vm1', '    repo /srv/app (on vm1)']);
+    expect(out).toEqual(['app  0/4 running, 0 queued, 0 waiting for you', '    runs on worker vm1', '    repo /srv/app (on vm1)']);
     await expect(runProject({ home, action: 'add', args: ['app'], repo: '/local', maxActive: undefined, policy: undefined }, () => undefined)).rejects.toThrow(/bound to worker vm1/);
     await expect(runProject({ home, action: 'add', args: ['rel'], repo: 'relative/path', maxActive: undefined, policy: undefined, worker: 'vm1' }, () => undefined)).rejects.toThrow(/must be absolute/);
   });

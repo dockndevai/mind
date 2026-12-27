@@ -80,7 +80,7 @@ export default defineToolPlugin({
     tool({
       name: 'mind_job_status',
       label: 'Job status',
-      description: 'Report on one job by id, or on the newest jobs when no id is given. Says which jobs are waiting for the user and why, and for one job the newest progress line each agent posted and, when its tests failed, what they printed. Use it when the user asks how a job is going.',
+      description: 'Report on one job by id, or on the newest jobs when no id is given. Says which jobs are waiting for the user and why, and for one job the newest progress line each agent posted and, when its tests failed, what they printed. For a job that ended, `unpushed` lists the branches of its repository with commits on no remote right now. Use it when the user asks how a job is going.',
       parameters: Type.Object({ id: Type.Optional(jobIdParam('The job id. Omit to list jobs.')) }),
       workspaceAccess: false,
       execute: (params, config) => jobStatus(open(config), params),
@@ -93,6 +93,7 @@ export default defineToolPlugin({
       parameters: Type.Object({
         id: jobIdParam('The id of the job that is waiting for the user.'),
         text: Type.String({ minLength: 1, maxLength: 5000, description: 'The user\'s answer.' }),
+        budgetUsd: Type.Optional(Type.Number({ exclusiveMinimum: 0, maximum: 10_000, description: 'Only with a yes to a held plan, when the user approved part of it or named an amount: the most the whole job may spend, in dollars. It cannot be above what the plan\'s notice offers. Without it a yes allows the offered amount.' })),
       }),
       workspaceAccess: false,
       execute: (params, config) => jobAnswer(open(config), params),

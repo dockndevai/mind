@@ -50,7 +50,7 @@ export const workerCommandSchema = z.discriminatedUnion('type', [
       brief: nonEmpty.max(MAX_BRIEF_CHARS).optional(),
     }),
   }),
-  z.object({ ...commandBase, type: z.literal('job.answer'), params: z.object({ job: jobId, text: nonEmpty.max(5000) }) }),
+  z.object({ ...commandBase, type: z.literal('job.answer'), params: z.object({ job: jobId, text: nonEmpty.max(5000), budgetUsd: z.number().positive().optional() }) }),
   z.object({ ...commandBase, type: z.literal('job.cancel'), params: z.object({ job: jobId }) }),
   z.object({ ...commandBase, type: z.literal('approval.answer'), params: z.object({ approval: z.string().regex(/^ap_[0-9a-f]{8}$/), answer: nonEmpty.max(500) }) }),
 ]);

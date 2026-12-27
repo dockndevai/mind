@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { defineToolPlugin } from 'openclaw/plugin-sdk/tool-plugin';
 import { Type } from 'typebox';
 import { LIVE_SECTIONS } from '@openclaw-mind/inventory';
+import { chatOnly, HELPER_TOOLS } from './chat-only.js';
 import { machineLive, machineScan, repoFind } from './machine.js';
 import { CONFIG_FILE_NAME, readStatus, readStopped } from './status.js';
 
@@ -10,7 +11,7 @@ import { CONFIG_FILE_NAME, readStatus, readStopped } from './status.js';
  * Thin adapter between OpenClaw's plugin interface and the logic in `status.ts` (ADR-0004).
  * The manifest `openclaw.plugin.json` is generated from this declaration by `openclaw plugins build`.
  */
-export default defineToolPlugin({
+const entry = defineToolPlugin({
   id: 'mind-core',
   name: 'MIND core',
   description: 'Reports the state of the MIND platform on this machine, and what is on the Mac: its tools, its load and where every git repository lives, plus a live read of disk, memory, CPU and battery.',
@@ -75,7 +76,7 @@ export default defineToolPlugin({
       name: 'mind_repo_find',
       label: 'Find a repository',
       description:
-        'Find the existing checkout of a project on this Mac by name. Matches the name loosely against folder names, origin repository names and path parts, and returns the best matches with path, branch, whether it has uncommitted changes, and the last commit. Use it before you clone or create anything for "work on project X".',
+        'Find the existing checkout of a project on this Mac by name. Matches the name loosely against folder names, origin repository names and path parts, and returns the best matches with path, branch, whether it has uncommitted changes, and the last commit, plus `unpushed`: read from git now, the branches with commits on no remote (an empty list means everything is pushed). Use it before you say that anything is or is not pushed, and before you clone or create anything for "work on project X".',
       parameters: Type.Object({
         name: Type.String({ minLength: 1, maxLength: 200, description: 'The project or repository name, as the user said it.' }),
         limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 20, description: 'Most matches to return. Defaults to 5.' })),
@@ -85,3 +86,21 @@ export default defineToolPlugin({
     }),
   ],
 });
+
+// `defineToolPlugin` declares tools only, so the hook is added to the entry it returns.
+const registerTools = entry.register;
+entry.register = (api) => {
+  registerTools(api);
+  const home = (api.pluginConfig as { mindHome?: string } | undefined)?.mindHome;
+  if (home === undefined) return;
+  api.on(
+    'before_tool_call',
+    async (event, ctx) => {
+      const reason = await chatOnly(home, { toolName: event.toolName, sessionKey: ctx.sessionKey });
+      return reason === undefined ? undefined : { block: true, blockReason: reason };
+    },
+    { matcher: HELPER_TOOLS },
+  );
+};
+
+export default entry;
