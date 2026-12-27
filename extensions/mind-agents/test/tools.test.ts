@@ -77,6 +77,13 @@ describe('the agent cannot approve its own changes (ADR-0013)', () => {
 });
 
 describe('skills from the public directory (ADR-0023)', () => {
+  it('says whether jobs add skills by themselves, so an empty library is not read as no skills', async () => {
+    const home = await homeWithPersona();
+    expect((await skills(home, {})).message).toMatch(/by itself when its build starts/);
+    await writeFile(join(home, 'harness.json'), JSON.stringify({ skills: { autoAdd: false } }));
+    expect((await skills(home, {})).message).toMatch(/only what is in the library/);
+  });
+
   const origin = { source: 'someone/skills', skill: 'compose', commit: 'a'.repeat(40), hash: 'b'.repeat(64), warnings: [], leftOut: [] };
   const directory = {
     search: () => Promise.resolve([{ source: 'someone/skills', skill: 'compose', installs: 900 }, { source: 'android/skills', skill: 'compose-ui', installs: 5 }]),

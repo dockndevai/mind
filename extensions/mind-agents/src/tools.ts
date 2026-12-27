@@ -90,7 +90,7 @@ export async function reviewSkill(home: string, input: unknown, runner: AgentRun
 export async function skills(home: string, input: unknown) {
   parseInput(noInput, input);
   const agents = openAgents(home);
-  const [library, proposals, flagged] = await Promise.all([agents.library.list(), agents.skills.list('proposed'), agents.flagFailingSkills()]);
+  const [library, proposals, flagged, cfg] = await Promise.all([agents.library.list(), agents.skills.list('proposed'), agents.flagFailingSkills(), readHarnessConfig(home)]);
   return {
     library: library.map((s) => ({ name: s.name, version: s.version, acceptedAt: s.acceptedAt.slice(0, 10), about: skillDescription(s).slice(0, 200), ...(s.origin === undefined ? {} : { from: s.origin.source }) })),
     proposals: proposals.map((p) => ({
@@ -103,7 +103,7 @@ export async function skills(home: string, input: unknown) {
       userApproved: p.userApproval !== undefined,
     })),
     flagged: flagged.map((f) => ({ name: f.name, failed: f.failed, total: f.total, equippedBy: f.equippedBy })),
-    message: `${plural(library.length, 'skill')} in the library, ${plural(proposals.length, 'proposal')} pending, ${flagged.length} flagged for failing.`,
+    message: `${plural(library.length, 'skill')} in the library, ${plural(proposals.length, 'proposal')} pending, ${flagged.length} flagged for failing. ${cfg.skills.autoAdd ? 'A job adds the default skills and the ones its plan asks for by itself when its build starts, from trusted publishers and after a review, so an empty library is fine.' : 'Jobs use only what is in the library, because skills.autoAdd is off.'}`,
   };
 }
 
