@@ -257,6 +257,7 @@ OpenClaw does not reset a Claude Code session by default, and Claude Code does t
 - **Written by MIND.** A job is added with its repository when it starts, and the entry gains its goal, commits, what was left out and where its record is when it ends. A helper's last message is added when it ends. Text has its secrets removed and is capped, and each piece has one entry however often it is recorded.
 - **Written by the orchestrator.** `mind_work` replaces "Where it stands": state, decisions in force, what is open.
 - **Given back.** Every phase agent of a new job on the project has the notes as a layer of its instructions. A `before_tool_call` hook on `sessions_spawn` adds them to a helper's task. They are labelled as a record, not instructions, because a helper may have read them off a web page.
+- **Handed back to the chat.** OpenClaw writes the message about a helper's result to a chat channel in a separate, one-off model session, so the chat's own session would not know it. When a helper ends, `mind-execution` queues its report as context for the chat's next turn. `completionTarget: "parent"` is removed from a chat's helpers, because that route never tells the user.
 - **Named.** A helper started from a chat must carry the label `<work>: <task>`. Without one the call is refused with the names in use, so the same work keeps one name.
 
 ### Memory plugins

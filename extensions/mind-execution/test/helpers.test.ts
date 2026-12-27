@@ -19,9 +19,11 @@ beforeEach(async () => {
 function load(report: string) {
   const hooks = new Map<string, (event: unknown, ctx: unknown) => Promise<unknown>>();
   const messages = [{ role: 'user', content: 'go' }, { role: 'assistant', content: [{ type: 'text', text: report }] }];
-  const api = { pluginConfig: { mindHome: home, mindCli: '/x' }, registerTool: () => undefined, on: (name: string, fn: never) => void hooks.set(name, fn), runtime: { subagent: { getSessionMessages: async () => ({ messages }) } } };
+  const queued: { sessionKey: string; text: string }[] = [];
+  const session = { workflow: { enqueueNextTurnInjection: async (i: { sessionKey: string; text: string }) => void queued.push(i) } };
+  const api = { session, pluginConfig: { mindHome: home, mindCli: '/x' }, registerTool: () => undefined, on: (name: string, fn: never) => void hooks.set(name, fn), runtime: { subagent: { getSessionMessages: async () => ({ messages }) } } };
   entry.register(api as never);
-  return (name: string, event: unknown, ctx: unknown = {}) => hooks.get(name)!(event, ctx);
+  return Object.assign((name: string, event: unknown, ctx: unknown = {}) => hooks.get(name)!(event, ctx), { queued });
 }
 
 describe('a helper for some work', () => {
@@ -47,6 +49,32 @@ describe('a helper for some work', () => {
     expect(next.params.task).toContain('Two need a yes.');
     const other = (await beforeSpawn(home, CHAT, { task: 'Look.', label: 'travel: flights' })) as { params: { task: string } };
     expect(other.params.task).toBe('Look.');
+  });
+
+  it('hands its report to the chat that started it, once, for its next turn', async () => {
+    const run = load('Both sites are registered.');
+    await run('subagent_spawned', { childSessionKey: CHILD, label: 'website: check registration' }, { requesterSessionKey: CHAT });
+    // The two events can overlap.
+    await Promise.all([run('subagent_progress', { phase: 'ended', childSessionKey: CHILD, outcome: 'ok' }), run('subagent_ended', { targetSessionKey: CHILD, outcome: 'ok' })]);
+    await run('subagent_ended', { targetSessionKey: CHILD, outcome: 'ok' });
+    expect(run.queued).toMatchObject([{ sessionKey: CHAT, text: expect.stringMatching(/website: check registration[^]*Both sites are registered\.$/) }]);
+    expect((await readWorkNotes(home, 'ada', 'website'))?.entries).toHaveLength(1);
+  });
+
+  it('queues nothing for a scheduled turn or another agent', async () => {
+    for (const requesterSessionKey of ['agent:ada:schedule-ada-brief', CHILD, 'agent:main:main', undefined]) {
+      const run = load('Done.');
+      await run('subagent_spawned', { childSessionKey: CHILD, label: 'website: look' }, { requesterSessionKey });
+      await run('subagent_ended', { targetSessionKey: CHILD, outcome: 'ok' });
+      expect(run.queued, String(requesterSessionKey)).toEqual([]);
+    }
+  });
+
+  it('always tells the user, so a result cannot be returned to the chat alone', async () => {
+    const call = { task: 'x', label: 'website: look', completionTarget: 'parent' };
+    const { params } = (await beforeSpawn(home, CHAT, call)) as { params: object };
+    // OpenClaw merges a hook's parameters over the call's own.
+    expect({ ...call, ...params }.completionTarget).toBeUndefined();
   });
 
   it('keeps its session when the user talks to it directly', async () => {

@@ -4,7 +4,7 @@ import { defaultRunners, MAX_STANDS_CHARS, openHarness, withWorkers } from '@ope
 import { defineToolPlugin } from 'openclaw/plugin-sdk/tool-plugin';
 import { jsonResult } from 'openclaw/plugin-sdk/tool-results';
 import { Type } from 'typebox';
-import { beforeSpawn, helperEnded, work } from './helpers.js';
+import { beforeSpawn, handBack, helperEnded, work } from './helpers.js';
 import { detachedRunner } from './runner.js';
 import { approvalAnswer, jobAnswer, jobBrief, jobCancel, jobEstimate, jobNew, jobRecover, jobStatus, resumeAllTool, stopAllTool, type Execution } from './tools.js';
 
@@ -188,19 +188,29 @@ entry.register = (api) => {
   const home = (api.pluginConfig as { mindHome?: string } | undefined)?.mindHome;
   if (home === undefined) return;
   /** Helpers at work, by session. A Gateway restart ends them, so nothing is lost with this map. */
-  const labels = new Map<string, string | undefined>();
+  const helpers = new Map<string, { label: string | undefined; requester: string | undefined; report?: Promise<string | undefined> }>();
   api.on('before_tool_call', (event, ctx) => beforeSpawn(home, ctx.sessionKey, event.params), { matcher: ['sessions_spawn'] });
-  api.on('subagent_spawned', (event) => void labels.set(event.childSessionKey, event.label));
-  const ended = async (key: string, outcome: string): Promise<void> => {
-    if (!labels.has(key)) return;
-    const label = labels.get(key);
-    labels.delete(key);
-    await helperEnded(home, { childSessionKey: key, label, outcome, at: new Date() }, async () => (await api.runtime.subagent.getSessionMessages({ sessionKey: key, limit: 10 })).messages);
+  api.on('subagent_spawned', (event, ctx) => void helpers.set(event.childSessionKey, { label: event.label, requester: ctx.requesterSessionKey }));
+  const keep = async (key: string, outcome: string): Promise<string | undefined> => {
+    const h = helpers.get(key);
+    if (h === undefined) return undefined;
+    h.report ??= helperEnded(home, { childSessionKey: key, label: h.label, outcome, at: new Date() }, async () => (await api.runtime.subagent.getSessionMessages({ sessionKey: key, limit: 10 })).messages);
+    return h.report;
   };
   // `subagent_ended` comes after the helper's session is archived, when its report can no longer be read. It still covers a
-  // helper that was killed without a progress event.
-  api.on('subagent_progress', (event) => (event.phase === 'ended' ? ended(event.childSessionKey, event.outcome) : undefined));
-  api.on('subagent_ended', (event) => ended(event.targetSessionKey, event.outcome ?? 'unknown'));
+  // helper that was killed without a progress event. By then the turn that told the user has started, so what is queued here
+  // is left for the chat's own next turn.
+  api.on('subagent_progress', (event) => (event.phase === 'ended' ? keep(event.childSessionKey, event.outcome).then(() => undefined) : undefined));
+  api.on('subagent_ended', async (event) => {
+    const key = event.targetSessionKey;
+    const outcome = event.outcome ?? 'unknown';
+    const h = helpers.get(key);
+    const report = await keep(key, outcome);
+    helpers.delete(key);
+    if (h?.requester === undefined || report === undefined) return;
+    const text = await handBack(home, h.requester, { label: h.label, outcome, report });
+    if (text !== undefined) await api.session.workflow.enqueueNextTurnInjection({ sessionKey: h.requester, text, idempotencyKey: `helper:${key}`, ttlMs: 7 * 24 * 60 * 60 * 1000 });
+  });
 };
 
 export default entry;
