@@ -1,4 +1,4 @@
-import type { CheckoutWork, DigestEntry, Expected, JobEstimate, OpsReport, ParkKind, UserEvent } from '@openclaw-mind/contracts';
+import type { ApprovalEvent, CheckoutWork, DigestEntry, EndedEvent, Expected, JobEstimate, OpsReport, ParkKind, UserEvent } from '@openclaw-mind/contracts';
 import { duration, FIRST_LINE_MAX, QUOTE_MAX, joinAnd, joinOr, listLines, lowerFirst, mark, money, oneLine, plural, reply, sentence, shortTitle, words } from './voice.js';
 
 export { listLines, MAX_LIST_ITEMS } from './voice.js';
@@ -138,6 +138,28 @@ function scheduleNotice(e: Extract<UserEvent, { type: 'schedule_notice' }>): str
       return [mark('problem', `Skipped ${plural(e.skipped.length, 'scheduled run')}: today hit ${cap}${spent}.`), `${joinAnd(e.skipped.slice(0, 3).map(shortTitle))}${e.skipped.length > 3 ? ' and more' : ''} run at the next slot once there's room.`].join('\n');
     }
   }
+}
+
+/** Several jobs that ended, as one message: how many, then a line each. Every line is there, so the orchestrator can count what worked. */
+export function formatEnded(events: readonly EndedEvent[]): string {
+  const cost = events.reduce((sum, e) => sum + (e.type === 'done' ? e.costUsd : 0), 0);
+  const line = (e: EndedEvent): string => {
+    if (e.type === 'cancelled') return `- ${shortTitle(e.title)}: cancelled.`;
+    const unverified = e.unverified === undefined ? '' : ' Not verified.';
+    const work = e.checkout === undefined ? ` Not pushed, on ${e.branch}.` : ` ${plural(e.checkout.commits, 'commit')}${e.checkout.pushedTo === undefined ? ', not pushed' : ', pushed'}.`;
+    return `- ${shortTitle(e.title)}: ${sentence(e.outcome, 120)}${unverified}${work}`;
+  };
+  return [`${plural(events.length, 'job')} ended.${cost > 0 ? ` Cost ${money(cost)} in all.` : ''}`, ...events.map(line)].join('\n');
+}
+
+/** Requests from several jobs, as one question. Jobs that ask for the same commands share a line, and no request is left out: one yes covers them all. */
+export function formatApprovals(events: readonly ApprovalEvent[]): string {
+  const byAsk = new Map<string, number>();
+  for (const e of events) {
+    const ask = [e.action, ...(e.also ?? [])].map((a) => oneLine(a, 200)).join('; ');
+    byAsk.set(ask, (byAsk.get(ask) ?? 0) + 1);
+  }
+  return [mark('ask', `${plural(events.length, 'job')} need your OK to run commands:`), ...[...byAsk].map(([ask, n]) => `- ${plural(n, 'job')}: ${ask}`), `Reply ${reply('yes')} or ${reply('no')} for all of them.`].join('\n');
 }
 
 /**

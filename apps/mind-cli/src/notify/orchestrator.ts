@@ -3,6 +3,11 @@ import type { NoticeAbout, Notifier } from '@openclaw-mind/notify';
 import { execCapture, type ExecResult } from '../exec.js';
 import { ownerTarget } from './openclaw.js';
 
+/** A reply of exactly this is not sent. It is OpenClaw's own word for it. */
+const SILENT = 'NO_REPLY';
+/** The notices an orchestrator may settle without a word: they ask for something MIND can see was given. */
+export const SETTLEABLE: readonly string[] = ['approval', 'parked', 'dead_agent'];
+
 /** An agent turn runs a model, so it gets longer than a plain send. */
 const TURN_TIMEOUT_MS = 300_000;
 
@@ -16,8 +21,11 @@ export function noticeMessage(text: string, about?: NoticeAbout): string {
     '',
     text,
     '',
-    'Follow your instructions on job notices. Tell the user in your own voice, like a teammate texting: at most 40 words, one or two lines. What changed, and what you need from them, if anything. If you need nothing, leave that out.',
-    'If you can settle it yourself within those instructions, do that first with your tools and say what you did.',
+    ...(about?.approvals === undefined ? [] : [`Requests, never shown to the user: ${about.approvals.map((a) => `${a.approval}${a.job === undefined ? '' : ` (job ${a.job})`}`).join(', ')}. Answer each one.`, '']),
+    'Follow your instructions on job notices. Tell the user in your own voice, like a teammate texting: at most 40 words, one or two lines. What changed, and what you need from them, if anything. If you need nothing, leave that out. For several jobs, count them ("12 fixed, 2 failed") and name only the ones that failed or need the user.',
+    about !== undefined && SETTLEABLE.includes(about.kind)
+      ? `If you can settle it yourself within those instructions, do that first with your tools. If it was an approval the user has already agreed to, or a retry, and nothing is left for them, reply with exactly ${SILENT} and nothing else: they get no message.`
+      : 'If you can settle it yourself within those instructions, do that first with your tools and say what you did.',
     'Your reply is sent to the user as it is, so write only the message.',
   ].join('\n');
 }
@@ -63,6 +71,8 @@ export interface OrchestratorNotifierOptions {
   address: (route: Route) => Promise<string | undefined>;
   /** The session the user chats in with the route's orchestrator, so it has the notice when they reply. */
   session: (route: Route, owner: string) => Promise<string>;
+  /** Whether what a notice asked for has been given. A silent reply fails the turn on some model backends, and then this tells silence from a failure. */
+  settled: (about: NoticeAbout) => Promise<boolean>;
   /** The plain send on a route, used when the orchestrator's turn fails so the user is still told. */
   fallback: (route: Route) => Notifier;
   /** Print what would run and run nothing. */
@@ -87,7 +97,7 @@ export interface OrchestratorNotifier extends Notifier {
  * Delivers a notice by running the starting orchestrator's agent turn with delivery
  * (`openclaw agent --agent <id> --session-key <the user's chat> --channel <channel> --to <address> --deliver`).
  * The orchestrator rewrites the notice in its voice, and the exchange is in the session the user chats in, so it
- * has the context when they reply. When the turn fails the plain notice is sent instead.
+ * has the context when they reply. When the turn fails the plain notice is sent instead, unless what it asked for is settled.
  */
 export function createOrchestratorNotifier(opts: OrchestratorNotifierOptions): OrchestratorNotifier {
   const exec = opts.exec ?? execCapture;
@@ -109,6 +119,7 @@ export function createOrchestratorNotifier(opts: OrchestratorNotifierOptions): O
       last = r.stdout.trim();
       const failure = failureOf(r);
       if (failure === undefined) return;
+      if (about !== undefined && SETTLEABLE.includes(about.kind) && (await opts.settled(about).catch(() => false))) return;
       try {
         await opts.fallback(route).send(text, about);
       } catch (e) {

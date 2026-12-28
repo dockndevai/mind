@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { runJob, type JobOptions } from '../src/commands/job.js';
 import { runPolicy, type PolicyOptions } from '../src/commands/policy.js';
 import { runWatch } from '../src/commands/watch.js';
+import { announceVia } from '../src/notify/together.js';
 import { rolesDir } from '../src/paths.js';
 
 const git = (cwd: string, ...args: string[]): string => execFileSync('git', ['-c', 'user.name=T', '-c', 'user.email=t@example.com', ...args], { cwd, encoding: 'utf8' }).trim();
@@ -36,7 +37,7 @@ async function world(progress: 'quiet' | 'checkpoints' = 'quiet', recovery: { au
   const events: UserEvent[] = [];
   const alive = { value: true };
   const makeHarness = (h: string) =>
-    openHarness({ home: h, rolesDir, now, runners: { stub: createStubRunner(), claude: createStubRunner() }, onEvent: async (e) => void (events.push(e), await dispatcher.notify(e)) });
+    openHarness({ home: h, rolesDir, now, runners: { stub: createStubRunner(), claude: createStubRunner() }, onEvent: async (e) => void (events.push(e), await announceVia(dispatcher, h)(e)) });
   const harness = makeHarness(home);
   const out: string[] = [];
   const base: JobOptions = { home, action: undefined, args: [], repo, title: undefined, type: undefined, project: undefined, tags: undefined, planFirst: false, runner: 'stub', issue: undefined, base: undefined, olderThan: undefined, apply: false };
@@ -51,7 +52,7 @@ async function world(progress: 'quiet' | 'checkpoints' = 'quiet', recovery: { au
     now,
     advance: (minutes: number): void => void (t += minutes * 60_000),
     stub: (job: string, config: Record<string, unknown>): Promise<void> => writeFile(join(home, 'state', 'jobs', job, 'stub.json'), JSON.stringify(config)),
-    newJob: (title: string, extra: { planFirst?: boolean } = {}) => harness.create({ repo, title, runner: 'stub', ...extra }),
+    newJob: (title: string, extra: { planFirst?: boolean; project?: string } = {}) => harness.create({ repo, title, runner: 'stub', ...extra }),
     /** One watcher sweep and what it said, with the same notifier. */
     watch: async (): Promise<string[]> => {
       const lines: string[] = [];
@@ -180,6 +181,35 @@ describe('what the user is told, exactly once', () => {
     expect(w.notifier.sent).toEqual([]);
     await w.harness.run(job.id);
     expect(w.notifier.sent).toHaveLength(1);
+  });
+});
+
+describe('many jobs at once', () => {
+  it('tells endings together: held while others work, sent when the oldest is five minutes old or all have stopped', async () => {
+    const w = await world('checkpoints');
+    const [a, b, c] = [await w.newJob('One', { project: 'a' }), await w.newJob('Two', { project: 'b' }), await w.newJob('Three', { project: 'c' })];
+    await w.harness.cancel(a.id);
+    await w.harness.cancel(b.id);
+    await w.watch();
+    expect(w.notifier.sent).toEqual([]);
+    w.advance(5);
+    await w.watch();
+    expect(w.notifier.sent).toEqual(['2 jobs ended.\n- "One": cancelled.\n- "Two": cancelled.']);
+    await w.harness.cancel(c.id);
+    await w.watch();
+    expect(kinds(w).slice(1)).toEqual(['"Three" is cancelled.']);
+  });
+
+  it('asks for the same command in several jobs with one message', async () => {
+    const w = await world();
+    const jobs = [await w.newJob('One', { project: 'a' }), await w.newJob('Two', { project: 'b' }), await w.newJob('Three', { project: 'c' })];
+    for (const [i, job] of jobs.entries()) {
+      const { approval } = await openPolicy(w.home).escalate({ input: { actor: 'executor', role: 'executor', cwd: w.repo, worktree: w.repo, command: 'npm audit' }, jobId: job.id, project: ['a', 'b', 'c'][i] as string });
+      expect(approval).toBeDefined();
+    }
+    await w.watch();
+    await w.watch();
+    expect(w.notifier.sent).toEqual(['⏸ 3 jobs need your OK to run commands:\n- 3 jobs: npm audit\nReply "yes" or "no" for all of them.']);
   });
 });
 

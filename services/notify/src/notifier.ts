@@ -14,6 +14,8 @@ export interface NoticeAbout {
   job?: string;
   /** The policy request the message asks about, so a plain yes or no can be matched to it. */
   approval?: string;
+  /** Every request the message asks about, when it asks for several jobs at once. */
+  approvals?: readonly { job?: string; approval: string }[];
   /** The orchestrator that should speak it, when no job says (a schedule's notice). */
   orchestrator?: string;
   /** The kind of event, such as `question` or `done`. */

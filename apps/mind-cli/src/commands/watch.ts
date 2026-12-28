@@ -3,6 +3,7 @@ import { approvalEvent, approvalEvents, defaultRunners, openHarness, openWatcher
 import type { UserEvent } from '@openclaw-mind/contracts';
 import { createDispatcher, type Delivery, type Notifier } from '@openclaw-mind/notify';
 import { ASKED_IN_CHAT, openPolicy } from '@openclaw-mind/policy';
+import { tellTogether } from '../notify/together.js';
 import { rolesDir } from '../paths.js';
 
 type Print = (line: string) => void;
@@ -40,14 +41,15 @@ export interface WatchOptions {
 
 /**
  * One sweep, then the voice: every event that is current is handed to the dispatcher, which sends each once and
- * holds a second message of the same kind about the same job back for ten minutes. Returns what it did, one line each.
+ * holds a second message of the same kind about the same job back for ten minutes. Approval requests share one message,
+ * and so do endings. Returns what it did, one line each.
  */
 export async function speak(opts: { home: string; report: SweepReport; notifier: Notifier; now?: () => Date }): Promise<string[]> {
   const dispatcher = createDispatcher({ home: opts.home, notifier: opts.notifier, ...(opts.now === undefined ? {} : { now: opts.now }) });
   const pending = approvalEvents((await (await openPolicy(opts.home, opts.now === undefined ? {} : { now: opts.now }).approvals()).pending()).filter((a) => !a.rule.startsWith(ASKED_IN_CHAT)));
   const lines: string[] = [];
-  for (const event of [...opts.report.events, ...pending]) {
-    const r = await dispatcher.notify(event);
+  const told = await tellTogether({ dispatcher, home: opts.home, events: [...pending, ...opts.report.events], now: (opts.now ?? (() => new Date()))() });
+  for (const { event, result: r } of told) {
     if (r.delivery === 'sent') lines.push(`Told you: ${r.text.split('\n')[0] ?? ''}`);
     else if (r.delivery === 'failed') lines.push(`Could not tell you (${event.type}): ${r.error ?? 'unknown error'}. It will be tried again.`);
   }

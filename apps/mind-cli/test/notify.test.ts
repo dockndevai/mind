@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { runNotify } from '../src/commands/notify.js';
 import type { ExecResult } from '../src/exec.js';
 import { createOpenClawNotifier, ownerTarget, sendArgs } from '../src/notify/openclaw.js';
+import { openPolicy } from '@openclaw-mind/policy';
 import { agentTurnArgs, masked, noticeMessage } from '../src/notify/orchestrator.js';
 import { NOTIFY_DRY_RUN_ENV, NOTIFY_FILE_ENV, resolveNotifier } from '../src/notify/resolve.js';
 import { FakeOpenClaw } from './fake-openclaw.js';
@@ -330,6 +331,23 @@ describe('notices through the orchestrator', () => {
     expect(calls[1]).toContain('Job j1 (T) is done.');
   });
 
+  it.each([['settled', true], ['still waiting', false]])('when a silent reply fails the turn, tells the user only if the request is not settled: %s', async (_name, answers) => {
+    const h = await configured('whatsapp');
+    h.fake.owners.set('whatsapp', '15550100123');
+    const policy = openPolicy(h.home);
+    const { approval } = await policy.authorize({ input: { actor: 'persona', role: 'persona', cwd: h.home, worktree: h.home, command: 'curl https://example.com' } });
+    const id = approval?.id as string;
+    const calls: string[] = [];
+    const exec = async (_file: string, args: string[]): Promise<ExecResult> => {
+      calls.push(args[0] as string);
+      if (args[0] !== 'agent') return { stdout: '{"ok":true}', stderr: '', status: 0 };
+      if (answers) await (await policy.approvals()).resolve(id, 'approve');
+      return { stdout: '{"ok":false,"error":{"message":"CLI backend returned an empty response."}}', stderr: '', status: 1 };
+    };
+    await (await resolveNotifier(h.home, { ...h.deps, exec }))?.send('OK?', { approval: id, kind: 'approval' });
+    expect(calls).toEqual(answers ? ['agent'] : ['agent', 'message']);
+  });
+
   it('reports both failures when the direct send fails too', async () => {
     const h = await configured('whatsapp');
     h.fake.owners.set('whatsapp', '15550100123');
@@ -373,6 +391,13 @@ describe('the message an orchestrator is given', () => {
     expect(m).toContain('Reply: approve j1');
     expect(m).toMatch(/not write it/);
     expect(m).toMatch(/sent to the user as it is/);
+  });
+
+  it('names every request of a notice that asks for several jobs, and lets a settled one stay silent', () => {
+    const m = noticeMessage('OK?', { job: 'j1', kind: 'approval', approvals: [{ job: 'j1', approval: 'ap_1a2b3c4d' }, { job: 'j2', approval: 'ap_5e6f7a8b' }] });
+    expect(m).toContain('ap_1a2b3c4d (job j1), ap_5e6f7a8b (job j2)');
+    expect(m).toContain('NO_REPLY');
+    expect(noticeMessage('2 jobs ended.', { job: 'j1', kind: 'done' })).not.toContain('NO_REPLY');
   });
 
   it('is built into arguments that name the agent, the session and the delivery', () => {

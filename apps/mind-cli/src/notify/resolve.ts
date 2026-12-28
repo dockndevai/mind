@@ -1,6 +1,7 @@
 import { answersOf, NOTIFY_CHANNELS, notifyMode, type Orchestrator } from '@openclaw-mind/contracts';
 import { openJobs, readLink } from '@openclaw-mind/harness';
-import { createFakeNotifier, type Notifier } from '@openclaw-mind/notify';
+import { createFakeNotifier, type NoticeAbout, type Notifier } from '@openclaw-mind/notify';
+import { openPolicy } from '@openclaw-mind/policy';
 import { readConfig } from '../config-io.js';
 import type { ExecResult } from '../exec.js';
 import type { OpenClaw } from '../openclaw/port.js';
@@ -77,6 +78,14 @@ export async function resolveNotifier(home: string, deps: NotifyDeps, override: 
   const address = async (r: Route): Promise<string | undefined> => (position === undefined ? answers.notifyTarget : openclaw.chatOwner(r.channel, r.account ?? 'default', position));
   const jobs = openJobs(home);
   const jobOrchestrator = async (job: string): Promise<string | undefined> => (await jobs.read(job).catch(() => undefined))?.orchestrator;
+  const settled = async (about: NoticeAbout): Promise<boolean> => {
+    const asked = about.approvals?.map((a) => a.approval) ?? (about.approval === undefined ? [] : [about.approval]);
+    if (asked.length > 0) {
+      const approvals = await openPolicy(home).approvals();
+      return (await Promise.all(asked.map((id) => approvals.get(id)))).every((a) => a !== undefined && a.status !== 'pending');
+    }
+    return about.job !== undefined && (await jobs.read(about.job)).phase !== 'need_human';
+  };
   const direct = (r: Route): OpenClawNotifier => createOpenClawNotifier({ profile, channel: r.channel, account: r.account, owner: () => address(r), dryRun, ...exec });
   if (mode === 'direct') {
     let last: OpenClawNotifier | undefined;
@@ -90,5 +99,5 @@ export async function resolveNotifier(home: string, deps: NotifyDeps, override: 
     };
     return routed;
   }
-  return createOrchestratorNotifier({ profile, routes, jobOrchestrator, address, session: (r, owner) => chatSession(openclaw, { agent: r.orchestrator.id, channel: r.channel, owner }), dryRun, fallback: direct, ...exec });
+  return createOrchestratorNotifier({ profile, routes, jobOrchestrator, address, session: (r, owner) => chatSession(openclaw, { agent: r.orchestrator.id, channel: r.channel, owner }), settled, dryRun, fallback: direct, ...exec });
 }

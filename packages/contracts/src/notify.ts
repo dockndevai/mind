@@ -169,6 +169,12 @@ export type UserEvent =
 
 export type UserEventType = UserEvent['type'];
 
+/** Ways a job ends. While other jobs run, their notices are held for a moment and told together. */
+export type EndedEvent = Extract<UserEvent, { type: 'done' | 'cancelled' }>;
+export type ApprovalEvent = Extract<UserEvent, { type: 'approval' }>;
+export const isEnded = (e: UserEvent): e is EndedEvent => e.type === 'done' || e.type === 'cancelled';
+export const isApproval = (e: UserEvent): e is ApprovalEvent => e.type === 'approval';
+
 /** The job an event is about. Approvals with no job share one bucket. */
 export const eventJob = (e: UserEvent): string => ('job' in e && e.job !== undefined ? e.job : 'approvals');
 

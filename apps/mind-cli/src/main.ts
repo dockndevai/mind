@@ -48,6 +48,7 @@ import { defaultMindHome, expandHome, mcpPolicyFile, mindCliFile, presetsDir, ro
 import { readConfig } from './config-io.js';
 import { openclawAgentTurn } from './openclaw/agent-turn.js';
 import { resolveNotifier } from './notify/resolve.js';
+import { announceVia } from './notify/together.js';
 import { probeClaudeCode } from './probe.js';
 import { bundleRuntime, runtimeCliFile } from './runtime.js';
 import { clackPrompts } from './prompts.js';
@@ -286,10 +287,7 @@ async function main(argv: string[]): Promise<number> {
           ...(dispatcher === undefined
             ? {}
             : {
-                onEvent: async (event) => {
-                  const r = await dispatcher.notify(event);
-                  if (r.delivery === 'failed') throw new Error(`the message to you failed: ${r.error ?? 'unknown error'}`);
-                },
+                onEvent: announceVia(dispatcher, h),
               }),
         }), { home: h });
       return runJob(

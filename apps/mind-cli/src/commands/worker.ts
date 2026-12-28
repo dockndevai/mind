@@ -6,6 +6,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { isIP } from 'node:net';
 import type { Deps } from '../deps.js';
+import { announceVia } from '../notify/together.js';
 import { platformOf } from '../platform.js';
 import { probeSandbox, sandboxFindings } from '../sandbox.js';
 
@@ -136,10 +137,7 @@ export async function runWorkerCommand(
         ...(dispatcher === undefined
           ? {}
           : {
-              onEvent: async (event) => {
-                const r = await dispatcher.notify(event);
-                if (r.delivery === 'failed') throw new Error(`the message to you failed: ${r.error ?? 'unknown error'}`);
-              },
+              onEvent: announceVia(dispatcher, opts.home),
             }),
       });
       print(`Listening for workers on ${tls === undefined ? 'http' : 'https'}://${bind.includes(':') ? `[${bind}]` : bind}:${hub.port}`);

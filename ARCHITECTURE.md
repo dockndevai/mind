@@ -707,6 +707,8 @@ Messages to the user follow one contract, applied by a formatter and not left to
 
 These rules live in one place, `services/notify/src/voice.ts` (the marker table, `shortTitle`, `jobHandle`, `money`, `duration`, `plural`), and every case of `formatForUser` uses it. `services/notify/test/format.test.ts` checks them mechanically against a fixture for every event kind and park reason. `jobHandle` returns the full id, because `mind_job_answer` and `mind job answer` accept nothing shorter. The orchestrator's own replies follow the Voice section of `templates/workspace/SOUL.md`, and `AGENTS.md` tells it to pass a notice on as written unless it has something to add.
 
+**Many jobs, one message.** While other jobs are working, a job does not announce its own end, milestone or approval request (`announceVia`). The watcher asks for all waiting approvals in one message and tells endings together, once nothing is working or the oldest is five minutes old (`tellTogether`, `notifyTogether`); milestones are left to the digest. The orchestrator gets every request id in the notice. When it settles one the user already agreed to, it replies `NO_REPLY`, which OpenClaw does not send. Some model backends report that as a failed turn, so MIND then checks the request itself: settled means silence, anything else is sent as the plain notice.
+
 A request for a decision names the job, gives the context, then asks. The user's reply is routed back to the waiting agent as a `HumanAnswer`.
 
 ### How it is built (M6)

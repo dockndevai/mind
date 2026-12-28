@@ -662,11 +662,15 @@ export function openHarness(deps: HarnessDeps) {
 
   const CHANGES_CODE = new Set(['builder', 'test-author', 'executor', 'helper']);
 
-  /** Runs these agents side by side and records how each ended. Returns whether the phase timed out or the job was cancelled. */
-  async function execute(job: Job, specs: readonly AgentSpec[], ctx: Context): Promise<{ timedOut: boolean; cancelled: boolean }> {
+  /**
+   * Runs these agents side by side and records how each ended. `parked`: an agent's ending took the job out of its phase.
+   * The job file cannot say so afterwards: telling the user can take as long as their answer, which puts the job back in the same phase.
+   */
+  async function execute(job: Job, specs: readonly AgentSpec[], ctx: Context): Promise<{ timedOut: boolean; cancelled: boolean; parked: boolean }> {
     const startedAt = Date.now();
     const live = (await Promise.all(specs.map((s) => launch(job, s, ctx)))).filter((l): l is Live => l !== undefined);
     let timedOut = false;
+    let parked = false;
     let cancelled = live.length < specs.length;
     await Promise.all(
       live.map(async ({ spec, handle }) => {
@@ -704,9 +708,10 @@ export function openHarness(deps: HarnessDeps) {
               : { type: 'agent_blocked', ...exit, block: { kind: 'budget', budget: result.budget, limit, spent: result.costUsd ?? limit } },
         );
         if (after === undefined) cancelled = true;
+        else if (after.phase !== job.phase) parked = true;
       }),
     );
-    return { timedOut, cancelled };
+    return { timedOut, cancelled, parked };
   }
 
   async function ensureTeam(job: Job, helpers: readonly AgentSpec[]): Promise<void> {
@@ -805,8 +810,8 @@ export function openHarness(deps: HarnessDeps) {
     const stages = job.checkout === undefined ? planned : planned.flatMap((stage) => stage.map((s) => [s]));
 
     for (const [i, stage] of stages.entries()) {
-      const { timedOut, cancelled } = await execute(await jobs.read(id), stage, ctx);
-      if (cancelled) return jobs.read(id);
+      const { timedOut, cancelled, parked } = await execute(await jobs.read(id), stage, ctx);
+      if (cancelled || parked) return jobs.read(id);
       if (timedOut) return (await commit(id, { type: 'timeout' })) ?? (await jobs.read(id));
       const current = await jobs.read(id);
       if (current.phase !== phase) return current;
@@ -900,6 +905,8 @@ export function openHarness(deps: HarnessDeps) {
   async function runLoop(id: string, onStep?: (job: Job) => void): Promise<Job> {
     let job = await jobs.read(id);
     for (let step = 0; step < MAX_STEPS; step++) {
+      // The user may have answered while they were being told, and this process still holds the job's lease.
+      if (job.phase === 'need_human') job = await jobs.read(id);
       if (isTerminal(job.phase) || job.phase === 'need_human') return job;
       const before = `${job.phase}:${job.updatedAt}`;
       job = await advance(id);

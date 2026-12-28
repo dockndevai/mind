@@ -92,6 +92,30 @@ describe('a tool call that needs approval', () => {
     expect(done.resume).toBeUndefined();
   });
 
+  it('resumes the agent when the answer comes while the user is still being told, not judging the job by its old result', async () => {
+    const fx = await fixture();
+    const cap = capturing();
+    const h = openHarness({
+      home: fx.home,
+      rolesDir,
+      runners: { stub: cap.runner, claude: cap.runner },
+      // The orchestrator answers inside the turn that delivers the notice.
+      onEvent: async (e) => {
+        if (e.type !== 'approval') return;
+        await (await openPolicy(fx.home).approvals('p')).resolve(e.id, 'approve');
+        await h.resumeApproved();
+      },
+    });
+    const job = await h.create({ repo: fx.repo, title: 'Tidy up', type: 'cleanup', runner: 'stub', project: 'p' });
+    await writeStub(fx.home, job.id, { behavior: { executor: { needs: COMMAND } } });
+    const done = await h.run(job.id);
+    expect(done.phase).toBe('done');
+    expect(done.resume).toBeUndefined();
+    const runs = cap.runs.filter((r) => r.agentId === 'executor');
+    expect(runs.map((r) => r.session.resume)).toEqual([false, true]);
+    expect(runs[1]?.scope.allow).toContain(exactBashRule(COMMAND));
+  });
+
   it('on a deny resumes the agent with the refusal explained and nothing granted, and does not ask again', async () => {
     const { h, job, policy, runs } = await setup(needs());
     const parked = await h.run(job.id);
