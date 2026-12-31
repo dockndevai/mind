@@ -383,7 +383,7 @@ const HANDLERS: { [T in JobEventType]: Handler<T> } = {
       return resumed(from, event.answer, job.park.lost === true && session !== undefined ? { resume: { ...session, note: RECOVERY_NOTE } } : {});
     }
     if (approves(event.answer) && rule.approveTo !== undefined) {
-      return rule.approveTo === 'done' ? moved(job, event, 'done', { park: undefined, feedback: undefined }, `${kind} approved`) : resumed(rule.approveTo, undefined, kind === 'plan_hold' && event.budgetUsd !== undefined ? { approvedUsd: event.budgetUsd } : {});
+      return rule.approveTo === 'done' ? moved(job, event, 'done', { park: undefined, feedback: undefined }, `${kind} approved`) : resumed(rule.approveTo, undefined, kind === 'plan_hold' && event.budgetUsd !== undefined ? { approvedUsd: event.budgetUsd, budgetRaises: undefined } : {});
     }
     const again = rule.otherwise ?? from;
     return resumed(again, event.answer, kind === 'rounds_exhausted' ? { planRounds: 0 } : {});

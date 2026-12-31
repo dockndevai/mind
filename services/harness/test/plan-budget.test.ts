@@ -1,6 +1,6 @@
 import type { Job, UserEvent } from '@openclaw-mind/contracts';
 import { budgetsConfigSchema } from '@openclaw-mind/contracts';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { costLimitUsd, jobBreach, runLimitUsd } from '../src/budgets.js';
@@ -60,6 +60,13 @@ describe('approving a held plan', () => {
     await expect(h.answer(id, 'yes', { budgetUsd: 0.5 })).rejects.toThrow(/already spent \$0\.60/);
     await expect(h.answer(id, 'make it smaller', { budgetUsd: 5 })).rejects.toThrow(/held plan/);
     expect((await h.answer(id, 'yes', { budgetUsd: 6 })).approvedUsd).toBe(6);
+  });
+
+  it('sets the limit to the approved amount even when planning needed a budget raise', async () => {
+    const { h, id, home } = await held(ESTIMATE);
+    const file = join(home, 'state', 'jobs', id, 'job.json');
+    await writeFile(file, JSON.stringify({ ...JSON.parse(await readFile(file, 'utf8')), budgetRaises: 1 }));
+    expect(costLimitUsd(await h.answer(id, 'yes'), config)).toBe(13);
   });
 
   it('approves nothing when the answer is a change or the plan gives no estimate', async () => {

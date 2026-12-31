@@ -323,7 +323,7 @@ export const jobSchema = z.object({
   resume: z.object({ agentId: nonEmpty, sessionId: nonEmpty, note: nonEmpty }).optional(),
   /** Each time the job was resumed after its agent died, oldest first. */
   recoveries: z.array(recoverySchema).optional(),
-  /** Times the user raised the budgets by approving a stop. Each raise adds one more multiple of every ceiling. */
+  /** Times the user raised the budgets by approving a stop. Each raise adds one more multiple of every ceiling. Approving a held plan clears it, since that sets a new amount. */
   budgetRaises: z.number().int().nonnegative().optional(),
   /** Why the job went on without its tests passing: no runnable test command, or the user accepted a failure. Shown on its done notice. */
   unverified: nonEmpty.optional(),
